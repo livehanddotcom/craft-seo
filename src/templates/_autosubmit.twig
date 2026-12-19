@@ -1,0 +1,28 @@
+{#
+    Filter menus marked data-lh-seo-autosubmit apply without a button.
+    A mouse choice applies at once. Arrowing through a menu with the keyboard
+    doesn't reload the page on every step: the choice applies on Enter, or
+    when focus leaves the menu.
+#}
+{% js %}
+    document.querySelectorAll('[data-lh-seo-autosubmit] select').forEach((select) => {
+        if (select.dataset.lhSeoAutosubmitReady) return;
+        select.dataset.lhSeoAutosubmitReady = '1';
+        let viaKeys = false;
+        let pending = false;
+        const apply = () => { pending = false; select.form.submit(); };
+        select.addEventListener('pointerdown', () => { viaKeys = false; });
+        select.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter') {
+                if (pending) { event.preventDefault(); apply(); }
+                return;
+            }
+            if (event.key !== 'Tab' && event.key !== 'Shift') viaKeys = true;
+        });
+        select.addEventListener('change', () => {
+            if (viaKeys) { pending = true; return; }
+            apply();
+        });
+        select.addEventListener('blur', () => { if (pending) apply(); });
+    });
+{% endjs %}

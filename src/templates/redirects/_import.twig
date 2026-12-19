@@ -1,0 +1,102 @@
+{#
+    Import redirects: from Retour, SEO by Ether, other redirect plugins,
+    config/redirects.php, or a CSV file.
+    Each shows a preview before anything is saved.
+#}
+{% import '_includes/forms.twig' as forms %}
+
+<p>{{ 'Nothing is saved until you’ve seen the preview. Addresses that already have a redirect keep it, so importing twice is safe.'|t('livehand-seo') }}</p>
+
+<h2>Retour</h2>
+{% if retourCount is null %}
+    <p class="light">{{ 'Retour’s redirects table wasn’t found in this database.'|t('livehand-seo') }}</p>
+{% else %}
+    <p>{{ '{count, plural, =1{1 redirect} other{# redirects}} in Retour’s table.'|t('livehand-seo', { count: retourCount }) }}
+        {{ 'Regular-expression redirects come along as regular expressions, in each site they apply to. One that can’t be placed exactly in a site is listed in the preview instead of guessed.'|t('livehand-seo') }}</p>
+    {% if retourActive %}
+        <p class="warning has-icon">
+            <span class="icon" aria-hidden="true"></span>
+            <span>{{ 'Retour is still installed. Both plugins answer 404s, so after importing, check the redirects here and uninstall Retour.'|t('livehand-seo') }}</span>
+        </p>
+    {% endif %}
+    <form method="post">
+        {{ csrfInput() }}
+        {{ actionInput('livehand-seo/redirects/preview') }}
+        {{ hiddenInput('source', 'retour') }}
+        <button type="submit" class="btn"{{ retourCount == 0 ? ' disabled' }}>{{ 'Preview the Retour import'|t('livehand-seo') }}</button>
+    </form>
+{% endif %}
+
+{% if etherCount is not null %}
+    <hr>
+
+    <h2>SEO by Ether</h2>
+    <p>{{ '{count, plural, =1{1 redirect} other{# redirects}} in SEO by Ether’s table.'|t('livehand-seo', { count: etherCount }) }}
+        {{ 'Addresses with regular-expression characters (SEO by Ether treats every address as one) come along as regular expressions. A redirect for all sites goes to each site its address belongs to.'|t('livehand-seo') }}</p>
+    {% if etherActive %}
+        <p class="warning has-icon">
+            <span class="icon" aria-hidden="true"></span>
+            <span>{{ 'SEO by Ether is still installed. Both plugins answer 404s, so after importing, check the redirects here and uninstall SEO by Ether.'|t('livehand-seo') }}</span>
+        </p>
+    {% endif %}
+    <form method="post">
+        {{ csrfInput() }}
+        {{ actionInput('livehand-seo/redirects/preview') }}
+        {{ hiddenInput('source', 'ether') }}
+        <button type="submit" class="btn"{{ etherCount == 0 ? ' disabled' }}>{{ 'Preview the SEO by Ether import'|t('livehand-seo') }}</button>
+    </form>
+{% endif %}
+
+{% for plugin in otherPlugins ?? [] %}
+    <hr>
+
+    <h2>{{ plugin.name }}</h2>
+    <div data-lh-seo-import-plugin="{{ plugin.source }}">
+        <p>{{ '{count, plural, =1{1 redirect} other{# redirects}} found.'|t('livehand-seo', { count: plugin.count }) }}
+            {{ 'Regular-expression and pattern redirects come along as regular expressions that send each address where {name} did. Ones outside their start and end dates come in switched off; ones that depend on the query string (“?…”) are listed in the preview instead.'|t('livehand-seo', { name: plugin.name }) }}</p>
+        {% if plugin.active %}
+            <p class="warning has-icon">
+                <span class="icon" aria-hidden="true"></span>
+                <span>{{ '{name} is still installed. Both plugins answer 404s, so after importing, check the redirects here and uninstall {name}.'|t('livehand-seo', { name: plugin.name }) }}</span>
+            </p>
+        {% endif %}
+        <form method="post">
+            {{ csrfInput() }}
+            {{ actionInput('livehand-seo/redirects/preview') }}
+            {{ hiddenInput('source', plugin.source) }}
+            <button type="submit" class="btn"{{ plugin.count == 0 ? ' disabled' }}>{{ 'Preview the {name} import'|t('livehand-seo', { name: plugin.name }) }}</button>
+        </form>
+    </div>
+{% endfor %}
+
+<hr>
+
+<h2>config/redirects.php</h2>
+<p>{{ 'Craft’s own redirects file. Its rules keep working as they are; importing them lets editors see and change them here, with hit counts. Craft uses 302 when a rule doesn’t say, and so does the import.'|t('livehand-seo') }}</p>
+{% if configCount %}
+    <p>{{ '{count, plural, =1{1 rule} other{# rules}} found.'|t('livehand-seo', { count: configCount }) }}</p>
+    <form method="post">
+        {{ csrfInput() }}
+        {{ actionInput('livehand-seo/redirects/preview') }}
+        {{ hiddenInput('source', 'config') }}
+        <button type="submit" class="btn">{{ 'Preview the config/redirects.php import'|t('livehand-seo') }}</button>
+    </form>
+{% else %}
+    <p class="light">{{ 'There are no rules in config/redirects.php.'|t('livehand-seo') }}</p>
+{% endif %}
+
+<hr>
+
+<h2>{{ 'CSV file'|t('livehand-seo') }}</h2>
+<p>{{ 'Use the file from Export CSV on the Redirects screen, Retour’s CSV export, or a plain file with the old address, the new address and (optionally) the status code on each line. Old addresses can be full URLs or paths from the domain, like /de/alt.'|t('livehand-seo') }}</p>
+<form method="post" enctype="multipart/form-data">
+    {{ csrfInput() }}
+    {{ actionInput('livehand-seo/redirects/preview') }}
+    {{ hiddenInput('source', 'csv') }}
+    {{ forms.field({
+        label: 'File'|t('livehand-seo'),
+        instructions: 'UTF-8, up to {size} MB.'|t('livehand-seo', { size: maxMegabytes }),
+        id: 'lh-seo-import-file',
+    }, '<input type="file" id="lh-seo-import-file" name="file" accept=".csv,text/csv" required>') }}
+    <button type="submit" class="btn">{{ 'Preview the CSV import'|t('livehand-seo') }}</button>
+</form>

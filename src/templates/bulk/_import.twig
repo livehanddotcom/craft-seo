@@ -1,0 +1,110 @@
+{#
+    Bulk SEO editor → Import CSV: the upload form, then a preview of what
+    the file changes. Nothing is saved until the preview is confirmed.
+
+    Variables: site, plan (null before an upload), token, maxMegabytes.
+#}
+{% extends '_layouts/cp.twig' %}
+
+{# The site it writes to is in the title: rows for other sites are skipped. #}
+{% set title = craft.app.getIsMultiSite()
+    ? 'Import SEO titles and descriptions into {site}'|t('livehand-seo', { site: site.name|t('site') })
+    : 'Import SEO titles and descriptions'|t('livehand-seo') %}
+{% set selectedSubnavItem = 'seo-bulk' %}
+{% set crumbs = [
+    { label: livehandSeoName, url: cpUrl('livehand') },
+    { label: 'Bulk SEO editor'|t('livehand-seo'), url: url('livehand/seo/bulk', { site: site.handle }) },
+] %}
+
+{% block actionButton %}
+    {% if plan is not null %}
+        <div class="flex">
+            <a class="btn" href="{{ url('livehand/seo/bulk/import', { site: site.handle }) }}">{{ 'Choose another file'|t('livehand-seo') }}</a>
+            {% if plan.changes|length %}
+                <button type="submit" form="lh-seo-bulk-run" class="btn submit">{{ '{count, plural, =1{Save 1 page} other{Save # pages}}'|t('livehand-seo', { count: plan.changes|length }) }}</button>
+            {% endif %}
+        </div>
+    {% endif %}
+{% endblock %}
+
+{% block content %}
+    {% if plan is null %}
+        <p>{{ 'Start from Export CSV on the Bulk SEO editor screen, change the “seo title” and “seo description” columns in a spreadsheet, and upload the file here. You’ll see what changes before anything is saved.'|t('livehand-seo') }}</p>
+        <ul class="bullets">
+            <li>{{ 'Rows are matched by the “id” column. Other columns, such as the URL and what’s served now, are there to help you and are ignored.'|t('livehand-seo') }}</li>
+            <li>{{ 'An empty cell clears the value, so the page uses the default. Leave out a column to keep that value on every page.'|t('livehand-seo') }}</li>
+            <li>{{ 'The file is imported into {site}. Rows for other sites are skipped.'|t('livehand-seo', { site: site.name|t('site') }) }}</li>
+        </ul>
+        <form method="post" enctype="multipart/form-data">
+            {{ csrfInput() }}
+            {{ actionInput('livehand-seo/bulk/preview-import') }}
+            {{ hiddenInput('siteId', site.id) }}
+            <div class="field">
+                <div class="heading"><label for="lh-seo-bulk-file">{{ 'CSV file'|t('livehand-seo') }}</label></div>
+                <div class="instructions"><p>{{ 'UTF-8, up to {mb} MB. Commas, semicolons or tabs.'|t('livehand-seo', { mb: maxMegabytes }) }}</p></div>
+                <div class="input"><input type="file" id="lh-seo-bulk-file" name="file" accept=".csv,.tsv,.txt,text/csv" required></div>
+            </div>
+            <button type="submit" class="btn submit">{{ 'Preview the import'|t('livehand-seo') }}</button>
+        </form>
+    {% else %}
+        <p>
+            {{ '{count, plural, =0{No pages will change.} =1{1 page will change.} other{# pages will change.}}'|t('livehand-seo', { count: plan.changes|length }) }}
+            {% if plan.unchanged %}{{ '{count, plural, =1{1 already matches.} other{# already match.}}'|t('livehand-seo', { count: plan.unchanged }) }}{% endif %}
+            {% if plan.skipped|length %}{{ '{count, plural, =1{1 row is skipped (see below).} other{# rows are skipped (see below).}}'|t('livehand-seo', { count: plan.skipped|length }) }}{% endif %}
+        </p>
+
+        {% if plan.changes|length %}
+            {# Submitted by the Save button in the header. #}
+            <form method="post" id="lh-seo-bulk-run" class="lh-seo-bulk-run">
+                {{ csrfInput() }}
+                {{ actionInput('livehand-seo/bulk/run-import') }}
+                {{ hiddenInput('siteId', site.id) }}
+                {{ hiddenInput('token', token) }}
+            </form>
+
+            <table class="data fullwidth lh-seo-bulk-preview">
+                <thead>
+                    <tr>
+                        <th scope="col">{{ 'Page'|t('livehand-seo') }}</th>
+                        <th scope="col">{{ 'SEO title'|t('livehand-seo') }}</th>
+                        <th scope="col">{{ 'SEO description'|t('livehand-seo') }}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for change in plan.changes|slice(0, 500) %}
+                        <tr>
+                            <th scope="row">
+                                {{ change.title }}
+                                {% if change.url %}<div class="light smalltext"><code>{{ change.url }}</code></div>{% endif %}
+                            </th>
+                            {% for key in ['title', 'description'] %}
+                                <td>
+                                    {% if change.before[key] is same as(change.after[key]) %}
+                                        <span class="light">{{ change.before[key] ?? 'No change (default)'|t('livehand-seo') }}</span>
+                                    {% else %}
+                                        <del><span class="visually-hidden">{{ 'Was:'|t('livehand-seo') }} </span>{{ change.before[key] ?? 'Default'|t('livehand-seo') }}</del>
+                                        <ins><span class="visually-hidden">{{ 'Now:'|t('livehand-seo') }} </span>{{ change.after[key] ?? 'Default'|t('livehand-seo') }}</ins>
+                                    {% endif %}
+                                </td>
+                            {% endfor %}
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% if plan.changes|length > 500 %}
+                <p class="light">{{ 'And {count} more.'|t('livehand-seo', { count: plan.changes|length - 500 }) }}</p>
+            {% endif %}
+        {% endif %}
+
+        {# Grouped by reason, as in every import preview. #}
+        {% include 'livehand-seo/_skipped' with { groups: skippedGroups, heading: 'Skipped'|t('livehand-seo') } only %}
+    {% endif %}
+{% endblock %}
+
+{% css %}
+    .lh-seo-bulk-preview td, .lh-seo-bulk-preview th { vertical-align: top; }
+    .lh-seo-bulk-preview th { font-weight: normal; }
+    .lh-seo-bulk-preview code { overflow-wrap: anywhere; }
+    .lh-seo-bulk-preview del { display: block; color: var(--error-color, #cf1124); }
+    .lh-seo-bulk-preview ins { display: block; text-decoration: none; color: var(--success-color, #006c4f); }
+{% endcss %}

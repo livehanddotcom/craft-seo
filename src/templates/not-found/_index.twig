@@ -1,0 +1,277 @@
+{#
+    LiveHand → 404s: addresses that ended in "Page not found", with
+    suggested pages and a prefilled redirect for each.
+#}
+{% extends '_layouts/cp.twig' %}
+
+{% set title = '404s'|t('livehand-seo') %}
+{% set selectedSubnavItem = 'seo-404s' %}
+{% set crumbs = [
+    { label: livehandSeoName, url: cpUrl('livehand') },
+] %}
+{% set siteCrumb = livehandSeoSiteCrumb(sites, site, { allSites: true }) %}
+{% if siteCrumb %}{% set crumbs = crumbs|unshift(siteCrumb) %}{% endif %}
+{% set baseParams = { forSite: site ? site.handle : null, view: ignored ? 'ignored' : null, sort: sort != 'hits' ? sort : null } %}
+
+{% block actionButton %}
+    {% if rows|length %}
+        <a class="btn" data-lh-seo-404-export href="{{ actionUrl('livehand-seo/not-found/export', { forSite: site ? site.handle : null, view: ignored ? 'ignored' : null }|filter(v => v is not null)) }}">{{ 'Export CSV'|t('livehand-seo') }}</a>
+    {% endif %}
+    {% if rows|length and not ignored %}
+        <form method="post" class="lh-seo-confirm" data-confirm="{{ (site ? 'Remove every listed 404 for {site} from the log? Ignored addresses stay ignored.' : 'Remove every listed 404 from the log? Ignored addresses stay ignored.')|t('livehand-seo', { site: site ? site.name|t('site') : '' }) }}">
+            {{ csrfInput() }}
+            {{ actionInput('livehand-seo/not-found/clear') }}
+            {{ redirectInput(site ? 'livehand/seo/404s?forSite=' ~ site.handle : 'livehand/seo/404s') }}
+            {% if site %}{{ hiddenInput('siteId', site.id) }}{% endif %}
+            <button type="submit" class="btn">{{ 'Clear the log'|t('livehand-seo') }}</button>
+        </form>
+    {% endif %}
+{% endblock %}
+
+{% block content %}
+    <p>{{ 'Addresses on your site that ended in “Page not found”, with how often they were asked for. Redirect the ones that should lead somewhere; they leave this list once a redirect or a page answers there. Addresses no one asks for in {days} days are forgotten.'|t('livehand-seo', { days: retentionDays }) }}</p>
+
+    {% if not logging %}
+        <p class="warning has-icon">
+            <span class="icon" aria-hidden="true"></span>
+            <span>{{ '404s aren’t being logged: “Log 404s” is off in the plugin settings.'|t('livehand-seo') }}{% include 'livehand-seo/_settings-link' %}</span>
+        </p>
+    {% endif %}
+
+    {% include 'livehand-seo/not-found/_chart' with { daily: daily, days: days } only %}
+
+    <nav class="lh-seo-404-views" aria-label="{{ 'Views'|t('livehand-seo') }}">
+        <a href="{{ url('livehand/seo/404s', { forSite: site ? site.handle : null }|filter(v => v is not null)) }}"{{ not ignored ? ' class="sel" aria-current="page"' }}>{{ 'To fix'|t('livehand-seo') }} <span class="badge">{{ openCount|number }}</span></a>
+        <a href="{{ url('livehand/seo/404s', { view: 'ignored', forSite: site ? site.handle : null }|filter(v => v is not null)) }}"{{ ignored ? ' class="sel" aria-current="page"' }}>{{ 'Ignored'|t('livehand-seo') }} <span class="badge">{{ ignoredCount|number }}</span></a>
+    </nav>
+
+    <div class="flex lh-seo-404-toolbar">
+    <form method="get" class="flex lh-seo-404-filters" data-lh-seo-autosubmit>
+        {% if ignored %}{{ hiddenInput('view', 'ignored') }}{% endif %}
+        {% if site %}{{ hiddenInput('forSite', site.handle) }}{% endif %}
+        <div class="select">
+            <label for="lh-seo-404-sort" class="visually-hidden">{{ 'Sort by'|t('livehand-seo') }}</label>
+            <select id="lh-seo-404-sort" name="sort">
+                <option value="hits"{{ sort == 'hits' ? ' selected' }}>{{ 'Most requested'|t('livehand-seo') }}</option>
+                <option value="recent"{{ sort == 'recent' ? ' selected' }}>{{ 'Most recent'|t('livehand-seo') }}</option>
+                <option value="new"{{ sort == 'new' ? ' selected' }}>{{ 'Newest'|t('livehand-seo') }}</option>
+            </select>
+        </div>
+        <noscript><button type="submit" class="btn">{{ 'Show'|t('livehand-seo') }}</button></noscript>
+    </form>
+    {% if rows|length %}
+        {# Beside the sort menu, so ticking a row doesn't move the table. #}
+        <div class="flex lh-seo-404-bulkbar" data-lh-seo-404-bulkbar hidden>
+                <span data-lh-seo-404-selected aria-live="polite"></span>
+                {% if not ignored %}
+                    <button type="submit" form="lh-seo-404-bulk" class="btn small" name="action" value="livehand-seo/not-found/gone" data-lh-seo-404-confirm="{{ {one: 'Answer 1 address with 410 Gone? Search engines drop it from their results.'|t('livehand-seo'), many: 'Answer {count} addresses with 410 Gone? Search engines drop them from their results.'|t('livehand-seo')}|json_encode }}">{{ 'Mark as gone (410)'|t('livehand-seo') }}</button>
+                {% endif %}
+                <button type="submit" form="lh-seo-404-bulk" class="btn small" name="action" value="livehand-seo/not-found/ignore">{{ ignored ? 'Stop ignoring'|t('livehand-seo') : 'Ignore'|t('livehand-seo') }}</button>
+                <button type="submit" form="lh-seo-404-bulk" class="btn small" name="action" value="livehand-seo/not-found/delete" data-lh-seo-404-confirm="{{ {one: 'Remove 1 address from the log?'|t('livehand-seo'), many: 'Remove {count} addresses from the log?'|t('livehand-seo')}|json_encode }}">{{ 'Remove from log'|t('livehand-seo') }}</button>
+        </div>
+    {% endif %}
+    </div>
+
+    {% if rows|length %}
+        <form method="post" id="lh-seo-404-bulk" class="lh-seo-404-bulkform">
+            {{ csrfInput() }}
+            {{ redirectInput(craft.app.request.url) }}
+            {{ hiddenInput('ignored', ignored ? '0' : '1') }}
+        <div class="lh-seo-scroll">
+        <table class="data fullwidth lh-seo-404s">
+            <thead>
+                <tr>
+                    <th scope="col" class="thin checkbox-cell">
+                        <input type="checkbox" class="checkbox" id="lh-seo-404-all" data-lh-seo-404-all>
+                        <label for="lh-seo-404-all"><span class="visually-hidden">{{ 'Select all'|t('livehand-seo') }}</span></label>
+                    </th>
+                    <th scope="col">{{ 'Address'|t('livehand-seo') }}</th>
+                    <th scope="col">{{ 'Requests'|t('livehand-seo') }}</th>
+                    <th scope="col">{{ 'Last request'|t('livehand-seo') }}</th>
+                    {% if not ignored %}<th scope="col">{{ 'Suggested page'|t('livehand-seo') }}</th>{% endif %}
+                    <th scope="col"><span class="visually-hidden">{{ 'Actions'|t('livehand-seo') }}</span></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in rows %}
+                    <tr data-id="{{ row.id }}" id="lh-seo-404-row-{{ row.id }}">
+                        <td class="thin checkbox-cell">
+                            <input type="checkbox" class="checkbox" name="ids[]" value="{{ row.id }}" id="lh-seo-404-pick-{{ row.id }}" data-lh-seo-404-pick>
+                            <label for="lh-seo-404-pick-{{ row.id }}"><span class="visually-hidden">{{ 'Select {address}'|t('livehand-seo', { address: row.uri }) }}</span></label>
+                        </td>
+                        <th scope="row">
+                            <code>{{ row.uri }}</code>
+                            {% if sites|length > 1 and row.site %}<div class="light smalltext lh-seo-404-meta">{{ row.site.name|t('site') }}</div>{% endif %}
+                            {% if row.deletedTitle %}
+                                <div class="smalltext lh-seo-404-meta lh-seo-404-deleted">{{ 'Deleted page: {title}'|t('livehand-seo', { title: row.deletedTitle }) }}</div>
+                            {% endif %}
+                            {% if row.lastReferrer %}
+                                <div class="light smalltext lh-seo-404-meta">{{ 'Linked from'|t('livehand-seo') }} <a href="{{ row.lastReferrer }}" rel="noopener noreferrer nofollow" target="_blank">{{ row.lastReferrer|replace('/^https?:\\/\\//', '') }}</a></div>
+                            {% endif %}
+                        </th>
+                        <td>
+                            {% if row.hitCount == 0 and row.deletedTitle %}<span class="light">{{ 'None yet'|t('livehand-seo') }}</span>{% else %}{{ row.hitCount|number }}{% endif %}
+                            {% if row.botHits %}
+                                <div class="light smalltext">{{ row.botHits == row.hitCount ? 'all by crawlers'|t('livehand-seo') : '{count} by crawlers'|t('livehand-seo', { count: row.botHits|number }) }}{% if row.lastBot %} · {{ row.lastBot == 'Other bot' ? 'last by an unrecognised crawler'|t('livehand-seo') : 'last by {bot}'|t('livehand-seo', { bot: row.lastBot }) }}{% endif %}</div>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {{ row.lastSeenAt ? row.lastSeenAt|timestamp('short') : '' }}
+                            {% if row.firstSeenAt %}<div class="light smalltext">{{ 'first: {date}'|t('livehand-seo', { date: row.firstSeenAt|date('short') }) }}</div>{% endif %}
+                        </td>
+                        {% if not ignored %}
+                            <td class="lh-seo-404-suggestions">
+                                {% for s in row.suggestions %}
+                                    <div{{ not loop.first ? ' class="smalltext"' }}>
+                                        <code>{{ s.uri }}</code>{% if s.title %} <span class="light">{{ s.title }}</span>{% endif %}
+                                        {% if loop.first %}<div class="light smalltext">{{ s.reason }}</div>{% endif %}
+                                    </div>
+                                {% else %}
+                                    {% if row.siteFile ?? false %}
+                                        {# ads.txt, humans.txt…: a file the plugin can serve, not a page to redirect to. #}
+                                        <span class="light">{{ 'A site file nobody has added yet.'|t('livehand-seo') }}</span>
+                                        {% if row.siteFileUrl ?? false %}<a href="{{ row.siteFileUrl }}">{{ 'Add it in Site files'|t('livehand-seo') }}</a>{% endif %}
+                                    {% else %}
+                                        <span class="light">{{ 'No close match'|t('livehand-seo') }}</span>
+                                    {% endif %}
+                                {% endfor %}
+                            </td>
+                        {% endif %}
+                        <td class="thin nowrap">
+                            {% set menuItems = [] %}
+                            {% if not ignored %}
+                                {% set menuItems = menuItems|merge([{
+                                    label: 'Mark as gone (410)'|t('livehand-seo'),
+                                    description: 'Removed on purpose: search engines drop it sooner.'|t('livehand-seo'),
+                                    action: 'livehand-seo/not-found/gone',
+                                    params: { 'ids[]': row.id },
+                                    redirect: craft.app.request.url,
+                                    confirm: 'Answer {address} with 410 Gone? Search engines drop it from their results.'|t('livehand-seo', { address: row.uri }),
+                                    attributes: { class: ['lh-seo-404-gone'], data: { 'retain-scroll': true } },
+                                }]) %}
+                            {% endif %}
+                            {% set menuItems = menuItems|merge([{
+                                label: ignored ? 'Stop ignoring'|t('livehand-seo') : 'Ignore'|t('livehand-seo'),
+                                description: ignored ? 'List it again under To fix.'|t('livehand-seo') : 'Hide it from this list. It’s still counted.'|t('livehand-seo'),
+                                action: 'livehand-seo/not-found/ignore',
+                                params: { 'ids[]': row.id, ignored: ignored ? '0' : '1' },
+                                redirect: craft.app.request.url,
+                                attributes: { class: ['lh-seo-404-ignore'], data: { 'retain-scroll': true } },
+                            }, {
+                                label: 'Remove from log'|t('livehand-seo'),
+                                description: 'It’s listed again if it’s asked for again.'|t('livehand-seo'),
+                                action: 'livehand-seo/not-found/delete',
+                                params: { 'ids[]': row.id },
+                                redirect: craft.app.request.url,
+                                confirm: 'Remove {address} from the log?'|t('livehand-seo', { address: row.uri }),
+                                destructive: true,
+                                attributes: { class: ['lh-seo-404-delete'], data: { 'retain-scroll': true } },
+                            }]) %}
+                            <div class="flex flex-nowrap lh-seo-404-actions">
+                                {% if not ignored %}
+                                    <a class="btn small" href="{{ row.redirectUrl }}" aria-label="{{ 'Redirect… {address}'|t('livehand-seo', { address: row.uri }) }}">{{ 'Redirect…'|t('livehand-seo') }}</a>
+                                {% endif %}
+                                {{ disclosureMenu(menuItems, {
+                                    hiddenLabel: 'More actions for {address}'|t('livehand-seo', { address: row.uri }),
+                                    buttonAttributes: { class: ['small', 'action-btn'], title: 'Actions'|t('app') },
+                                }) }}
+                            </div>
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        </div>
+        </form>
+
+        {% if pageCount > 1 %}
+            <nav class="flex lh-seo-pagination" aria-label="{{ 'Pages'|t('livehand-seo') }}">
+                {% if page > 1 %}<a class="btn" href="{{ url('livehand/seo/404s', baseParams|merge({ page: page - 1 })|filter(v => v is not null)) }}">{{ 'Previous'|t('livehand-seo') }}</a>{% endif %}
+                {% include 'livehand-seo/_showing' with { page: page, pageCount: pageCount, total: total, shown: rows|length, message: 'Showing {from}–{to} of {total} addresses' } only %}
+                {% if page < pageCount %}<a class="btn" href="{{ url('livehand/seo/404s', baseParams|merge({ page: page + 1 })|filter(v => v is not null)) }}">{{ 'Next'|t('livehand-seo') }}</a>{% endif %}
+            </nav>
+        {% endif %}
+    {% else %}
+        <p class="light lh-seo-404-empty">
+            {% if ignored %}
+                {{ 'No ignored addresses.'|t('livehand-seo') }}
+            {% elseif site %}
+                {{ 'No 404s logged for this site.'|t('livehand-seo') }}
+            {% else %}
+                {{ 'No 404s logged.'|t('livehand-seo') }}
+            {% endif %}
+        </p>
+    {% endif %}
+{% endblock %}
+
+{% css %}
+    .lh-seo-404-views { display: flex; gap: 16px; margin: 24px 0 8px; border-bottom: 1px solid var(--hairline-color, #e3e5e8); }
+    .lh-seo-404-views a { padding: 8px 2px; color: inherit; text-decoration: none; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+    .lh-seo-404-views a.sel { border-bottom-color: currentColor; font-weight: 600; }
+    .lh-seo-404-filters { margin: 16px 0; gap: 8px; }
+    .lh-seo-404s code { overflow-wrap: anywhere; }
+    .lh-seo-404s th .lh-seo-404-meta { font-weight: normal; }
+    .lh-seo-404-deleted { color: var(--warning-color, #b45309); }
+    .lh-seo-404-meta a { overflow-wrap: anywhere; }
+    .lh-seo-404-actions { gap: 6px; align-items: center; }
+    .lh-seo-404-toolbar { gap: 12px; align-items: center; flex-wrap: wrap; margin: 16px 0 8px; min-height: 36px; }
+    .lh-seo-404-toolbar .lh-seo-404-filters { margin: 0; }
+    .lh-seo-404-chart { margin-bottom: 24px; }
+    .lh-seo-404-chart__head { justify-content: space-between; align-items: baseline; gap: 8px; }
+    .lh-seo-404-chart__title { font-size: 14px; margin: 0 0 8px; }
+    .lh-seo-404-chart__plot { display: flex; align-items: flex-end; gap: 2px; height: 72px; border-bottom: 1px solid var(--gray-200, #dfe5ec); }
+    .lh-seo-404-chart__day { flex: 1 1 0; height: 100%; display: flex; align-items: flex-end; }
+    .lh-seo-404-chart__day:hover { background: var(--gray-050, #f3f7fc); }
+    .lh-seo-404-chart__bar { display: block; width: 100%; border-radius: 4px 4px 0 0; background: #3b6fd6; }
+    .lh-seo-404-chart__axis { justify-content: space-between; font-size: 11px; margin-top: 4px; }
+    @media (forced-colors: active) { .lh-seo-404-chart__bar { background: CanvasText; } }
+    .lh-seo-404-bulkbar { gap: 8px; align-items: center; margin-left: auto; padding: 4px 8px; background: var(--gray-050, #f3f7fc); border-radius: 6px; }
+    .lh-seo-404-bulkbar[hidden] { display: none; }
+    .lh-seo-404s .checkbox-cell { width: 24px; }
+    .lh-seo-404s .checkbox-cell label { padding-left: 0; }
+    .lh-seo-pagination { margin-top: 16px; gap: 12px; align-items: center; }
+{% endcss %}
+
+{% js %}
+    (() => {
+        const form = document.getElementById('lh-seo-404-bulk');
+        if (!form) return;
+        const picks = [...form.querySelectorAll('[data-lh-seo-404-pick]')];
+        const all = form.querySelector('[data-lh-seo-404-all]');
+        const bar = document.querySelector('[data-lh-seo-404-bulkbar]');
+        const label = document.querySelector('[data-lh-seo-404-selected]');
+        const text = {{ {
+            one: '1 selected'|t('livehand-seo'),
+            many: '{count} selected'|t('livehand-seo'),
+        }|json_encode|raw }};
+        const update = () => {
+            const count = picks.filter((p) => p.checked).length;
+            bar.hidden = count === 0;
+            label.textContent = count === 1 ? text.one : text.many.replace('{count}', count);
+            all.checked = count > 0 && count === picks.length;
+            all.indeterminate = count > 0 && count < picks.length;
+        };
+        picks.forEach((p) => p.addEventListener('change', update));
+        all.addEventListener('change', () => { picks.forEach((p) => { p.checked = all.checked; }); update(); });
+        // Changing what the live site answers, or dropping rows, asks first, with the count.
+        form.addEventListener('submit', (event) => {
+            // getAttribute, not dataset: a digit after a dash ("-404") doesn't camel-case.
+            const messages = event.submitter?.getAttribute('data-lh-seo-404-confirm');
+            if (!messages) return;
+            const count = picks.filter((p) => p.checked).length;
+            const { one, many } = JSON.parse(messages);
+            if (!confirm(count === 1 ? one : many.replace('{count}', count))) {
+                event.preventDefault();
+            }
+        });
+    })();
+    document.querySelectorAll('.lh-seo-confirm').forEach((form) => {
+        form.addEventListener('submit', (event) => {
+            if (!confirm(form.dataset.confirm)) {
+                event.preventDefault();
+            }
+        });
+    });
+{% endjs %}
+
+{% do include('livehand-seo/_autosubmit') %}

@@ -1,0 +1,66 @@
+{#
+    Sitemap viewer: the URLs one group lists in one site.
+#}
+{% extends '_layouts/cp.twig' %}
+
+{% set title = group.label %}
+{% set selectedSubnavItem = 'seo-sitemaps' %}
+{% set crumbs = [
+    { label: livehandSeoName, url: cpUrl('livehand') },
+    { label: 'Sitemaps'|t('livehand-seo'), url: cpUrl('livehand/seo/sitemaps') },
+] %}
+{% if siteCrumb %}
+    {% set crumbs = crumbs|unshift(siteCrumb) %}
+{% elseif craft.app.isMultiSite %}
+    {# Only this site lists it: named, with nowhere else to go. #}
+    {% set crumbs = crumbs|unshift({ label: site.name|t('site'), icon: 'world' }) %}
+{% endif %}
+
+{% block content %}
+    <p>
+        {{ '{count, plural, =1{# URL} other{# URLs}} in {files, plural, =1{# file} other{# files}}:'|t('livehand-seo', { count: group.count, files: group.pages }) }}
+        {% for url in group.urls %}
+            <a href="{{ url }}" target="_blank" rel="noopener">{{ url|split('/')|last }}</a>{% if not loop.last %}, {% endif %}
+        {% endfor %}
+    </p>
+
+    <table class="data fullwidth">
+        <thead>
+            <tr>
+                <th scope="col">{{ 'Address'|t('livehand-seo') }}</th>
+                <th scope="col">{{ 'Last changed'|t('livehand-seo') }}</th>
+                <th scope="col">{{ 'Translations'|t('livehand-seo') }}</th>
+                <th scope="col">{{ 'Image'|t('livehand-seo') }}</th>
+                <th scope="col">{{ 'Videos'|t('livehand-seo') }}</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in rows %}
+                {% set row = item.row %}
+                <tr>
+                    <th scope="row"><a href="{{ row.loc }}" target="_blank" rel="noopener">{{ row.loc }}</a></th>
+                    <td>{{ row.lastModified ? row.lastModified|datetime('short') : '' }}</td>
+                    <td>
+                        {% if row.alternates|length %}
+                            {{ row.alternates|map(a => a.hreflang)|join(', ') }}
+                        {% endif %}
+                    </td>
+                    <td>{{ row.images|length ? 'Yes'|t('livehand-seo') : '' }}</td>
+                    <td data-lh-seo-sitemap-videos>{{ row.videos|length ? row.videos|length : '' }}</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    {% if pageCount > 1 %}
+        <nav class="flex" aria-label="{{ 'Pages'|t('livehand-seo') }}" style="margin-top: 16px">
+            {% if page > 1 %}
+                <a class="btn" href="{{ cpUrl(craft.app.request.pathInfo, { page: page - 1 }) }}">{{ 'Previous'|t('livehand-seo') }}</a>
+            {% endif %}
+            <span class="light">{{ 'Page {page} of {count}'|t('livehand-seo', { page: page, count: pageCount }) }}</span>
+            {% if page < pageCount %}
+                <a class="btn" href="{{ cpUrl(craft.app.request.pathInfo, { page: page + 1 }) }}">{{ 'Next'|t('livehand-seo') }}</a>
+            {% endif %}
+        </nav>
+    {% endif %}
+{% endblock %}

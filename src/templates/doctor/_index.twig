@@ -1,0 +1,173 @@
+{#
+    LiveHand → Doctor: the latest report of the live site as a crawler
+    fetches it, and a button to check again. Variables: report (from
+    Doctor::latest(), findings presented by FindingText) or null, running.
+#}
+{% extends '_layouts/cp.twig' %}
+
+{% do view.registerAssetBundle('livehand\\seo\\web\\assets\\findings\\FindingsAsset') %}
+
+{% set title = 'Doctor'|t('livehand-seo') %}
+{% set selectedSubnavItem = 'seo-doctor' %}
+{% set crumbs = [
+    { label: livehandSeoName, url: cpUrl('livehand') },
+] %}
+
+{% set verdictLabels = {
+    ok: 'OK'|t('livehand-seo'),
+    problem: 'Problem'|t('livehand-seo'),
+    broken: 'Broken'|t('livehand-seo'),
+} %}
+
+{% block actionButton %}
+    <form method="post" accept-charset="UTF-8">
+        {{ csrfInput() }}
+        {{ actionInput('livehand-seo/doctor/run') }}
+        {{ redirectInput('livehand/seo/doctor') }}
+        <button type="submit" class="btn submit" data-lh-seo-doctor-run{{ running ? ' disabled' }}>{{ (report ? 'Run again' : 'Run the Doctor')|t('livehand-seo') }}</button>
+    </form>
+{% endblock %}
+
+{% block content %}
+    <p>{{ 'The Doctor fetches your live pages, robots.txt and sitemaps the way a crawler does, and checks that they serve what the plugin outputs. It catches templates without the SEO tags, caches serving old copies, themes adding their own tags, and server or CDN rules that hide pages from search engines.'|t('livehand-seo') }}</p>
+
+    {% if currentUser.admin and proxyNotes|length %}
+        {% include 'livehand-seo/_proxy-notes' with { proxyNotes: proxyNotes } only %}
+    {% endif %}
+
+    {% if running %}
+        <p class="lh-seo-doctor-running" data-lh-seo-doctor-running role="status">
+            <span class="spinner" aria-hidden="true"></span>
+            {{ 'Checking the live site… This page updates when it’s done.'|t('livehand-seo') }}
+        </p>
+    {% endif %}
+
+    {% if report %}
+        <p class="lh-seo-doctor-summary" data-lh-seo-doctor-summary>
+            {{ 'Last checked {date}: {ok} OK, {problem} with problems, {broken} broken.'|t('livehand-seo', {
+                date: report.dateFinished|datetime('short'),
+                ok: report.counts.ok,
+                problem: report.counts.problem,
+                broken: report.counts.broken,
+            }) }}
+        </p>
+
+        {% set verdictRank = { broken: 0, problem: 1, ok: 2 } %}
+        {% for site in report.sites %}
+            {# Problems first; URLs that serve what the plugin outputs fold into one line. #}
+            {% set sorted = site.targets|sort((a, b) => (verdictRank[a.verdict] ?? 3) <=> (verdictRank[b.verdict] ?? 3)) %}
+            {% set flagged = sorted|filter(t => t.verdict != 'ok') %}
+            {% set fine = sorted|filter(t => t.verdict == 'ok') %}
+            <h2 class="lh-seo-doctor-site">{{ site.name|t('site') }} <span class="light">{{ site.baseUrl }}</span></h2>
+            <div class="lh-seo-scroll" data-lh-seo-doctor-site="{{ site.siteId }}">
+                {% if flagged|length %}
+                    <table class="data fullwidth lh-seo-doctor-table">
+                        {{ _self.head() }}
+                        <tbody>
+                            {% for target in flagged %}{{ _self.row(target, verdictLabels) }}{% endfor %}
+                        </tbody>
+                    </table>
+                {% endif %}
+                {% if fine|length %}
+                    <details class="lh-seo-doctor-ok"{{ flagged is empty ? ' open' }}>
+                        <summary>{{ '{count, plural, =1{1 URL serves what the plugin outputs} other{# URLs serve what the plugin outputs}}'|t('livehand-seo', { count: fine|length }) }}</summary>
+                        <table class="data fullwidth lh-seo-doctor-table">
+                            {{ _self.head() }}
+                            <tbody>
+                                {% for target in fine %}{{ _self.row(target, verdictLabels) }}{% endfor %}
+                            </tbody>
+                        </table>
+                    </details>
+                {% endif %}
+            </div>
+        {% endfor %}
+
+        {% for name in report.skipped ?? [] %}
+            <p class="warning">{{ '{site} wasn’t checked: its base URL isn’t a full URL (with https:// and a domain).'|t('livehand-seo', { site: name }) }}</p>
+        {% endfor %}
+    {% elseif not running %}
+        <p class="light" data-lh-seo-doctor-empty>{{ 'The Doctor hasn’t run yet.'|t('livehand-seo') }}</p>
+    {% endif %}
+
+    {% css %}
+        .lh-seo-doctor-ok { margin: 12px 0 0; }
+        .lh-seo-doctor-ok > summary { cursor: pointer; color: var(--link-color); margin-bottom: 8px; }
+        .lh-seo-doctor-url { overflow-wrap: anywhere; }
+        .lh-seo-scroll { overflow-x: auto; }
+        .lh-seo-doctor-table { table-layout: fixed; min-width: 640px; }
+        .lh-seo-doctor-table th:first-child, .lh-seo-doctor-table td:first-child { width: 7em; }
+        .lh-seo-doctor-table thead th:nth-child(2) { width: 35%; }
+    {% endcss %}
+
+    <p class="light smalltext lh-seo-doctor-cli">{{ 'To check every night or after each deploy, run {command} from cron or your deploy script. It exits with an error when something is broken.'|t('livehand-seo', { command: '<code>php craft livehand-seo/doctor</code>' })|raw }}</p>
+{% endblock %}
+
+{% if running %}
+    {% js %}
+        (function () {
+            // Reload when the queued run has finished, to show its report.
+            var timer = setInterval(function () {
+                Craft.sendActionRequest('GET', 'livehand-seo/doctor/status')
+                    .then(function (response) {
+                        if (!response.data.running) {
+                            clearInterval(timer);
+                            window.location.reload();
+                        }
+                    })
+                    .catch(function () { clearInterval(timer); });
+            }, 3000);
+        })();
+    {% endjs %}
+{% endif %}
+
+{% macro head() %}
+    <thead>
+        <tr>
+            <th scope="col">{{ 'Result'|t('livehand-seo') }}</th>
+            <th scope="col">{{ 'Checked'|t('livehand-seo') }}</th>
+            <th scope="col">{{ 'Findings'|t('livehand-seo') }}</th>
+        </tr>
+    </thead>
+{% endmacro %}
+
+{% macro row(target, verdictLabels) %}
+    <tr data-lh-seo-doctor-target="{{ target.kind }}" data-verdict="{{ target.verdict }}">
+        <td><span class="lh-seo-verdict lh-seo-verdict--{{ target.verdict }}">{{ verdictLabels[target.verdict] ?? target.verdict }}</span></td>
+        <th scope="row">
+            {% if target.editUrl %}<a href="{{ target.editUrl }}">{{ target.label }}</a>{% else %}{{ target.label }}{% endif %}
+            <div class="light smalltext lh-seo-doctor-url"><a href="{{ target.url }}" target="_blank" rel="noopener">{{ target.url }}</a></div>
+            {% set meta = [
+                target.status is not null ? (target.status ? 'HTTP ' ~ target.status : '–') : null,
+                target.seconds is not null ? '{seconds} s'|t('livehand-seo', { seconds: target.seconds|number }) : null,
+            ]|filter %}
+            {% if meta|length %}<div class="light smalltext">{{ meta|join(' · ') }}</div>{% endif %}
+        </th>
+        <td>
+            {% if target.findings|length %}
+                <ul class="lh-seo-issues__list">
+                    {% for f in target.findings %}
+                        <li class="lh-seo-issues__item" data-finding="{{ f.id }}">
+                            <details>
+                                <summary>
+                                    {# One finding with the row's own result: the badge would say it twice. #}
+                                    {% if target.findings|length > 1 or f.severityLabel != (verdictLabels[target.verdict] ?? '') %}<span class="lh-seo-finding lh-seo-finding--{{ f.severity }}">{{ f.severityLabel }}</span>{% endif %}
+                                    <span class="lh-seo-issues__label">{{ f.label }}</span>
+                                    {% if f.detail %}<span class="lh-seo-issues__detail">{{ f.detail }}</span>{% endif %}
+                                </summary>
+                                <p class="lh-seo-issues__why">{{ f.why }}</p>
+                                {% if f.toFix ?? false %}<p class="lh-seo-issues__fix"><strong>{{ 'To fix:'|t('livehand-seo') }}</strong> {{ f.toFix }}</p>{% endif %}
+                                <p class="lh-seo-issues__evidence">
+                                    <span class="lh-seo-evidence" title="{{ f.evidenceHelp }}">{{ f.evidenceLabel }}</span>
+                                    <span class="light">{{ f.evidenceHelp }}</span>
+                                    {% if f.sourceUrl %}<a href="{{ f.sourceUrl }}" target="_blank" rel="noopener">{{ 'Source'|t('livehand-seo') }}</a>{% endif %}
+                                </p>
+                            </details>
+                        </li>
+                    {% endfor %}
+                </ul>
+            {% else %}
+                <span class="light">{{ 'Serves what the plugin outputs.'|t('livehand-seo') }}</span>
+            {% endif %}
+        </td>
+    </tr>
+{% endmacro %}

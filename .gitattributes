@@ -1,0 +1,6 @@
+# Left out of the package Composer downloads; still in the repository.
+/.gitattributes export-ignore
+/.github export-ignore
+/.gitignore export-ignore
+/bin export-ignore
+/CONTRIBUTING.md export-ignore

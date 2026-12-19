@@ -1,0 +1,184 @@
+{#
+    Full text for AI tools: which fields Markdown versions of pages and
+    llms-full.txt may publish, type by type, with a preview of a real page.
+#}
+{% extends '_layouts/cp.twig' %}
+{% import '_includes/forms.twig' as forms %}
+
+{% set title = 'Full text for AI tools'|t('livehand-seo') %}
+{% set selectedSubnavItem = 'seo-llms' %}
+{% set crumbs = [
+    { label: livehandSeoName, url: cpUrl('livehand') },
+    { label: 'llms.txt'|t('livehand-seo'), url: cpUrl('livehand/seo/llms-txt') },
+] %}
+{% set fullPageForm = not readOnly %}
+
+{% macro typeFields(type, readOnly) %}
+    <fieldset class="lh-seo-full-type" data-lh-seo-full-type="{{ type.uid }}">
+        <legend>
+            {{ type.name }}
+            <span class="light">{{ type.kind }}{% if type.usedIn|length %} · {{ (type.isBlock ? 'in {field}' : 'in {sections}')|t('livehand-seo', { field: type.usedIn|join(', '), sections: type.usedIn|join(', ') }) }}{% endif %}</span>
+        </legend>
+        <ul>
+            {% for field in type.fields %}
+                {% set id = 'lh-seo-full-' ~ type.uid ~ '-' ~ loop.index %}
+                <li>
+                    <input type="checkbox" class="checkbox" id="{{ id }}" data-instance="{{ field.id }}" name="fields[{{ type.uid }}][{{ field.id }}]" value="{{ field.handle }}"{{ field.chosen ? ' checked' }}{{ readOnly ? ' disabled' }}>
+                    <label for="{{ id }}">{{ field.name }}{% if field.type %} <span class="light">{{ field.type }}</span>{% endif %}</label>
+                </li>
+            {% endfor %}
+        </ul>
+        <div class="buttons">
+            {% if not readOnly %}
+                <button type="button" class="btn small" data-lh-seo-full-all aria-label="{{ 'Choose all fields of {name}'|t('livehand-seo', { name: type.name }) }}">{{ 'Choose all'|t('livehand-seo') }}</button>
+                <button type="button" class="btn small" data-lh-seo-full-none aria-label="{{ 'Choose no fields of {name}'|t('livehand-seo', { name: type.name }) }}">{{ 'None'|t('livehand-seo') }}</button>
+            {% endif %}
+            {% if not type.isBlock %}
+                <button type="button" class="btn small" data-lh-seo-full-preview="{{ type.uid }}" aria-label="{{ 'Preview the newest {name} page'|t('livehand-seo', { name: type.name }) }}">{{ 'Preview'|t('livehand-seo') }}</button>
+            {% endif %}
+        </div>
+    </fieldset>
+{% endmacro %}
+{% from _self import typeFields %}
+
+{% block content %}
+    {% if not readOnly %}
+        {{ actionInput('livehand-seo/full-text/save') }}
+        {{ redirectInput('livehand/seo/full-text') }}
+    {% endif %}
+
+    <p>{{ 'Markdown versions of pages (`/blog/hello.md`) and `/llms-full.txt` give AI tools whole pages as text. Choose which fields that text is made from. Fields you don’t choose stay out, also ones added later, and a type of page with none chosen isn’t published at all. The page’s title and SEO description always go with its text.'|t('livehand-seo')|md(inlineOnly=true) }}</p>
+
+    <div class="warning has-icon lh-seo-full-warning" role="note">
+        <span class="icon" aria-hidden="true"></span>
+        <div>
+            <strong>{{ 'Anyone with the address can read this text.'|t('livehand-seo') }}</strong>
+            {{ 'It’s made straight from the fields below. A login check or a condition in your page template doesn’t hide them here. Look through the preview for members-only text, internal notes and anything else you don’t want to publish.'|t('livehand-seo') }}
+        </div>
+    </div>
+
+    {% if readOnly %}
+        <p class="notice has-icon">
+            <span class="icon" aria-hidden="true"></span>
+            <span>{{ 'These choices are stored in project config. Change them where admin changes are allowed, then deploy.'|t('livehand-seo') }}</span>
+        </p>
+    {% endif %}
+
+    <p data-lh-seo-full-status>
+        {{ 'Markdown versions of pages:'|t('livehand-seo') }} <strong>{{ markdownOn ? 'on'|t('livehand-seo') : 'off'|t('livehand-seo') }}</strong>.
+        {{ 'llms-full.txt:'|t('livehand-seo') }} <strong>{{ fullOn ? 'on'|t('livehand-seo') : 'off'|t('livehand-seo') }}</strong>.
+        {% if not markdownOn and not fullOn %}{{ 'Nothing is published until you turn one on.'|t('livehand-seo') }}{% endif %}
+        {% include 'livehand-seo/_settings-link' %}
+    </p>
+
+    {% if handwrittenSites %}
+        <p class="notice" data-lh-seo-custom-sites>{{ 'These sites use a handwritten llms.txt and do not serve llms-full.txt — {sites}. Markdown pages are unaffected.'|t('livehand-seo', {sites: handwrittenSites|join(', ')}) }}</p>
+    {% endif %}
+
+    <h2>{{ 'Types of pages'|t('livehand-seo') }}</h2>
+    {% if pageTypes|length %}
+        <div class="lh-seo-full-types">
+            {% for type in pageTypes %}{{ typeFields(type, readOnly) }}{% endfor %}
+        </div>
+    {% else %}
+        <p class="light">{{ 'No type of page has fields to publish yet.'|t('livehand-seo') }}</p>
+    {% endif %}
+
+    {% if blockTypes|length %}
+        <h2>{{ 'Blocks'|t('livehand-seo') }}</h2>
+        <p class="light">{{ 'Used where the field that holds them is chosen too. A block with no fields chosen is left out.'|t('livehand-seo') }}</p>
+        <div class="lh-seo-full-types">
+            {% for type in blockTypes %}{{ typeFields(type, readOnly) }}{% endfor %}
+        </div>
+    {% endif %}
+
+    <hr>
+    <h2 id="lh-seo-full-preview-heading" tabindex="-1">{{ 'Preview'|t('livehand-seo') }}</h2>
+    <p>{{ 'Shows exactly what a page would publish with the fields ticked above, also before you save.'|t('livehand-seo') }}</p>
+    <div class="flex lh-seo-full-address">
+        {{ forms.text({
+            id: 'lh-seo-full-address',
+            placeholder: siteUrl('blog/hello'),
+            inputAttributes: { 'aria-label': 'Address of a page to preview'|t('livehand-seo') },
+            size: 50,
+        }) }}
+        <button type="button" class="btn" data-lh-seo-full-preview="">{{ 'Preview this page'|t('livehand-seo') }}</button>
+    </div>
+    <div id="lh-seo-full-result" aria-live="polite"></div>
+{% endblock %}
+
+{% css %}
+    .lh-seo-full-warning { display: flex; gap: 8px; margin: 14px 0; }
+    .lh-seo-full-types { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; margin-bottom: 24px; }
+    .lh-seo-full-type { margin: 0; align-self: start; border: 1px solid var(--hairline-color); border-radius: var(--large-border-radius); padding: 10px 14px 14px; min-width: 0; }
+    .lh-seo-full-type legend { font-weight: bold; padding: 0 4px; }
+    .lh-seo-full-type legend .light, .lh-seo-full-type li .light { font-weight: normal; color: var(--medium-text-color); }
+    .lh-seo-full-type li { margin: 6px 0; }
+    .lh-seo-full-type .buttons { margin: 10px 0 0; }
+    .lh-seo-full-address { margin-bottom: 14px; }
+    .lh-seo-full-address .text { max-width: 100%; }
+    .lh-seo-full-text { background: var(--gray-050); border-radius: var(--small-border-radius); padding: 12px; max-height: 500px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+{% endcss %}
+
+{% js %}
+    (() => {
+        const result = document.getElementById('lh-seo-full-result');
+        const address = document.getElementById('lh-seo-full-address');
+        const t = {
+            included: {{ 'Published:'|t('livehand-seo')|json_encode|raw }},
+            left: {{ 'Left out:'|t('livehand-seo')|json_encode|raw }},
+            basics: {{ 'title, description'|t('livehand-seo')|json_encode|raw }},
+            none: {{ 'No fields of this type of page are chosen, so it isn’t published.'|t('livehand-seo')|json_encode|raw }},
+            hidden: {{ 'This page isn’t published: it’s hidden from search engines, paywalled, or its SEO defaults set “No Markdown version”.'|t('livehand-seo')|json_encode|raw }},
+        };
+        const boxes = (root) => [...root.querySelectorAll('input[type=checkbox][name^="fields["]')];
+        document.querySelectorAll('[data-lh-seo-full-type]').forEach((type) => {
+            type.querySelector('[data-lh-seo-full-all]')?.addEventListener('click', () => boxes(type).forEach((box) => { box.checked = true; }));
+            type.querySelector('[data-lh-seo-full-none]')?.addEventListener('click', () => boxes(type).forEach((box) => { box.checked = false; }));
+        });
+        // Everything shown is set as text, never as HTML.
+        const line = (tag, text, className = '') => {
+            const el = document.createElement(tag);
+            el.textContent = text;
+            if (className) { el.className = className; }
+            return el;
+        };
+        document.querySelectorAll('[data-lh-seo-full-preview]').forEach((button) => button.addEventListener('click', async () => {
+            const fields = {};
+            boxes(document).filter((box) => box.checked).forEach((box) => {
+                const uid = box.closest('[data-lh-seo-full-type]').dataset.lhSeoFullType;
+                (fields[uid] ??= {})[box.dataset.instance] = box.value;
+            });
+            button.classList.add('loading');
+            button.disabled = true;
+            try {
+                const type = button.dataset.lhSeoFullPreview;
+                const { data } = await Craft.sendActionRequest('POST', 'livehand-seo/full-text/preview', { data: { fields, type, address: type ? '' : address.value } });
+                const heading = line('h3', data.title);
+                const url = line('p', data.published ? `${data.url} → ${data.markdownUrl}` : data.url, 'light');
+                const parts = [heading, url];
+                if (data.published) {
+                    parts.push(line('p', `${t.included} ${[t.basics, ...data.included].join(', ')}`));
+                }
+                if (data.left.length) {
+                    parts.push(line('p', `${t.left} ${data.left.join(', ')}`));
+                }
+                parts.push(data.published ? line('pre', data.text, 'lh-seo-full-text') : line('p', data.hidden ? t.hidden : t.none, 'warning'));
+                if (data.published) { parts.at(-1).tabIndex = 0; }
+                result.replaceChildren(...parts);
+                result.scrollIntoView({ block: 'nearest' });
+            } catch (e) {
+                result.replaceChildren(line('p', e?.response?.data?.message || e.message, 'error'));
+            } finally {
+                button.classList.remove('loading');
+                button.disabled = false;
+            }
+        }));
+        address.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                document.querySelector('[data-lh-seo-full-preview=""]').click();
+            }
+        });
+    })();
+{% endjs %}

@@ -1,0 +1,7 @@
+{# Shown when an import page is opened on a site with nothing to import:
+   a bookmark, or a return visit after the other plugin was removed. #}
+<p class="notice has-icon" data-lh-seo-import-nothing>
+    <span class="icon" aria-hidden="true"></span>
+    <span>{{ message }}</span>
+</p>
+<p><a href="{{ cpUrl('livehand/seo/defaults') }}">{{ 'Back to SEO defaults'|t('livehand-seo') }}</a></p>

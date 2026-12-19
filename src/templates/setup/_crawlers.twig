@@ -1,0 +1,58 @@
+{#
+    Setup → Crawlers & AI: a preset for which AI crawlers may visit. The
+    full screen has the individual switches, Content-Signal and extra
+    robots.txt rules, which this step keeps. Variables: presets, current
+    (preset name or 'custom'), physical, enabled, readOnly, nextUrl.
+#}
+{% set presetInfo = {
+    maximumVisibility: {
+        label: 'Maximum visibility'|t('livehand-seo'),
+        description: 'Every AI crawler is allowed. The same as having no robots.txt.'|t('livehand-seo'),
+    },
+    noTraining: {
+        label: 'Visible, but no training'|t('livehand-seo'),
+        description: 'Shown and cited in AI answers, but not used to train AI models. The most common choice.'|t('livehand-seo'),
+    },
+    blockAi: {
+        label: 'Block all AI'|t('livehand-seo'),
+        description: 'No AI search, assistants or training. Search engines are still allowed, including Google’s AI Overviews, which use Googlebot.'|t('livehand-seo'),
+    },
+} %}
+
+<p>{{ 'AI search engines and assistants read sites through their own crawlers. Choose which may visit; the plugin writes the robots.txt rules. Search engines like Google and Bing are always allowed.'|t('livehand-seo') }}</p>
+
+{% if physical %}
+    <p class="warning has-icon"><span class="icon" aria-hidden="true"></span><span>{{ 'There’s a robots.txt file in the web root. The web server serves it instead of the plugin’s, so this choice has no effect until it’s removed.'|t('livehand-seo') }}</span></p>
+{% elseif not enabled %}
+    <p class="warning has-icon"><span class="icon" aria-hidden="true"></span><span>{{ 'robots.txt is turned off in the plugin settings, so this choice has no effect until it’s turned on.'|t('livehand-seo') }}{% include 'livehand-seo/_settings-link' %}</span></p>
+{% endif %}
+
+<fieldset class="field" data-lh-seo-setup-presets>
+    <legend class="visually-hidden">{{ 'Crawler preset'|t('livehand-seo') }}</legend>
+    {% for name in presets %}
+        <div class="lh-seo-setup-preset">
+            <label>
+                <input type="radio" name="preset" value="{{ name }}" {{ current == name ? 'checked' }} {{ readOnly ? 'disabled' }}>
+                <strong>{{ presetInfo[name].label }}</strong>
+            </label>
+            <div class="instructions"><p>{{ presetInfo[name].description }}</p></div>
+        </div>
+    {% endfor %}
+    {% if current == 'custom' %}
+        <div class="lh-seo-setup-preset">
+            <label>
+                <input type="radio" name="preset" value="custom" checked {{ readOnly ? 'disabled' }}>
+                <strong>{{ 'Keep my current choices'|t('livehand-seo') }}</strong>
+            </label>
+            <div class="instructions"><p>{{ 'A custom mix, set on the Crawlers & AI screen.'|t('livehand-seo') }}</p></div>
+        </div>
+    {% endif %}
+</fieldset>
+
+<p class="light">{{ 'Individual switches, the robots.txt that’s served and what each known crawler gets are on the {link}.'|t('livehand-seo', { link: '<a href="' ~ cpUrl('livehand/seo/crawlers') ~ '">' ~ 'Crawlers & AI screen'|t('livehand-seo') ~ '</a>' })|raw }}</p>
+{% if readOnly %}<p><a class="btn" href="{{ cpUrl(nextUrl) }}">{{ 'Continue'|t('livehand-seo') }}</a></p>{% endif %}
+
+{% css %}
+.lh-seo-setup-preset { margin-bottom: 10px; }
+.lh-seo-setup-preset .instructions { margin-left: 24px; }
+{% endcss %}

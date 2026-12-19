@@ -1,0 +1,44 @@
+{#
+    Dashboard widget: the Doctor's latest result. Variables: report (from
+    Doctor::latest()) or null, items (URLs needing attention, broken
+    first), running, shown (how many items to name).
+#}
+{% do view.registerAssetBundle('livehand\\seo\\web\\assets\\findings\\FindingsAsset') %}
+
+<div class="lh-seo-doctor-widget" data-lh-seo-doctor-widget>
+    {% if report %}
+        <p class="lh-seo-doctor-widget__counts">
+            <span class="lh-seo-verdict lh-seo-verdict--broken">{{ '{count} broken'|t('livehand-seo', { count: report.counts.broken }) }}</span>
+            <span class="lh-seo-verdict lh-seo-verdict--problem">{{ '{count} with problems'|t('livehand-seo', { count: report.counts.problem }) }}</span>
+            <span class="lh-seo-verdict lh-seo-verdict--ok">{{ '{count} OK'|t('livehand-seo', { count: report.counts.ok }) }}</span>
+        </p>
+
+        {% if items|length %}
+            <ul class="lh-seo-doctor-widget__list">
+                {% for item in items|slice(0, shown) %}
+                    <li data-verdict="{{ item.verdict }}">
+                        <span class="lh-seo-verdict lh-seo-verdict--{{ item.verdict }}">{{ item.verdict == 'broken' ? 'Broken'|t('livehand-seo') : 'Problem'|t('livehand-seo') }}</span>
+                        <strong>{{ item.finding }}</strong>
+                        <div class="light smalltext">{{ item.label }} · {{ item.site|t('site') }}</div>
+                    </li>
+                {% endfor %}
+            </ul>
+            {% if items|length > shown %}
+                <p class="light smalltext">{{ 'and {count} more'|t('livehand-seo', { count: items|length - shown }) }}</p>
+            {% endif %}
+        {% else %}
+            <p>{{ 'Everything checked serves what the plugin outputs.'|t('livehand-seo') }}</p>
+        {% endif %}
+
+        <p class="light smalltext">
+            {{ 'Last checked {date}.'|t('livehand-seo', { date: report.dateFinished|timestamp }) }}
+            {% if running %}{{ 'Checking again now…'|t('livehand-seo') }}{% endif %}
+        </p>
+    {% elseif running %}
+        <p>{{ 'Checking the live site…'|t('livehand-seo') }}</p>
+    {% else %}
+        <p>{{ 'The Doctor hasn’t run yet.'|t('livehand-seo') }}</p>
+    {% endif %}
+
+    <p><a href="{{ cpUrl('livehand/seo/doctor') }}">{{ 'See the full report'|t('livehand-seo') }}</a></p>
+</div>

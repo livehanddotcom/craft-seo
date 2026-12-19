@@ -1,0 +1,83 @@
+{#
+    Copy one site's defaults to other sites. The settings ticked replace
+    each chosen site's own; the rest of their defaults stay.
+#}
+{% import '_includes/forms.twig' as forms %}
+
+{% set labels = {
+    title: 'SEO title'|t('livehand-seo'),
+    description: 'SEO description'|t('livehand-seo'),
+    ogTitle: 'Social title'|t('livehand-seo'),
+    ogDescription: 'Social description'|t('livehand-seo'),
+    ogType: 'Open Graph type'|t('livehand-seo'),
+    twitterCard: 'X card'|t('livehand-seo'),
+    noindex: 'Hide from search engines'|t('livehand-seo'),
+    nofollow: 'Don’t follow links'|t('livehand-seo'),
+    excludeFromSitemap: 'Leave out of the sitemap'|t('livehand-seo'),
+    excludeFromMarkdown: 'No Markdown version'|t('livehand-seo'),
+    schemaType: 'Content type'|t('livehand-seo'),
+    paywall: 'Paywalled content'|t('livehand-seo'),
+    paywallSections: 'Paywalled sections'|t('livehand-seo'),
+    siteName: 'Site name in titles'|t('livehand-seo'),
+    ogImage: 'Social image'|t('livehand-seo'),
+    verification: 'Site verification codes'|t('livehand-seo'),
+} %}
+{# Usually different per site: not ticked unless chosen. #}
+{% set perSite = ['siteName', 'verification'] %}
+
+{% if values is empty %}
+    <p>{{ '{site} has no defaults of its own to copy: it uses the built-in ones.'|t('livehand-seo', { site: site.name|t('site') }) }}
+        <a href="{{ cpUrl('livehand/seo/defaults/sites/' ~ site.handle) }}">{{ 'Set its defaults'|t('livehand-seo') }}</a></p>
+{% elseif others is empty %}
+    <p>{{ 'There are no other sites to copy to.'|t('livehand-seo') }}</p>
+{% else %}
+    {{ hiddenInput('fromSiteUid', site.uid) }}
+    <p>{{ 'The settings you tick replace each chosen site’s own. Their other settings stay as they are.'|t('livehand-seo') }}</p>
+
+    {% set settingOptions = [] %}
+    {% for key, value in values %}
+        {% if key == 'verification' %}
+            {% set shown = value|keys|join(', ') %}
+        {% elseif key == 'ogImage' %}
+            {% set shown = image ? image.filename : value %}
+        {% elseif value is same as(true) %}
+            {% set shown = 'Yes'|t('app') %}
+        {% elseif value is same as(false) %}
+            {% set shown = 'No'|t('app') %}
+        {% else %}
+            {% set shown = value|length > 80 ? value|slice(0, 80) ~ '…' : value %}
+        {% endif %}
+        {% set settingOptions = settingOptions|merge([{ label: (labels[key] ?? key) ~ ': ' ~ shown, value: key }]) %}
+    {% endfor %}
+    {{ forms.checkboxSelectField({
+        label: 'Settings to copy'|t('livehand-seo'),
+        instructions: 'The site name and verification codes are usually different for each site, so they’re not ticked.'|t('livehand-seo'),
+        id: 'copy-keys',
+        name: 'keys',
+        options: settingOptions,
+        values: values|keys|filter(k => k not in perSite),
+        disabled: readOnly,
+    }) }}
+
+    {% set siteOptions = [] %}
+    {% set sameLanguage = [] %}
+    {% for other in others %}
+        {% set siteOptions = siteOptions|merge([{
+            label: other.name|t('site') ~ ' (' ~ other.language ~ (severalGroups ? ', ' ~ other.group.name|t('site') : '') ~ ')',
+            value: other.id,
+        }]) %}
+        {% if other.language == site.language %}
+            {% set sameLanguage = sameLanguage|merge([other.id]) %}
+        {% endif %}
+    {% endfor %}
+    {{ forms.checkboxSelectField({
+        label: 'Copy to'|t('livehand-seo'),
+        instructions: 'Sites in the same language ({language}) are ticked.'|t('livehand-seo', { language: site.language }),
+        id: 'copy-sites',
+        name: 'sites',
+        options: siteOptions,
+        values: sameLanguage,
+        showAllOption: true,
+        disabled: readOnly,
+    }) }}
+{% endif %}

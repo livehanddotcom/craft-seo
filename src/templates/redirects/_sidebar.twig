@@ -1,0 +1,54 @@
+{#
+    The Redirects box in a page's edit sidebar: old addresses that lead
+    here, a link to add one, and a warning for a redirect from this page's
+    own address (never used while the page is live there).
+#}
+<section class="meta lh-seo-redirects-box" aria-labelledby="lh-seo-redirects-box-heading">
+    <h2 id="lh-seo-redirects-box-heading" class="lh-seo-redirects-box-heading">{{ 'Redirects to this page'|t('livehand-seo') }}</h2>
+
+    {% if shadowed %}
+        <p class="warning has-icon lh-seo-redirects-box-shadowed">
+            <span class="icon" aria-hidden="true"></span>
+            <span>{{ 'There’s a redirect from this page’s own address (<a href="{url}">{address}</a>). It’s never used while the page is live here.'|t('livehand-seo', { url: cpUrl('livehand/seo/redirects/' ~ shadowed.id), address: shadowed.source|e })|raw }}</span>
+        </p>
+    {% endif %}
+
+    {% if rows|length %}
+        <ul class="lh-seo-redirects-box-list">
+            {% for row in rows %}
+                <li{{ not row.enabled ? ' class="disabled"' }}>
+                    <a href="{{ cpUrl('livehand/seo/redirects/' ~ row.id) }}"><code>{{ row.source }}</code></a>
+                    <div class="light smalltext">
+                        {{ row.statusCode }}
+                        {%- if row.automatic %} · {{ 'automatic'|t('livehand-seo') }}{% endif %}
+                        {%- if row.allSites %} · {{ 'all sites'|t('livehand-seo') }}{% endif %}
+                        {%- if not row.enabled %} · {{ 'disabled'|t('livehand-seo') }}{% endif %}
+                        · {{ '{count, plural, =1{1 request} other{# requests}}'|t('livehand-seo', { count: row.hitCount }) }}
+                    </div>
+                </li>
+            {% endfor %}
+        </ul>
+        {% if total > rows|length %}
+            <p class="smalltext"><a href="{{ allUrl }}">{{ 'See all {count}'|t('livehand-seo', { count: total|number }) }}</a></p>
+        {% endif %}
+    {% else %}
+        <p class="light smalltext">{{ 'No old addresses lead here.'|t('livehand-seo') }}</p>
+    {% endif %}
+
+    {% if not serving %}
+        <p class="light smalltext">{{ 'Redirects are turned off in the plugin settings.'|t('livehand-seo') }}{% include 'livehand-seo/_settings-link' %}</p>
+    {% endif %}
+
+    <p class="lh-seo-redirects-box-add"><a class="btn small" href="{{ addUrl }}">{{ 'Add a redirect to this page'|t('livehand-seo') }}</a></p>
+</section>
+
+{% css %}
+    .lh-seo-redirects-box { padding: 14px var(--xl, 24px) 16px; }
+    .lh-seo-redirects-box-heading { font-size: 13px; margin: 0 0 8px; }
+    .lh-seo-redirects-box-list { margin: 0 0 8px; padding: 0; list-style: none; }
+    .lh-seo-redirects-box-list li { margin: 0 0 6px; }
+    .lh-seo-redirects-box-list li.disabled { opacity: 0.6; }
+    .lh-seo-redirects-box-list code { overflow-wrap: anywhere; }
+    .lh-seo-redirects-box-shadowed { font-size: 12px; margin: 0 0 8px; }
+    .lh-seo-redirects-box-add { margin: 8px 0 0; }
+{% endcss %}

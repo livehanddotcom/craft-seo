@@ -1,0 +1,28 @@
+{#
+    Setup → the step list beside each step. Variables: steps (from
+    Setup::steps()), stepLabels, current (the step shown).
+#}
+<nav class="lh-seo-setup-steps" aria-label="{{ 'Setup steps'|t('livehand-seo') }}" data-lh-seo-setup-steps>
+    <ol>
+        {% for key, step in steps|merge({ done: { done: false, optional: false } }) %}
+            <li class="{{ key == current ? 'is-current' }}" data-lh-seo-setup-step="{{ key }}" data-done="{{ step.done ? 'true' : 'false' }}">
+                <a href="{{ cpUrl('livehand/seo/setup/' ~ key) }}"{% if key == current %} aria-current="step"{% endif %}>
+                    <span class="lh-seo-setup-num" aria-hidden="true">{{ loop.index }}.</span>
+                    <span class="lh-seo-setup-label">
+                        {{ stepLabels[key] }}
+                        {% if step.optional %}<span class="light">{{ '(optional)'|t('livehand-seo') }}</span>{% endif %}
+                    </span>
+                    {% if step.done %}<span class="lh-seo-setup-check" aria-hidden="true">✓</span><span class="visually-hidden">{{ 'Done'|t('livehand-seo') }}</span>{% endif %}
+                </a>
+            </li>
+        {% endfor %}
+    </ol>
+</nav>
+{% css %}
+.lh-seo-setup-steps ol { list-style: none; margin: 0; padding: 0; }
+.lh-seo-setup-steps a { display: flex; align-items: baseline; gap: 6px; padding: 6px 14px; border-radius: var(--small-border-radius, 4px); color: var(--text-color); }
+.lh-seo-setup-num { flex: none; min-width: 1.4em; color: var(--medium-text-color); }
+.lh-seo-setup-label { flex: 1; min-width: 0; }
+.lh-seo-setup-steps li.is-current a { background: var(--gray-100, #f3f7fc); font-weight: 600; }
+.lh-seo-setup-check { flex: none; color: var(--success-color, #27ab83); }
+{% endcss %}

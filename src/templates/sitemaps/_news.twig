@@ -1,0 +1,63 @@
+{#
+    Google News sitemap settings: the news sections and each site's
+    publication name. Variables: sections (candidates), selected (uids),
+    sites (site, name as set, defaultName, language, URL, active, count),
+    readOnly.
+#}
+{% import '_includes/forms.twig' as forms %}
+
+<p>{{ 'For sites in Google News. Lists the articles of the chosen sections first published in the last two days, at {file}, and links it from each site’s sitemap.xml. Articles leave it after two days but stay in the regular sitemap.'|t('livehand-seo', { file: '`sitemaps/news.xml`' }) }}</p>
+
+{% if sections|length %}
+    {# "disabled" goes on each option: the group doesn't pass it on to its checkboxes. #}
+    {{ forms.checkboxGroupField({
+        label: 'News sections'|t('livehand-seo'),
+        instructions: 'Each article is listed with its title and post date. Pages hidden from search engines aren’t listed.'|t('livehand-seo'),
+        id: 'sections',
+        name: 'sections',
+        options: sections|map(s => { label: s.name|t('site'), value: s.uid, disabled: readOnly }),
+        values: selected,
+    }) }}
+{% else %}
+    <p class="light" data-lh-seo-news-no-sections>{{ 'There are no channels or structures with URLs to choose from.'|t('livehand-seo') }}</p>
+{% endif %}
+
+<h2>{{ 'Sites'|t('app') }}</h2>
+<p>{{ 'Each site’s publication name must match the name its articles show on news.google.com. Leave it blank to use the site’s identity name.'|t('livehand-seo') }}</p>
+<table class="data fullwidth" data-lh-seo-news-sites>
+    <thead>
+        <tr>
+            <th scope="col">{{ 'Site'|t('app') }}</th>
+            <th scope="col" id="news-name-heading">{{ 'Publication name'|t('livehand-seo') }}</th>
+            <th scope="col">{{ 'Language'|t('livehand-seo') }}</th>
+            <th scope="col">{{ 'News sitemap'|t('livehand-seo') }}</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for item in sites %}
+            <tr data-lh-seo-news-site="{{ item.site.handle }}">
+                <th scope="row">{{ item.site.name|t('site') }}</th>
+                <td>
+                    {{ forms.text({
+                        name: 'names[' ~ item.site.uid ~ ']',
+                        id: 'names-' ~ item.site.handle,
+                        value: item.name,
+                        placeholder: item.defaultName,
+                        maxlength: 255,
+                        disabled: readOnly,
+                        labelledBy: 'news-name-heading',
+                    }) }}
+                </td>
+                <td><code>{{ item.language }}</code></td>
+                <td>
+                    {% if item.active %}
+                        <a href="{{ item.url }}" target="_blank" rel="noopener">{{ item.url|split('/')|last }}</a>
+                        <span class="light">{{ '{count, plural, =0{no articles right now} =1{# article} other{# articles}}'|t('livehand-seo', { count: item.count }) }}</span>
+                    {% else %}
+                        <span class="light">{{ 'None: no news section has URLs in this site.'|t('livehand-seo') }}</span>
+                    {% endif %}
+                </td>
+            </tr>
+        {% endfor %}
+    </tbody>
+</table>

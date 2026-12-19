@@ -1,0 +1,231 @@
+{#
+    SEO field input. Every value is optional: blank means "use the
+    defaults", and each blank input shows the default as its placeholder.
+
+    <livehand-seo-field> (web/assets/field) keeps the previews and length
+    meters in sync while the editor types, and refreshes the defaults and
+    "Why this value?" after each autosave, so edits to other fields (like
+    the entry title) show up too.
+
+    The SEO checks' findings for the page are listed first (_issues.twig),
+    and refreshed with the rest.
+#}
+{% import '_includes/forms.twig' as forms %}
+
+{% set defaults = preview.defaults ?? {} %}
+{# Blank shows what it resolves to: "Default (Yes)" or "Default (No)". #}
+{% set yesNo = [
+    { label: 'Yes'|t('livehand-seo'), value: '1' },
+    { label: 'No'|t('livehand-seo'), value: '0' },
+] %}
+{% set trace = preview.trace ?? {} %}
+{# Any site: volumes with custom propagation keep an asset in one site only. #}
+{% set ogImage = value.ogImageRef ? craft.assets.id(value.ogImageRef).site('*').preferSites(element ? [element.siteId] : []).unique().one() : null %}
+
+{% macro why(key, entries, canEditDefaults) %}
+    <div data-why="{{ key }}">
+        {%- include 'livehand-seo/_field/_why' with { entries: entries, canEditDefaults: canEditDefaults, key: key } only -%}
+    </div>
+{% endmacro %}
+
+{#
+    One text input with its meter (title, description only) and trace.
+    The data-seo-input attribute is how the preview script finds inputs.
+#}
+{% macro textInput(config) %}
+    {% import '_includes/forms.twig' as forms %}
+    {% set inputConfig = {
+        id: config.id,
+        name: config.name,
+        value: config.value,
+        placeholder: config.placeholder ?? '',
+        type: config.type ?? 'text',
+        inputAttributes: { data: { 'seo-input': config.key } },
+        describedBy: config.meter ?? false ? config.id ~ '-meter' : null,
+    } %}
+    {{ config.multiline ?? false ? forms.textarea(inputConfig|merge({ rows: config.rows ?? 2 })) : forms.text(inputConfig) }}
+    {% if config.meter ?? false %}
+        <p class="lh-seo-meter" id="{{ config.id }}-meter" data-meter="{{ config.key }}"></p>
+    {% endif %}
+    {{ _self.why(config.key, config.trace ?? [], config.canEditDefaults ?? false) }}
+{% endmacro %}
+
+<livehand-seo-field{% if preview %} data-preview="{{ preview|json_encode }}"{% endif %}>
+    {% if preview %}
+        <div data-why="issues">
+            {%- include 'livehand-seo/_field/_issues' with { findings: preview.findings ?? null } only -%}
+        </div>
+    {% endif %}
+
+    {% if defaultsUrl %}
+        <p class="lh-seo-links">
+            {# Defaults are project config: view-only where admin changes are off. #}
+            <a href="{{ cpUrl(defaultsUrl) }}">{{ craft.app.config.general.allowAdminChanges
+                ? 'Edit the defaults for this entry type'|t('livehand-seo')
+                : 'See the defaults for this entry type'|t('livehand-seo') }}</a>
+        </p>
+    {% endif %}
+
+    {{ forms.field({
+        label: 'SEO title'|t('livehand-seo'),
+        instructions: 'Leave blank to use the default.'|t('livehand-seo'),
+        id: name ~ '-seo-title',
+    }, _self.textInput({
+        key: 'title',
+        id: name ~ '-seo-title',
+        name: name ~ '[title]',
+        value: value.title,
+        placeholder: defaults.title ?? '',
+        meter: true,
+        trace: trace.title ?? [],
+        canEditDefaults: canEditDefaults,
+    })) }}
+
+    {{ forms.field({
+        label: 'SEO description'|t('livehand-seo'),
+        instructions: 'Leave blank to use the default.'|t('livehand-seo'),
+        id: name ~ '-seo-description',
+    }, _self.textInput({
+        key: 'description',
+        id: name ~ '-seo-description',
+        name: name ~ '[description]',
+        value: value.description,
+        placeholder: defaults.description ?? '',
+        multiline: true,
+        rows: 3,
+        meter: true,
+        trace: trace.description ?? [],
+        canEditDefaults: canEditDefaults,
+    })) }}
+
+    {% if preview %}
+        <div class="lh-seo-previews">
+            <section class="lh-seo-preview lh-seo-preview--serp" aria-label="{{ 'Search result preview'|t('livehand-seo') }}">
+                <p class="lh-seo-preview__heading" aria-hidden="true">{{ 'Search result'|t('livehand-seo') }}</p>
+                <p class="lh-seo-badge" data-preview="noindex" hidden>{{ 'Hidden from search engines'|t('livehand-seo') }}</p>
+                <div class="lh-seo-serp">
+                    <div class="lh-seo-serp__site" data-preview="site"></div>
+                    <div class="lh-seo-serp__url" data-preview="url"></div>
+                    <div class="lh-seo-serp__title" data-preview="title"></div>
+                    <div class="lh-seo-serp__description" data-preview="description"></div>
+                </div>
+            </section>
+
+            <details class="lh-seo-preview lh-seo-preview--social">
+                <summary class="lh-seo-preview__heading">{{ 'Social share preview'|t('livehand-seo') }}</summary>
+                <div class="lh-seo-card">
+                    <div class="lh-seo-card__image" data-preview-image>
+                        {% if preview.image %}
+                            <img src="{{ preview.image }}" alt="" width="1200" height="630" loading="lazy">
+                        {% else %}
+                            <span>{{ 'No social image'|t('livehand-seo') }}</span>
+                        {% endif %}
+                    </div>
+                    <div class="lh-seo-card__body">
+                        <div class="lh-seo-card__host">{{ preview.url ? preview.url|split('/')[2] ?? '' : preview.siteName }}</div>
+                        <div class="lh-seo-card__title" data-preview="og-title"></div>
+                        <div class="lh-seo-card__description" data-preview="og-description"></div>
+                    </div>
+                </div>
+            </details>
+        </div>
+    {% endif %}
+
+    {{ forms.elementSelectField({
+        label: 'Social image'|t('livehand-seo'),
+        instructions: 'Shown when the page is shared. 1200 × 630 works everywhere.'|t('livehand-seo'),
+        id: name ~ '-seo-og-image',
+        name: name ~ '[ogImageRef]',
+        elementType: 'craft\\elements\\Asset',
+        elements: ogImage ? [ogImage] : [],
+        criteria: { kind: 'image' },
+        limit: 1,
+    }) }}
+
+    {{ forms.field({
+        label: 'Social title'|t('livehand-seo'),
+        id: name ~ '-seo-og-title',
+    }, _self.textInput({
+        key: 'ogTitle',
+        id: name ~ '-seo-og-title',
+        name: name ~ '[ogTitle]',
+        value: value.ogTitle,
+        placeholder: value.title ?: (defaults.ogTitle ?? defaults.title ?? ''),
+        trace: trace.ogTitle ?? [],
+        canEditDefaults: canEditDefaults,
+    })) }}
+
+    {{ forms.field({
+        label: 'Social description'|t('livehand-seo'),
+        id: name ~ '-seo-og-description',
+    }, _self.textInput({
+        key: 'ogDescription',
+        id: name ~ '-seo-og-description',
+        name: name ~ '[ogDescription]',
+        value: value.ogDescription,
+        placeholder: value.description ?: (defaults.ogDescription ?? defaults.description ?? ''),
+        multiline: true,
+        trace: trace.ogDescription ?? [],
+        canEditDefaults: canEditDefaults,
+    })) }}
+
+    {#
+        Rarely needed and easy to get wrong, so folded away; open whenever
+        the page sets any of them.
+    #}
+    {% set advancedSet = (value.canonical ?? '') != '' or value.noindex is not null or value.nofollow is not null or value.excludeFromSitemap is not null %}
+    {# Hidden by its defaults: worth seeing without opening anything. #}
+    {% set hiddenNote = (defaults.noindex ?? false)
+        ? 'hidden from search engines by default'|t('livehand-seo')
+        : ((defaults.excludeFromSitemap ?? false) ? 'left out of the sitemap by default'|t('livehand-seo') : null) %}
+    <details class="lh-seo-advanced" data-lh-seo-advanced{{ advancedSet or hiddenNote ? ' open' }}>
+        <summary>{{ 'Advanced: canonical URL, search engine visibility, sitemap'|t('livehand-seo') }}{% if hiddenNote %} <span class="lh-seo-advanced__note">({{ hiddenNote }})</span>{% endif %}</summary>
+    {{ forms.field({
+        label: 'Canonical URL'|t('livehand-seo'),
+        instructions: 'Only set this if another URL should rank instead of this page.'|t('livehand-seo'),
+        id: name ~ '-seo-canonical',
+    }, _self.textInput({
+        key: 'canonical',
+        id: name ~ '-seo-canonical',
+        name: name ~ '[canonical]',
+        value: value.canonical,
+        placeholder: preview.url ?? '',
+        type: 'url',
+        trace: trace.canonical ?? [],
+        canEditDefaults: canEditDefaults,
+    })) }}
+
+    {{ forms.selectField({
+        label: 'Hide from search engines (noindex)'|t('livehand-seo'),
+        id: name ~ '-seo-noindex',
+        name: name ~ '[noindex]',
+        options: [{ label: ((defaults.noindex ?? false) ? 'Default (Yes)' : 'Default (No)')|t('livehand-seo'), value: '' }]|merge(yesNo),
+        value: value.noindex is same as(true) ? '1' : (value.noindex is same as(false) ? '0' : ''),
+        inputAttributes: { data: { 'seo-input': 'noindex' } },
+    }) }}
+
+    {{ forms.selectField({
+        label: 'Don’t follow links (nofollow)'|t('livehand-seo'),
+        id: name ~ '-seo-nofollow',
+        name: name ~ '[nofollow]',
+        options: [{ label: ((defaults.nofollow ?? false) ? 'Default (Yes)' : 'Default (No)')|t('livehand-seo'), value: '' }]|merge(yesNo),
+        value: value.nofollow is same as(true) ? '1' : (value.nofollow is same as(false) ? '0' : ''),
+        inputAttributes: { data: { 'seo-input': 'nofollow' } },
+    }) }}
+    {{ _self.why('robots', trace.robots ?? [], canEditDefaults) }}
+
+    {{ forms.selectField({
+        label: 'Leave out of the sitemap'|t('livehand-seo'),
+        id: name ~ '-seo-exclude-sitemap',
+        name: name ~ '[excludeFromSitemap]',
+        options: [{ label: ((defaults.excludeFromSitemap ?? false) ? 'Default (Yes)' : 'Default (No)')|t('livehand-seo'), value: '' }]|merge(yesNo),
+        value: value.excludeFromSitemap is same as(true) ? '1' : (value.excludeFromSitemap is same as(false) ? '0' : ''),
+    }) }}
+    </details>
+
+    {% if preview.schema ?? null %}
+        <div data-why="schema">
+            {%- include 'livehand-seo/_field/_schema' with { schema: preview.schema } only -%}
+        </div>
+    {% endif %}
+</livehand-seo-field>

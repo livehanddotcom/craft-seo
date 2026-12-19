@@ -1,0 +1,45 @@
+{#
+    A site's custom sitemap URLs (listed in /sitemaps/custom-1.xml) and
+    other sitemaps (linked from /sitemap.xml).
+#}
+{% import '_includes/forms.twig' as forms %}
+
+{{ hiddenInput('siteId', site.id) }}
+
+<p>{{ 'For pages with no entry or category behind them, like a page from a template route or another app on the same domain. Use a path relative to the site (/about) or a full URL on {host}. The date is optional: when the page last changed.'|t('livehand-seo', { host: site.baseUrl|split('/')[2] ?? site.baseUrl }) }}</p>
+
+{{ forms.editableTableField({
+    label: 'Custom URLs'|t('livehand-seo'),
+    instructions: 'Listed in {file}.'|t('livehand-seo', { file: '`sitemaps/custom-1.xml`' }),
+    id: 'urls',
+    name: 'urls',
+    cols: {
+        url: { type: 'singleline', heading: 'Address'|t('livehand-seo'), placeholder: '/about' },
+        lastmod: { type: 'date', heading: 'Last changed'|t('livehand-seo'), width: 160 },
+    },
+    rows: urls,
+    allowAdd: true,
+    allowDelete: true,
+    allowReorder: true,
+    addRowLabel: 'Add a URL'|t('livehand-seo'),
+    static: readOnly,
+    errors: urlErrors,
+}) }}
+
+{{ forms.editableTableField({
+    label: 'Other sitemaps'|t('livehand-seo'),
+    instructions: 'Sitemap files on {host} made by something else, such as a shop or a blog at /shop/. They’re linked from {file}.'|t('livehand-seo', { host: site.baseUrl|split('/')[2] ?? site.baseUrl, file: '`sitemap.xml`' }),
+    id: 'sitemaps',
+    name: 'sitemaps',
+    cols: {
+        url: { type: 'singleline', heading: 'Address'|t('livehand-seo'), placeholder: '/shop/sitemap.xml' },
+        lastmod: { type: 'date', heading: 'Last changed'|t('livehand-seo'), width: 160 },
+    },
+    rows: sitemaps,
+    allowAdd: true,
+    allowDelete: true,
+    allowReorder: true,
+    addRowLabel: 'Add a sitemap'|t('livehand-seo'),
+    static: readOnly,
+    errors: sitemapErrors,
+}) }}

@@ -1,0 +1,43 @@
+{#
+    LiveHand → SEO issues: each issue the checks found, most serious first,
+    with how many pages have it. Variables: rows (presented checks plus
+    count), site, sites, checkedCount.
+#}
+{% extends 'livehand-seo/issues/_layout' %}
+
+{% set title = 'SEO issues'|t('livehand-seo') %}
+{% set crumbs = [
+    { label: livehandSeoName, url: cpUrl('livehand') },
+] %}
+
+{% block issues %}
+    <p>{{ 'Issues found on your pages, most serious first. Pages are checked when they’re saved, when their defaults change, and after plugin updates.'|t('livehand-seo') }}</p>
+
+    {% if rows|length %}
+        <table class="data fullwidth lh-seo-issues-table">
+            <thead>
+                <tr>
+                    <th scope="col">{{ 'Issue'|t('livehand-seo') }}</th>
+                    <th scope="col">{{ 'Pages'|t('livehand-seo') }}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in rows %}
+                    <tr data-check="{{ row.id }}">
+                        <th scope="row">
+                            <span class="lh-seo-finding lh-seo-finding--{{ row.severity }}">{{ row.severityLabel }}</span>
+                            <a href="{{ url('livehand/seo/issues', { check: row.id, forSite: site ? site.handle : null }|filter(v => v is not null)) }}">{{ row.label }}</a>
+                            <div class="light smalltext lh-seo-issues-why">{{ row.why }}</div>
+                        </th>
+                        <td>{{ row.count|number }}</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        <p class="light smalltext">{{ '{count, plural, =1{1 page checked.} other{# pages checked.}}'|t('livehand-seo', { count: checkedCount }) }}</p>
+    {% elseif checkedCount %}
+        <p class="lh-seo-issues-none">{{ '{count, plural, =1{The SEO checks found nothing to fix on the 1 page checked.} other{The SEO checks found nothing to fix on the # pages checked.}}'|t('livehand-seo', { count: checkedCount }) }}</p>
+    {% else %}
+        <p class="light lh-seo-issues-none">{{ 'No pages have been checked yet. They’re checked as they’re saved, or when the queue runs after an update.'|t('livehand-seo') }}</p>
+    {% endif %}
+{% endblock %}

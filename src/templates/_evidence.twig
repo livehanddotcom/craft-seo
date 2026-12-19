@@ -1,0 +1,25 @@
+{#
+    An AI feature's evidence badge (helpers\AiEvidence): its level, the
+    reason, and when that was last reviewed. Pass `feature`; optionally
+    `requests` (known crawlers' requests in the last 30 days, or null when
+    AI traffic isn't counted).
+#}
+{% set evidence = livehandSeoEvidence[feature] ?? null %}
+{% if evidence %}
+    {# The same neutral badge as the SEO checks' evidence: colour is kept for severity. #}
+    {% do view.registerAssetBundle('livehand\\seo\\web\\assets\\findings\\FindingsAsset') %}
+    <p class="lh-seo-ai-evidence lh-seo-ai-evidence--{{ evidence.level }}">
+        <span class="lh-seo-evidence lh-seo-ai-evidence__badge">{{ evidence.label }}</span>
+        <span class="lh-seo-ai-evidence__reason">
+            {{ evidence.reason }}
+            {{ 'Reviewed {date}.'|t('livehand-seo', { date: evidence.reviewed|date('short') }) }}
+            {% if requests is defined %}
+                {% if requests is null %}
+                    {{ 'Turn on AI traffic to see how often known crawlers ask for it here.'|t('livehand-seo') }}
+                {% else %}
+                    <strong>{{ 'Known crawlers asked for it {count, plural, =0{no times} =1{once} other{# times}} in the last 30 days.'|t('livehand-seo', { count: requests }) }}</strong>
+                {% endif %}
+            {% endif %}
+        </span>
+    </p>
+{% endif %}

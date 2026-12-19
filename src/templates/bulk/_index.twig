@@ -1,0 +1,312 @@
+{#
+    LiveHand → Bulk SEO editor: one site's pages, with their SEO title and
+    description to edit in place. Blank uses the default, shown as the
+    placeholder. Only rows that changed are posted.
+
+    Variables: site, filters, sources, issues, rows, total, hidden (pages
+    on this page the person can't view, left out), page, pageCount,
+    maxLength.
+#}
+{% extends '_layouts/cp.twig' %}
+
+{% do view.registerAssetBundle('livehand\\seo\\web\\assets\\findings\\FindingsAsset') %}
+
+{% set title = 'Bulk SEO editor'|t('livehand-seo') %}
+{% set selectedSubnavItem = 'seo-bulk' %}
+{% set editableSites = craft.app.sites.getEditableSites() %}
+{% set crumbs = [{ label: livehandSeoName, url: cpUrl('livehand') }] %}
+{# Another site starts again at the first page of the list. #}
+{% set siteCrumb = livehandSeoSiteCrumb(editableSites, site, { param: 'site' }) %}
+{% if siteCrumb %}{% set crumbs = crumbs|unshift(siteCrumb) %}{% endif %}
+{% set filterParams = { site: site.handle, source: filters.source, issue: filters.issue, search: filters.search }|filter(v => v is not null) %}
+
+{% block actionButton %}
+    <div class="flex">
+        <a class="btn" href="{{ actionUrl('livehand-seo/bulk/export', filterParams) }}">{{ 'Export CSV'|t('livehand-seo') }}</a>
+        <a class="btn" href="{{ url('livehand/seo/bulk/import', { site: site.handle }) }}">{{ 'Import CSV'|t('livehand-seo') }}</a>
+        {% if rows|length %}
+            <span class="light" data-lh-seo-status aria-live="polite"></span>
+            <button type="submit" form="lh-seo-bulk-form" class="btn submit" data-lh-seo-save disabled>{{ 'Save changes'|t('livehand-seo') }}</button>
+        {% endif %}
+    </div>
+{% endblock %}
+
+{% block content %}
+    <form method="get" class="flex flex-wrap lh-seo-bulk-filters" role="search" data-lh-seo-autosubmit>
+        {{ hiddenInput('site', site.handle) }}
+        <div class="select">
+            <label for="lh-seo-bulk-source" class="visually-hidden">{{ 'Show pages from'|t('livehand-seo') }}</label>
+            <select id="lh-seo-bulk-source" name="source">
+                <option value="">{{ 'All sections'|t('livehand-seo') }}</option>
+                {% for s in sources %}
+                    <option value="{{ s.key }}"{{ filters.source == s.key ? ' selected' }}>{{ s.label|t('site') }} ({{ s.kind }}){{ not s.hasField ? ' – ' ~ 'no SEO field'|t('livehand-seo') }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="select">
+            <label for="lh-seo-bulk-issue" class="visually-hidden">{{ 'Issue'|t('livehand-seo') }}</label>
+            <select id="lh-seo-bulk-issue" name="issue">
+                <option value="">{{ 'With or without issues'|t('livehand-seo') }}</option>
+                <option value="any"{{ filters.issue == 'any' ? ' selected' }}>{{ 'With any issue'|t('livehand-seo') }}</option>
+                {% for id, label in issues %}
+                    <option value="{{ id }}"{{ filters.issue == id ? ' selected' }}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="lh-seo-bulk-search">
+            <label for="lh-seo-bulk-search" class="visually-hidden">{{ 'Search titles and URIs'|t('livehand-seo') }}</label>
+            <input id="lh-seo-bulk-search" class="text fullwidth" type="search" name="search" value="{{ filters.search }}" placeholder="{{ 'Search titles and URIs'|t('livehand-seo') }}">
+        </div>
+        <noscript><button type="submit" class="btn">{{ 'Show'|t('livehand-seo') }}</button></noscript>
+    </form>
+
+    <p class="light">{{ 'Leave a box blank to use the default. Saving a page here saves it as you, with a revision, like saving it from its edit page.'|t('livehand-seo') }}</p>
+
+    {% if hidden %}
+        <p class="light">{{ '{count, plural, =1{1 page you can’t view isn’t shown here.} other{# pages you can’t view aren’t shown here.}}'|t('livehand-seo', { count: hidden }) }}</p>
+    {% endif %}
+
+    {% if rows|length %}
+        {# "Use the defaults" posts the checked rows' IDs from its own form. #}
+        <form id="lh-seo-bulk-clear" method="post">
+            {{ csrfInput() }}
+            {{ actionInput('livehand-seo/bulk/clear') }}
+            {{ hiddenInput('siteId', site.id) }}
+            {{ redirectInput(craft.app.request.url) }}
+        </form>
+
+        <form id="lh-seo-bulk-form" method="post" class="lh-seo-bulk">
+            {{ csrfInput() }}
+            {{ actionInput('livehand-seo/bulk/save') }}
+            {{ hiddenInput('siteId', site.id) }}
+            {{ redirectInput(craft.app.request.url) }}
+
+            <div class="flex lh-seo-bulk-bar">
+                <button type="submit" form="lh-seo-bulk-clear" class="btn" data-lh-seo-clear disabled>{{ 'Reset selected to defaults'|t('livehand-seo') }}</button>
+            </div>
+
+            <div class="lh-seo-scroll">
+            <table class="data fullwidth lh-seo-bulk-table">
+                <thead>
+                    <tr>
+                        <th scope="col" class="lh-seo-bulk-check">
+                            <input type="checkbox" class="checkbox" id="lh-seo-bulk-all" data-lh-seo-all>
+                            <label for="lh-seo-bulk-all" class="visually-hidden">{{ 'Select all on this page'|t('livehand-seo') }}</label>
+                        </th>
+                        <th scope="col">{{ 'Page'|t('livehand-seo') }}</th>
+                        <th scope="col">{{ 'SEO title'|t('livehand-seo') }}</th>
+                        <th scope="col">{{ 'SEO description'|t('livehand-seo') }}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in rows %}
+                        {% set editable = row.whyNotEditable is null %}
+                        <tr data-lh-seo-row="{{ row.id }}">
+                            <td class="lh-seo-bulk-check">
+                                {% if editable %}
+                                    <input type="checkbox" class="checkbox" form="lh-seo-bulk-clear" name="ids[]" value="{{ row.id }}" id="lh-seo-bulk-pick-{{ row.id }}">
+                                    <label for="lh-seo-bulk-pick-{{ row.id }}" class="visually-hidden">{{ 'Select {title}'|t('livehand-seo', { title: row.title }) }}</label>
+                                {% endif %}
+                            </td>
+                            <th scope="row" class="lh-seo-bulk-page">
+                                {% if row.cpEditUrl %}<a href="{{ row.cpEditUrl }}">{{ row.title }}</a>{% else %}{{ row.title }}{% endif %}
+                                <div class="light smalltext">{{ row.kind }}{% if row.status != 'live' and row.status != 'enabled' %} · {{ row.status|title }}{% endif %}</div>
+                                {% if row.url %}<div class="light smalltext"><a href="{{ row.url }}" target="_blank" rel="noopener"><code>{{ row.url }}</code></a></div>{% endif %}
+                                {% if row.issues|length %}
+                                    <div class="lh-seo-bulk-issues">
+                                        {% for issue in row.issues %}
+                                            <span class="lh-seo-finding lh-seo-finding--{{ issue.severity }}" title="{{ issue.severityLabel }}"><span class="visually-hidden">{{ issue.severityLabel }}: </span>{{ issue.label }}</span>
+                                        {% endfor %}
+                                    </div>
+                                {% endif %}
+                                {% if not editable %}<p class="smalltext warning lh-seo-bulk-why">{{ row.whyNotEditable }}</p>{% endif %}
+                            </th>
+                            {% for key, info in {
+                                title: { value: row.seoTitle, default: row.defaultTitle, label: 'SEO title for {title}'|t('livehand-seo', { title: row.title }) },
+                                description: { value: row.seoDescription, default: row.defaultDescription, label: 'SEO description for {title}'|t('livehand-seo', { title: row.title }) },
+                            } %}
+                                <td class="lh-seo-bulk-cell">
+                                    {% if editable %}
+                                        {% set inputId = 'lh-seo-bulk-' ~ key ~ '-' ~ row.id %}
+                                        <label for="{{ inputId }}" class="visually-hidden">{{ info.label }}</label>
+                                        {{ tag(key == 'title' ? 'input' : 'textarea', {
+                                            id: inputId,
+                                            class: ['text', 'fullwidth', 'nicetext'],
+                                            name: 'rows[' ~ row.id ~ '][' ~ key ~ ']',
+                                            type: key == 'title' ? 'text' : false,
+                                            value: key == 'title' ? (info.value ?? '') : false,
+                                            text: key == 'description' ? (info.value ?? '') : false,
+                                            rows: key == 'description' ? 3 : false,
+                                            placeholder: info.default ?? '',
+                                            maxlength: maxLength,
+                                            autocomplete: 'off',
+                                            'aria-describedby': inputId ~ '-meter',
+                                            data: { 'lh-seo-input': key, original: info.value ?? '' },
+                                        }) }}
+                                        <div class="lh-seo-bulk-meter smalltext light" id="{{ inputId }}-meter" data-lh-seo-meter></div>
+                                    {% else %}
+                                        {% if info.value is not null %}
+                                            <span>{{ info.value }}</span>
+                                        {% elseif info.default %}
+                                            <span class="light">{{ info.default }}</span>
+                                        {% else %}
+                                            <span class="light">–</span>
+                                        {% endif %}
+                                    {% endif %}
+                                </td>
+                            {% endfor %}
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            </div>
+        </form>
+
+        {% if pageCount > 1 %}
+            <nav class="flex lh-seo-bulk-pagination" aria-label="{{ 'Pages'|t('livehand-seo') }}">
+                {% if page > 1 %}<a class="btn" href="{{ url('livehand/seo/bulk', filterParams|merge({ page: page - 1 })) }}">{{ 'Previous'|t('livehand-seo') }}</a>{% endif %}
+                {% include 'livehand-seo/_showing' with { page: page, pageCount: pageCount, total: total, shown: rows|length, perPage: perPage, message: 'Showing {from}–{to} of {total} pages' } only %}
+                {% if page < pageCount %}<a class="btn" href="{{ url('livehand/seo/bulk', filterParams|merge({ page: page + 1 })) }}">{{ 'Next'|t('livehand-seo') }}</a>{% endif %}
+            </nav>
+        {% else %}
+            <p class="light lh-seo-bulk-pagination">{{ '{total, plural, =1{1 page} other{# pages}}'|t('livehand-seo', { total: total }) }}</p>
+        {% endif %}
+    {% else %}
+        <p class="light">{{ filters|filter(v => v is not null)|length ? 'No pages match.'|t('livehand-seo') : 'No pages yet. Pages show here once they’re live and have a URL.'|t('livehand-seo') }}</p>
+    {% endif %}
+{% endblock %}
+
+{% css %}
+    .lh-seo-bulk-filters { margin: 0 0 12px; gap: 8px; align-items: center; }
+    .lh-seo-bulk-search { min-width: 220px; flex: 1 1 220px; max-width: 360px; }
+    .lh-seo-bulk-bar { margin: 12px 0; gap: 8px; align-items: center; }
+    .lh-seo-scroll { overflow-x: auto; }
+    .lh-seo-bulk-table { min-width: 760px; }
+    .lh-seo-bulk-table td, .lh-seo-bulk-table th { vertical-align: top; }
+    .lh-seo-bulk-table .lh-seo-bulk-check { width: 24px; }
+    .lh-seo-bulk-table .lh-seo-bulk-page { width: 26%; font-weight: normal; }
+    .lh-seo-bulk-table .lh-seo-bulk-page > a { font-weight: bold; }
+    .lh-seo-bulk-table code { overflow-wrap: anywhere; }
+    .lh-seo-bulk-table textarea { resize: vertical; min-height: 4.5em; }
+    .lh-seo-bulk-issues { margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px; }
+    .lh-seo-bulk-why { margin: 4px 0 0; }
+    .lh-seo-bulk-cell [data-lh-seo-input].lh-seo-bulk-dirty { box-shadow: inset 3px 0 0 var(--blue-600, #2563eb); }
+    .lh-seo-bulk-meter { margin-top: 2px; min-height: 1.4em; }
+    .lh-seo-bulk-meter[data-state="over"] { color: var(--error-color, #cf1124); }
+    .lh-seo-bulk-pagination { margin-top: 16px; gap: 12px; align-items: center; }
+{% endcss %}
+
+{% js %}
+(() => {
+    const form = document.getElementById('lh-seo-bulk-form');
+    if (!form) {
+        return;
+    }
+    // Approximate desktop widths where Google cuts titles and descriptions.
+    const LIMITS = {
+        title: { font: '20px Arial, sans-serif', px: 580 },
+        description: { font: '14px Arial, sans-serif', px: 920 },
+    };
+    const canvas = document.createElement('canvas');
+    const measure = (text, font) => {
+        const ctx = canvas.getContext('2d');
+        ctx.font = font;
+        return Math.round(ctx.measureText(text).width);
+    };
+    const t = {
+        width: {{ 'Fits in Google results'|t('livehand-seo')|json_encode|raw }},
+        over: {{ 'Too long: Google will likely cut off the end'|t('livehand-seo')|json_encode|raw }},
+        px: {{ 'About {px} of {max} px wide'|t('livehand-seo')|json_encode|raw }},
+        usesDefault: {{ 'Uses the default'|t('livehand-seo')|json_encode|raw }},
+        unsavedOne: {{ '1 unsaved change'|t('livehand-seo')|json_encode|raw }},
+        unsaved: {{ '{count} unsaved changes'|t('livehand-seo')|json_encode|raw }},
+        leave: {{ 'You have unsaved changes.'|t('livehand-seo')|json_encode|raw }},
+        confirmClear: {{ 'Clear the SEO title and description of the selected pages, so they use the defaults?'|t('livehand-seo')|json_encode|raw }},
+        confirmClearUnsaved: {{ 'Clear the SEO title and description of the selected pages, so they use the defaults? Your unsaved changes on this screen will be lost.'|t('livehand-seo')|json_encode|raw }},
+    };
+    const fill = (text, values) => text.replace(/\{(\w+)\}/g, (m, k) => values[k] ?? m);
+    const inputs = [...form.querySelectorAll('[data-lh-seo-input]')];
+    const save = document.querySelector('[data-lh-seo-save]');
+    const clear = form.querySelector('[data-lh-seo-clear]');
+    const status = document.querySelector('[data-lh-seo-status]');
+    const picks = [...document.querySelectorAll('input[form="lh-seo-bulk-clear"][name="ids[]"]')];
+    const all = form.querySelector('[data-lh-seo-all]');
+    let submitting = false;
+
+    const isDirty = (input) => input.value !== input.dataset.original;
+    const meter = (input) => {
+        const box = document.getElementById(input.getAttribute('aria-describedby'));
+        const limit = LIMITS[input.dataset.lhSeoInput];
+        const text = (input.value.trim() || input.placeholder).replace(/\s+/g, ' ');
+        if (!text) {
+            box.textContent = '';
+            return;
+        }
+        const px = measure(text, limit.font);
+        const over = px > limit.px;
+        box.dataset.state = over ? 'over' : 'ok';
+        box.textContent = (input.value.trim() ? '' : t.usesDefault + ' · ') + (over ? t.over : t.width);
+        box.title = fill(t.px, { px, max: limit.px });
+    };
+    const refresh = () => {
+        const dirty = inputs.filter(isDirty).length;
+        save.disabled = dirty === 0;
+        status.textContent = dirty === 1 ? t.unsavedOne : (dirty ? fill(t.unsaved, { count: dirty }) : '');
+        clear.disabled = !picks.some((p) => p.checked);
+        if (all) {
+            all.checked = picks.length > 0 && picks.every((p) => p.checked);
+        }
+    };
+
+    inputs.forEach((input) => {
+        meter(input);
+        input.addEventListener('input', () => {
+            input.classList.toggle('lh-seo-bulk-dirty', isDirty(input));
+            meter(input);
+            refresh();
+        });
+    });
+    picks.forEach((p) => p.addEventListener('change', refresh));
+    all?.addEventListener('change', () => {
+        picks.forEach((p) => { p.checked = all.checked; });
+        refresh();
+    });
+
+    // Only changed inputs are posted, so a page nobody touched isn't saved.
+    form.addEventListener('submit', () => {
+        submitting = true;
+        inputs.forEach((input) => { input.disabled = !isDirty(input); });
+    });
+    document.getElementById('lh-seo-bulk-clear').addEventListener('submit', (event) => {
+        // The reset reloads the screen: say so when edits would be lost.
+        if (!window.confirm(inputs.some(isDirty) ? t.confirmClearUnsaved : t.confirmClear)) {
+            event.preventDefault();
+            return;
+        }
+        submitting = true;
+    });
+    // Cmd/Ctrl+S saves, as on Craft's own edit screens.
+    document.addEventListener('keydown', (event) => {
+        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+            event.preventDefault();
+            if (!save.disabled) {
+                form.requestSubmit();
+            }
+        }
+    });
+    window.addEventListener('beforeunload', (event) => {
+        if (!submitting && inputs.some(isDirty)) {
+            event.preventDefault();
+            event.returnValue = t.leave;
+        }
+    });
+    // Back/forward cache: re-enable inputs disabled on submit.
+    window.addEventListener('pageshow', () => {
+        submitting = false;
+        inputs.forEach((input) => { input.disabled = false; });
+    });
+    refresh();
+})();
+{% endjs %}
+
+{% do include('livehand-seo/_autosubmit') %}

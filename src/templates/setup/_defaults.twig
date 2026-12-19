@@ -1,0 +1,153 @@
+{#
+    Setup → Page titles and descriptions: the title, description and social
+    image templates of each entry type with pages, with an example that
+    updates as you type. The SEO defaults screen has every other setting.
+    Variables: rows (section, entryType, values, example, examples,
+    imageFields, textFields), errors (keyed "uid.key"), inheritedTitle,
+    inheritedDescription, readOnly, nextUrl.
+#}
+{% import '_includes/forms.twig' as forms %}
+
+<p>{{ 'Each entry type’s pages get their title and description from these templates. Leave a field blank to use the site’s default. Pages can still override them in their SEO field.'|t('livehand-seo') }}</p>
+<p class="light">{{ 'Use {title}, {site} or any field by handle, like {field}. {fallback} uses the first one that has a value.'|t('livehand-seo', {
+    title: '<code>{entry.title}</code>',
+    site: '<code>{site.name}</code>',
+    field: '<code>{entry.summary}</code>',
+    fallback: '<code>{entry.summary ?? entry.title}</code>',
+})|raw }}</p>
+
+{% if rows is empty %}
+    <p data-lh-seo-setup-no-types>{{ 'There are no sections with pages yet. Set defaults later on the {link}.'|t('livehand-seo', { link: '<a href="' ~ cpUrl('livehand/seo/defaults') ~ '">' ~ 'SEO defaults screen'|t('livehand-seo') ~ '</a>' })|raw }}</p>
+{% endif %}
+
+{% for row in rows %}
+    {% set uid = row.entryType.uid %}
+    {% set prefix = 'setup-' ~ uid %}
+    <section class="lh-seo-setup-type" data-lh-seo-setup-row="{{ uid }}">
+        <h2>
+            {{ row.section.name|t('site') }}
+            {% if row.entryType.name != row.section.name %}<span class="light">› {{ row.entryType.name|t('site') }}</span>{% endif %}
+        </h2>
+
+        {% for key in ['title', 'description'] %}
+            {{ forms.textField({
+                label: key == 'title' ? 'SEO title'|t('livehand-seo') : 'SEO description'|t('livehand-seo'),
+                id: prefix ~ '-' ~ key,
+                name: 'entryTypes[' ~ uid ~ '][' ~ key ~ ']',
+                value: row.values[key] ?? '',
+                placeholder: key == 'title' ? inheritedTitle : (inheritedDescription ?: (row.textFields|length ? '{entry.' ~ row.textFields|keys|first ~ '}' : '')),
+                class: 'code',
+                errors: errors[uid ~ '.' ~ key] is defined ? [errors[uid ~ '.' ~ key]] : [],
+                disabled: readOnly,
+                inputAttributes: { 'data-lh-seo-setup-input': key },
+                describedBy: row.example ? prefix ~ '-' ~ key ~ '-example' : null,
+            }) }}
+            {% if row.example %}
+                {# Entry content: escaped here, set with textContent when it updates. #}
+                {# Not a live region: it would talk over the person typing. It's linked to the input instead. #}
+                <p id="{{ prefix ~ '-' ~ key }}-example" class="lh-seo-example">
+                    <span class="lh-seo-example__label">{{ 'Example from “{title}”:'|t('livehand-seo', { title: row.example.title ?? row.example.id }) }}</span>
+                    <span data-lh-seo-setup-example="{{ key }}">{{ row.examples[key] ?? '' }}</span>
+                    <span class="light" data-lh-seo-setup-empty="{{ key }}"{% if (row.examples[key] ?? '') != '' %} hidden{% endif %}>{{ 'None'|t('livehand-seo') }}</span>
+                </p>
+            {% endif %}
+            {% if row.textFields|length and not readOnly %}
+                <p class="lh-seo-setup-fields smalltext">
+                    {{ 'Insert a field:'|t('livehand-seo') }}
+                    {% for handle, fieldName in row.textFields %}
+                        <button type="button" class="btn small" data-lh-seo-setup-insert="{entry.{{ handle }}}" data-lh-seo-setup-target="{{ key }}" title="{entry.{{ handle }}}" aria-label="{{ (key == 'title' ? 'Insert the {field} field into the title' : 'Insert the {field} field into the description')|t('livehand-seo', { field: fieldName }) }}">{{ fieldName }}</button>
+                    {% endfor %}
+                </p>
+            {% endif %}
+        {% endfor %}
+
+        {% if row.imageFields|length %}
+            {{ forms.selectField({
+                label: 'Social image'|t('livehand-seo'),
+                instructions: 'The image shown when a page is shared, from one of its assets fields.'|t('livehand-seo'),
+                id: prefix ~ '-ogImageField',
+                name: 'entryTypes[' ~ uid ~ '][ogImageField]',
+                options: [{ label: 'The site’s default image'|t('livehand-seo'), value: '' }]|merge(row.imageFields|map((name, handle) => { label: name|t('site'), value: handle })|values),
+                value: row.values.ogImageField ?? '',
+                errors: errors[uid ~ '.ogImageField'] is defined ? [errors[uid ~ '.ogImageField']] : [],
+                disabled: readOnly,
+            }) }}
+        {% endif %}
+    </section>
+{% endfor %}
+
+<p class="light">{{ 'Robots settings, social titles, structured data types and site-wide defaults are on the {link}.'|t('livehand-seo', { link: '<a href="' ~ cpUrl('livehand/seo/defaults') ~ '">' ~ 'SEO defaults screen'|t('livehand-seo') ~ '</a>' })|raw }}</p>
+{% if readOnly %}<p><a class="btn" href="{{ cpUrl(nextUrl) }}">{{ 'Continue'|t('livehand-seo') }}</a></p>{% endif %}
+
+{% css %}
+.lh-seo-setup-type { margin: 0 0 24px; padding: 0 0 8px; border-bottom: 1px solid var(--hairline-color, #e3e5e8); }
+.lh-seo-setup-type h2 { margin-bottom: 4px; }
+.lh-seo-example { margin: -12px 0 14px; color: var(--medium-text-color); font-size: 12px; }
+.lh-seo-example__label { font-weight: 600; }
+.lh-seo-setup-fields { margin: -6px 0 14px; }
+{% endcss %}
+
+{% if not readOnly and rows is not empty %}
+{% js %}
+(function () {
+    // Re-render the examples as the templates change.
+    document.querySelectorAll('[data-lh-seo-setup-row]').forEach(function (row) {
+        var timer = null;
+        var input = function (key) { return row.querySelector('[data-lh-seo-setup-input="' + key + '"]'); };
+        var refresh = function () {
+            if (!row.querySelector('[data-lh-seo-setup-example]')) {
+                return;
+            }
+            Craft.sendActionRequest('POST', 'livehand-seo/setup/preview', {
+                data: {
+                    entryType: row.dataset.lhSeoSetupRow,
+                    values: { title: input('title').value, description: input('description').value },
+                },
+            }).then(function (response) {
+                ['title', 'description'].forEach(function (key) {
+                    var text = response.data.examples[key] || '';
+                    var target = row.querySelector('[data-lh-seo-setup-example="' + key + '"]');
+                    var empty = row.querySelector('[data-lh-seo-setup-empty="' + key + '"]');
+                    if (target) { target.textContent = text; }
+                    if (empty) { empty.hidden = text !== ''; }
+                });
+            }).catch(function () {});
+        };
+        row.querySelectorAll('[data-lh-seo-setup-input]').forEach(function (field) {
+            field.addEventListener('input', function () {
+                clearTimeout(timer);
+                timer = setTimeout(refresh, 300);
+            });
+        });
+        // A field button puts its token where the cursor was in its input
+        // (the end if the input wasn't used yet), replacing any selection.
+        row.querySelectorAll('[data-lh-seo-setup-insert]').forEach(function (button) {
+            button.addEventListener('click', function () {
+                var field = input(button.dataset.lhSeoSetupTarget);
+                var token = button.dataset.lhSeoSetupInsert;
+                var value = field.value;
+                var start = typeof field.selectionStart === 'number' && field.dataset.lhSeoTouched ? field.selectionStart : value.length;
+                var end = typeof field.selectionEnd === 'number' && field.dataset.lhSeoTouched ? field.selectionEnd : value.length;
+                var before = value.slice(0, start);
+                var after = value.slice(end);
+                var insert = (before !== '' && !/\s$/.test(before) ? ' ' : '') + token + (after !== '' && !/^\s/.test(after) ? ' ' : '');
+                field.value = before + insert + after;
+                field.focus();
+                var caret = before.length + insert.length;
+                field.setSelectionRange(caret, caret);
+                field.dataset.lhSeoTouched = '1';
+                field.dispatchEvent(new Event('input'));
+            });
+        });
+        // Where the cursor is counts only once the person has clicked or typed
+        // in the input: tabbing in selects all of it, which isn't a choice.
+        row.querySelectorAll('[data-lh-seo-setup-input]').forEach(function (field) {
+            field.addEventListener('click', function () { field.dataset.lhSeoTouched = '1'; });
+            field.addEventListener('keyup', function (event) {
+                if (event.key !== 'Tab' && event.key !== 'Shift') { field.dataset.lhSeoTouched = '1'; }
+            });
+        });
+    });
+})();
+{% endjs %}
+{% endif %}

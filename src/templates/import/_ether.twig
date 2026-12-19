@@ -1,0 +1,122 @@
+{#
+    Import from SEO by Ether: everything the import would change, and what
+    won't come across exactly, before anything is saved.
+#}
+{% set labels = {
+    title: 'SEO title'|t('livehand-seo'),
+    description: 'SEO description'|t('livehand-seo'),
+    noindex: 'Hide from search engines'|t('livehand-seo'),
+    nofollow: 'Don’t follow links'|t('livehand-seo'),
+    excludeFromSitemap: 'Leave out of the sitemap'|t('livehand-seo'),
+    ogImage: 'Social image'|t('livehand-seo'),
+} %}
+{% import 'livehand-seo/import/_macros' as m %}
+{% set fromLabel = 'In SEO by Ether:'|t('livehand-seo') %}
+
+<p>{{ 'Nothing is saved until you run the import. It turns SEO by Ether’s settings into SEO defaults (for sites, and for entry types, category groups and product types whose SEO field has its own settings), carries over its sitemap choices, adds the LiveHand SEO field next to SEO by Ether’s, and copies each page’s own values into it. Values already set in LiveHand SEO fields are kept, so importing twice is safe.'|t('livehand-seo') }}</p>
+
+{% if etherActive %}
+    <p class="notice has-icon">
+        <span class="icon" aria-hidden="true"></span>
+        <span>{{ 'SEO by Ether is still installed. While it is, both plugins can output SEO tags: after importing, remove SEO by Ether’s tags from your templates, check a few pages, then uninstall it.'|t('livehand-seo') }}</span>
+    </p>
+{% endif %}
+
+<h2>{{ 'Site defaults'|t('livehand-seo') }}</h2>
+<p class="light">{{ 'SEO by Ether has one set of settings for every site, so each site gets the same defaults.'|t('livehand-seo') }}</p>
+{% if sites %}
+    {{ m.valuesTable(sites, labels) }}
+{% else %}
+    <p class="light">{{ 'No site settings to import.'|t('livehand-seo') }}</p>
+{% endif %}
+{% if preview.defaults.titleSeparator is not null %}
+    <p>{{ 'Title separator:'|t('livehand-seo') }} <code>{{ preview.defaults.titleSeparator }}</code></p>
+{% endif %}
+
+<h2>{{ 'Entry-type defaults'|t('livehand-seo') }}</h2>
+{% if entryTypes %}
+    {{ m.valuesTable(entryTypes, labels) }}
+{% else %}
+    <p class="light">{{ 'Nothing to import: every entry type gets what SEO by Ether gave it from the site defaults.'|t('livehand-seo') }}</p>
+{% endif %}
+
+{% if categoryGroups %}
+    <h2>{{ 'Category group defaults'|t('livehand-seo') }}</h2>
+    {{ m.valuesTable(categoryGroups, labels) }}
+{% endif %}
+
+{% if productTypes %}
+    <h2>{{ 'Product type defaults'|t('livehand-seo') }}</h2>
+    {{ m.valuesTable(productTypes, labels) }}
+{% endif %}
+
+{% if preview.defaults.sitemaps %}
+    <h2 id="custom-sitemap-urls">{{ 'Custom sitemap URLs'|t('livehand-seo') }}</h2>
+    <p>{{ 'Added to each site’s custom sitemap URLs ({nav} → Sitemaps), next to any already there.'|t('livehand-seo', { nav: livehandSeoName ?? 'LiveHand SEO' }) }}</p>
+    {% for siteUid, lists in preview.defaults.sitemaps %}
+        {% set site = craft.app.sites.getSiteByUid(siteUid, true) %}
+        <table class="data lh-seo-import-table" data-lh-seo-import-sitemaps="{{ site.handle ?? siteUid }}">
+            <caption>{{ site ? site.name|t('site') : siteUid }}</caption>
+            <tbody>
+                {% for entry in lists.urls ?? [] %}
+                    <tr><th scope="row">{{ 'Address'|t('livehand-seo') }}</th><td><code>{{ entry.url }}</code></td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    {% endfor %}
+{% endif %}
+
+<h2>{{ 'SEO field and pages'|t('livehand-seo') }}</h2>
+{% for use in preview.fields %}
+    <p>{{ 'SEO by Ether field “{name}” in: {layouts}.'|t('livehand-seo', { name: use.name, layouts: use.layouts|join(', ') }) }}</p>
+{% endfor %}
+<p>
+    {% if preview.target %}
+        {{ 'The LiveHand SEO field “{name}” is added next to it where it’s missing.'|t('livehand-seo', { name: preview.target.name }) }}
+    {% elseif preview.fields %}
+        {{ 'A LiveHand SEO field is created and added next to it.'|t('livehand-seo') }}
+    {% endif %}
+</p>
+<p data-lh-seo-import-pages="{{ preview.pages.withValues }}">
+    {{ '{withValues} of {checked} pages with an SEO by Ether field have values to import.'|t('livehand-seo', { withValues: preview.pages.withValues, checked: preview.pages.checked }) }}
+    {% if preview.pages.checked >= previewPages %}{{ '(The first {count} were checked for this preview; the import does them all.)'|t('livehand-seo', { count: previewPages }) }}{% endif %}
+</p>
+
+{% set unsupported = notes|filter(n => n.fidelity.value == 'unsupported') %}
+{% set approximate = notes|filter(n => n.fidelity.value == 'approximate') %}
+{% set pageNotes = preview.pages.notes %}
+{% if notes or pageNotes %}
+    <h2>{{ 'Not exactly as in SEO by Ether'|t('livehand-seo') }}</h2>
+    {% if unsupported %}
+        <h3>{{ 'Not imported'|t('livehand-seo') }}</h3>
+        <ul class="bullets lh-seo-import-notes">
+            {% for note in unsupported %}{{ m.note(note, null, null, fromLabel) }}{% endfor %}
+        </ul>
+    {% endif %}
+    {% if approximate %}
+        <h3>{{ 'Imported, with a difference'|t('livehand-seo') }}</h3>
+        <ul class="bullets lh-seo-import-notes">
+            {% for note in approximate %}{{ m.note(note, null, null, fromLabel) }}{% endfor %}
+        </ul>
+    {% endif %}
+    {% if pageNotes %}
+        <h3>{{ 'Pages'|t('livehand-seo') }}</h3>
+        <ul class="bullets lh-seo-import-notes">
+            {% for group in pageNotes %}{{ m.note(group.note, group.count, group.examples, fromLabel) }}{% endfor %}
+        </ul>
+    {% endif %}
+{% endif %}
+
+{% if redirectCount %}
+    <h2>{{ 'Redirects'|t('livehand-seo') }}</h2>
+    <p>{{ '{count, plural, =1{1 redirect} other{# redirects}} in SEO by Ether. They’re imported separately:'|t('livehand-seo', { count: redirectCount }) }}
+        <a href="{{ cpUrl('livehand/seo/redirects/import') }}">{{ 'Import redirects'|t('livehand-seo') }}</a></p>
+{% endif %}
+
+{% if not canRun %}
+    <hr>
+    <p class="notice has-icon">
+        <span class="icon" aria-hidden="true"></span>
+        <span>{{ 'The import changes project config. Run it where admin changes are allowed, then deploy.'|t('livehand-seo') }}</span>
+    </p>
+{% endif %}

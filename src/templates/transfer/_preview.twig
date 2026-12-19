@@ -1,0 +1,66 @@
+{#
+    What an import does (done = false) or did (done = true), thing by thing.
+    Variables: items [{area, target, status, notes}], counts, done,
+    fileName, exportedAt.
+#}
+{% set statusLabels = {
+    add: done ? 'Added'|t('livehand-seo') : 'Will be added'|t('livehand-seo'),
+    change: done ? 'Changed'|t('livehand-seo') : 'Will change'|t('livehand-seo'),
+    same: 'Already the same'|t('livehand-seo'),
+    skip: 'Skipped'|t('livehand-seo'),
+} %}
+{% set statusColors = { add: 'green', change: 'orange', same: 'white', skip: 'red' } %}
+
+<p>
+    {% if fileName %}<code>{{ fileName }}</code>{% endif %}
+    {% if exportedAt %}{{ '(exported {date})'|t('livehand-seo', { date: exportedAt|date('short') }) }}{% endif %}
+</p>
+<p data-lh-seo-transfer-counts>
+    {{ '{add} added, {change} changed, {same} already the same, {skip} skipped.'|t('livehand-seo', {
+        add: counts.add, change: counts.change, same: counts.same, skip: counts.skip,
+    }) }}
+</p>
+
+<table class="data fullwidth" data-lh-seo-transfer-items>
+    <thead>
+        <tr>
+            <th scope="col">{{ 'Setting'|t('livehand-seo') }}</th>
+            <th scope="col">{{ 'For'|t('livehand-seo') }}</th>
+            <th scope="col">{{ 'Result'|t('livehand-seo') }}</th>
+            <th scope="col">{{ 'Notes'|t('livehand-seo') }}</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for item in items %}
+            <tr data-status="{{ item.status }}">
+                <td>{{ item.area }}</td>
+                <td>{{ item.target }}</td>
+                <td><span class="status {{ statusColors[item.status] }}" aria-hidden="true"></span>{{ statusLabels[item.status] }}</td>
+                <td>
+                    {% for note in item.notes %}
+                        <div class="light">{{ note }}</div>
+                    {% endfor %}
+                </td>
+            </tr>
+        {% else %}
+            <tr><td colspan="4">{{ 'The file has no settings this project can use.'|t('livehand-seo') }}</td></tr>
+        {% endfor %}
+    </tbody>
+</table>
+
+{% if not done %}
+    {% if counts.add + counts.change > 0 %}
+        <form method="post" accept-charset="UTF-8" class="pane-top">
+            {{ csrfInput() }}
+            {{ actionInput('livehand-seo/settings-transfer/run') }}
+            <p>
+                <button type="submit" class="btn submit" data-lh-seo-transfer-run>{{ 'Import'|t('livehand-seo') }}</button>
+                <a class="btn" href="{{ cpUrl('livehand/seo/transfer') }}">{{ 'Cancel'|t('livehand-seo') }}</a>
+            </p>
+        </form>
+    {% else %}
+        <p><a class="btn" href="{{ cpUrl('livehand/seo/transfer') }}">{{ 'Back'|t('livehand-seo') }}</a></p>
+    {% endif %}
+{% else %}
+    <p><a class="btn" href="{{ cpUrl('livehand/seo/defaults') }}">{{ 'SEO defaults'|t('livehand-seo') }}</a></p>
+{% endif %}

@@ -1,0 +1,16 @@
+{#
+    Craft's trustedHosts setting and verified crawlers: shown to admins on
+    the Doctor (and pointed to from AI traffic). Variables: proxyNotes.
+#}
+{% if 'untrusted' in proxyNotes %}
+    <p class="warning has-icon" data-lh-seo-proxy="untrusted">
+        <span class="icon" aria-hidden="true"></span>
+        <span>{{ 'Crawler requests reach Craft through a proxy or CDN that Craft doesn’t trust, so Craft sees the proxy’s address, not the crawler’s, and real crawlers can look fake. Add the proxy’s addresses to Craft’s {setting} setting.'|t('livehand-seo', { setting: '<code>trustedHosts</code>' })|raw }}</span>
+    </p>
+{% endif %}
+{% if 'any' in proxyNotes %}
+    <p class="notice has-icon" data-lh-seo-proxy="any">
+        <span class="icon" aria-hidden="true"></span>
+        <span>{{ 'Craft accepts forwarded addresses from any sender ({setting} is “any”), so a fake crawler could claim Google’s address in a header and pass the check. If the site is behind a proxy or CDN, set {setting} to its addresses.'|t('livehand-seo', { setting: '<code>trustedHosts</code>' })|raw }}</span>
+    </p>
+{% endif %}

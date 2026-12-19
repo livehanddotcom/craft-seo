@@ -1,0 +1,2 @@
+{#- A link to the plugin settings, after a warning that names them. Admins only, where settings can be changed. -#}
+{%- if currentUser.admin and craft.app.config.general.allowAdminChanges %} <a href="{{ cpUrl('settings/plugins/livehand-seo') }}">{{ 'Open the plugin settings'|t('livehand-seo') }}</a>{% endif -%}

@@ -1,0 +1,65 @@
+{#
+    Setup → Identity: who the site belongs to, for structured data. Only
+    the essentials; the full Identity screen has the rest. Variables:
+    config, errors, logo, group, siteName, otherGroups, readOnly.
+#}
+{% import '_includes/forms.twig' as forms %}
+
+<p>{{ 'Search engines and AI assistants show who is behind a site: the name, logo and profiles elsewhere. This goes into the structured data of every page.'|t('livehand-seo') }}</p>
+{% if otherGroups %}
+    <p class="light">{{ 'This sets the identity of the “{group}” site group. Set other groups on the {link}.'|t('livehand-seo', { group: group.getName()|e, link: '<a href="' ~ cpUrl('livehand/seo/identity') ~ '">' ~ 'Identity screen'|t('livehand-seo') ~ '</a>' })|raw }}</p>
+{% endif %}
+
+<div data-lh-seo-setup-identity>
+{{ forms.selectField({
+    label: 'Type'|t('livehand-seo'),
+    id: 'identity-type',
+    name: 'identity[type]',
+    options: [
+        { label: 'Organization'|t('livehand-seo'), value: 'Organization' },
+        { label: 'Local business (has a public address)'|t('livehand-seo'), value: 'LocalBusiness' },
+        { label: 'Person'|t('livehand-seo'), value: 'Person' },
+    ],
+    value: config.type ?? 'Organization',
+    disabled: readOnly,
+}) }}
+
+{{ forms.textField({
+    label: 'Name'|t('livehand-seo'),
+    instructions: 'The name people know you by, such as “Acme Bakery”. Leave it blank and the site outputs no identity at all.'|t('livehand-seo'),
+    id: 'identity-displayName',
+    name: 'identity[displayName]',
+    value: config.displayName ?? '',
+    errors: errors.displayName is defined ? [errors.displayName] : [],
+    disabled: readOnly,
+}) }}
+
+{{ forms.elementSelectField({
+    label: 'Logo or photo'|t('livehand-seo'),
+    instructions: 'Organizations: the logo, at least 112 × 112 pixels and legible on white. People: a photo.'|t('livehand-seo'),
+    id: 'identity-logo',
+    name: 'identity[logo]',
+    elementType: 'craft\\elements\\Asset',
+    elements: logo ? [logo] : [],
+    criteria: { kind: 'image' },
+    limit: 1,
+    disabled: readOnly,
+}) }}
+
+{% set sameAs = config.sameAs ?? [] %}
+{{ forms.textareaField({
+    label: 'Profiles elsewhere'|t('livehand-seo'),
+    instructions: 'One address per line: social profiles, Wikipedia, a company register. Helps search engines and AI tell you apart from others with the same name.'|t('livehand-seo'),
+    id: 'identity-sameAs',
+    name: 'identity[sameAs]',
+    value: sameAs is iterable ? sameAs|join("\n") : sameAs,
+    placeholder: "https://www.linkedin.com/company/…\nhttps://www.instagram.com/…",
+    class: 'code',
+    rows: 3,
+    errors: errors.sameAs is defined ? [errors.sameAs] : [],
+    disabled: readOnly,
+}) }}
+</div>
+
+<p class="light">{{ 'Address, opening hours, contact details and more are on the {link}.'|t('livehand-seo', { link: '<a href="' ~ cpUrl('livehand/seo/identity') ~ '">' ~ 'Identity screen'|t('livehand-seo') ~ '</a>' })|raw }}</p>
+{% if readOnly %}<p><a class="btn" href="{{ cpUrl(nextUrl) }}">{{ 'Continue'|t('livehand-seo') }}</a></p>{% endif %}

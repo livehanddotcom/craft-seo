@@ -1,0 +1,227 @@
+{#
+    Identity for one site group: the organization, local business or
+    person its sites belong to, and the JSON-LD node that produces.
+#}
+{% import '_includes/forms.twig' as forms %}
+
+{{ hiddenInput('groupId', group.id) }}
+
+<p>{{ 'Tells search engines and AI assistants who is behind the site. Every page points to it as the publisher, and articles credit it when no author is set.'|t('livehand-seo') }}</p>
+
+<p class="light">{{ 'Used by every site in the “{group}” group: {sites}.'|t('livehand-seo', { group: group.getName(), sites: groupSites|map(s => s.getName())|join(', ') }) }}</p>
+
+{{ forms.selectField({
+    label: 'Type'|t('livehand-seo'),
+    id: 'identity-type',
+    name: 'identity[type]',
+    options: [
+        { label: 'Organization'|t('livehand-seo'), value: 'Organization' },
+        { label: 'Local business (has a public address)'|t('livehand-seo'), value: 'LocalBusiness' },
+        { label: 'Person'|t('livehand-seo'), value: 'Person' },
+    ],
+    value: config.type ?? 'Organization',
+    disabled: readOnly,
+}) }}
+
+{{ forms.textField({
+    label: 'Name'|t('livehand-seo'),
+    instructions: 'The name people know you by, such as “Acme Bakery”. Leave it blank and the site outputs no identity at all.'|t('livehand-seo'),
+    id: 'identity-displayName',
+    name: 'identity[displayName]',
+    value: config.displayName ?? '',
+    errors: errors.displayName is defined ? [errors.displayName] : [],
+    disabled: readOnly,
+}) }}
+
+{{ forms.textField({
+    label: 'Other name'|t('livehand-seo'),
+    instructions: 'An abbreviation or former name, if people use one.'|t('livehand-seo'),
+    id: 'identity-alternateName',
+    name: 'identity[alternateName]',
+    value: config.alternateName ?? '',
+    disabled: readOnly,
+}) }}
+
+{{ forms.textareaField({
+    label: 'Description'|t('livehand-seo'),
+    id: 'identity-description',
+    name: 'identity[description]',
+    value: config.description ?? '',
+    rows: 2,
+    disabled: readOnly,
+}) }}
+
+{% if logoMissing %}
+    <p class="warning has-icon">
+        <span class="icon" aria-hidden="true"></span>
+        <span>{{ 'The logo chosen for this identity doesn’t exist in this environment, so pages output no logo. Upload the same asset here, or choose another.'|t('livehand-seo') }}</span>
+    </p>
+{% endif %}
+{{ forms.elementSelectField({
+    label: 'Logo or photo'|t('livehand-seo'),
+    instructions: 'Organizations: the logo, at least 112 × 112 pixels and legible on white. People: a photo.'|t('livehand-seo'),
+    id: 'identity-logo',
+    name: 'identity[logo]',
+    elementType: 'craft\\elements\\Asset',
+    elements: logo ? [logo] : [],
+    criteria: { kind: 'image' },
+    limit: 1,
+    disabled: readOnly,
+}) }}
+
+{% set sameAs = config.sameAs ?? [] %}
+{{ forms.textareaField({
+    label: 'Profiles elsewhere'|t('livehand-seo'),
+    instructions: 'One address per line: social profiles, Wikipedia, Wikidata, a company register. Helps search engines and AI tell you apart from others with the same name.'|t('livehand-seo'),
+    id: 'identity-sameAs',
+    name: 'identity[sameAs]',
+    value: sameAs is iterable ? sameAs|join("\n") : sameAs,
+    placeholder: "https://www.linkedin.com/company/…\nhttps://www.instagram.com/…",
+    class: 'code',
+    rows: 4,
+    errors: errors.sameAs is defined ? [errors.sameAs] : [],
+    disabled: readOnly,
+}) }}
+
+{{ forms.textField({
+    label: 'Email'|t('livehand-seo'),
+    id: 'identity-email',
+    name: 'identity[email]',
+    type: 'email',
+    value: config.email ?? '',
+    errors: errors.email is defined ? [errors.email] : [],
+    disabled: readOnly,
+}) }}
+
+{{ forms.textField({
+    label: 'Phone'|t('livehand-seo'),
+    instructions: 'With the country code, like +1 555 010 0100.'|t('livehand-seo'),
+    id: 'identity-telephone',
+    name: 'identity[telephone]',
+    type: 'tel',
+    value: config.telephone ?? '',
+    disabled: readOnly,
+}) }}
+
+<fieldset class="lh-seo-address">
+    <legend class="h6">{{ 'Address'|t('livehand-seo') }}</legend>
+    <p class="instructions">{{ 'Required for a local business. Never output for a person.'|t('livehand-seo') }}</p>
+    {% set address = config.address ?? {} %}
+    {% for field in [
+        { key: 'streetAddress', label: 'Street'|t('livehand-seo') },
+        { key: 'addressLocality', label: 'City'|t('livehand-seo') },
+        { key: 'addressRegion', label: 'State or region'|t('livehand-seo') },
+        { key: 'postalCode', label: 'Postal code'|t('livehand-seo') },
+        { key: 'addressCountry', label: 'Country code'|t('livehand-seo'), size: 4, instructions: 'Two letters, like US or DE.'|t('livehand-seo') },
+    ] %}
+        {{ forms.textField({
+            label: field.label,
+            instructions: field.instructions ?? null,
+            id: 'identity-' ~ field.key,
+            name: 'identity[address][' ~ field.key ~ ']',
+            value: address[field.key] ?? '',
+            size: field.size ?? null,
+            errors: errors[field.key] is defined ? [errors[field.key]] : [],
+            disabled: readOnly,
+        }) }}
+    {% endfor %}
+</fieldset>
+
+<fieldset class="lh-seo-business" data-lh-seo-business{{ (config.type ?? 'Organization') != 'LocalBusiness' ? ' hidden' }}>
+    <legend class="h6">{{ 'Local business'|t('livehand-seo') }}</legend>
+
+    {{ forms.selectField({
+        label: 'Kind of business'|t('livehand-seo'),
+        instructions: 'The closest match. Leave it as “Local business” if none fits.'|t('livehand-seo'),
+        id: 'identity-businessType',
+        name: 'identity[businessType]',
+        options: [{ label: 'Local business'|t('livehand-seo'), value: '' }]|merge(businessTypes|map((label, key) => { label: label|t('livehand-seo'), value: key })|values),
+        value: config.businessType ?? '',
+        errors: errors.businessType is defined ? [errors.businessType] : [],
+        disabled: readOnly,
+    }) }}
+
+    <div class="field" id="identity-openingHours-field">
+        <div class="heading"><label id="identity-openingHours-label">{{ 'Opening hours'|t('livehand-seo') }}</label></div>
+        <div class="instructions"><p>{{ 'Your regular hours, in 24-hour time. Leave a day empty when you’re closed. Open around the clock: 00:00 to 23:59.'|t('livehand-seo') }}</p></div>
+        <table class="data lh-seo-hours" aria-labelledby="identity-openingHours-label">
+            <thead><tr><th scope="col">{{ 'Day'|t('livehand-seo') }}</th><th scope="col">{{ 'Opens'|t('livehand-seo') }}</th><th scope="col">{{ 'Closes'|t('livehand-seo') }}</th></tr></thead>
+            <tbody>
+                {% for day in days %}
+                    {% set hours = config.openingHours[day] ?? {} %}
+                    <tr>
+                        <th scope="row">{{ day|t('livehand-seo') }}</th>
+                        {% for key in ['opens', 'closes'] %}
+                            {% set error = errors['openingHours.' ~ day ~ '.' ~ key] ?? null %}
+                            <td>
+                                <input type="time" class="text{{ error ? ' error' }}" id="identity-hours-{{ day }}-{{ key }}" name="identity[openingHours][{{ day }}][{{ key }}]" value="{{ hours[key] ?? '' }}" aria-label="{{ (key == 'opens' ? '{day} opens' : '{day} closes')|t('livehand-seo', { day: day|t('livehand-seo') }) }}"{{ readOnly ? ' disabled' }}>
+                                {% if error %}<p class="error">{{ error }}</p>{% endif %}
+                            </td>
+                        {% endfor %}
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {{ forms.textField({
+        label: 'Price range'|t('livehand-seo'),
+        instructions: 'Like $$ or €10–25.'|t('livehand-seo'),
+        id: 'identity-priceRange',
+        name: 'identity[priceRange]',
+        value: config.priceRange ?? '',
+        size: 12,
+        errors: errors.priceRange is defined ? [errors.priceRange] : [],
+        disabled: readOnly,
+    }) }}
+
+    <div class="lh-seo-geo">
+        {{ forms.textField({
+            label: 'Latitude'|t('livehand-seo'),
+            id: 'identity-geo-latitude',
+            name: 'identity[geo][latitude]',
+            value: config.geo.latitude ?? '',
+            size: 12,
+            disabled: readOnly,
+        }) }}
+        {{ forms.textField({
+            label: 'Longitude'|t('livehand-seo'),
+            id: 'identity-geo-longitude',
+            name: 'identity[geo][longitude]',
+            value: config.geo.longitude ?? '',
+            size: 12,
+            disabled: readOnly,
+        }) }}
+    </div>
+    <p class="instructions">{{ 'Where the pin goes on the map, in decimal degrees: in Google Maps, right-click the place and click the numbers to copy them.'|t('livehand-seo') }}</p>
+    {% if errors.geo is defined %}<ul class="errors"><li>{{ errors.geo }}</li></ul>{% endif %}
+</fieldset>
+
+{% js %}
+(() => {
+    const type = document.getElementById('identity-type');
+    const business = document.querySelector('[data-lh-seo-business]');
+    type?.addEventListener('change', () => { business.hidden = type.value !== 'LocalBusiness'; });
+})();
+{% endjs %}
+
+<hr>
+
+<h2>{{ 'What pages output'|t('livehand-seo') }}</h2>
+{% if node %}
+    {% include 'livehand-seo/_schema-issues' with { issues: issues } only %}
+    <pre class="lh-seo-json"><code>{{ node|json_encode(constant('JSON_PRETTY_PRINT') b-or constant('JSON_UNESCAPED_SLASHES') b-or constant('JSON_UNESCAPED_UNICODE')) }}</code></pre>
+{% elseif errors|length %}
+    <p class="light">{{ 'Fix the errors above and save to see the output.'|t('livehand-seo') }}</p>
+{% else %}
+    <p class="light">{{ 'No identity yet. Pages still describe themselves and the site, without saying who is behind them.'|t('livehand-seo') }}</p>
+{% endif %}
+
+{% css %}
+.lh-seo-address, .lh-seo-business { margin: 24px 0; padding: 0; border: 0; }
+.lh-seo-hours { width: auto; }
+.lh-seo-hours input { width: 8em; }
+.lh-seo-geo { display: flex; gap: 16px; }
+.lh-seo-geo .field { margin-bottom: 0; }
+.lh-seo-json { background: var(--gray-050); border-radius: var(--small-border-radius); padding: 12px; overflow-x: auto; font-size: 12px; }
+{% endcss %}

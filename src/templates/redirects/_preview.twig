@@ -1,0 +1,55 @@
+{#
+    What an import would do: how many redirects it adds, a sample, and
+    everything it skips, grouped by reason.
+#}
+{% set count = plan.redirects|length %}
+{% set skippedCount = plan.skipped|length %}
+
+<p class="lh-seo-import-summary">
+    <strong>{{ '{count, plural, =0{No redirects are ready to import} =1{1 redirect is ready to import} other{# redirects are ready to import}} from {source}.'|t('livehand-seo', { count: count, source: sourceLabel }) }}</strong>
+    {% if skippedCount %}{{ (token
+        ? '{count, plural, =1{1 row is skipped (see below).} other{# rows are skipped (see below).}}'
+        : '{count, plural, =1{1 redirect is skipped (see below).} other{# redirects are skipped (see below).}}')|t('livehand-seo', { count: skippedCount }) }}{% endif %}
+</p>
+
+{% if count %}
+    {# The screen is the form: Import is the header's button. #}
+    {{ hiddenInput('source', source) }}
+    {% if token %}{{ hiddenInput('token', token) }}{% endif %}
+
+    <h2>{{ count > sample|length ? 'The first {n}'|t('livehand-seo', { n: sample|length }) : 'To import'|t('livehand-seo') }}</h2>
+    <table class="data fullwidth lh-seo-import-table">
+        <thead>
+            <tr>
+                <th scope="col">{{ 'Old address'|t('livehand-seo') }}</th>
+                <th scope="col">{{ 'New address'|t('livehand-seo') }}</th>
+                <th scope="col">{{ 'Type'|t('livehand-seo') }}</th>
+                <th scope="col">{{ 'Site'|t('livehand-seo') }}</th>
+                <th scope="col">{{ 'Found in'|t('livehand-seo') }}</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for r in sample %}
+                <tr>
+                    <th scope="row"><code>/{{ r.source }}</code>{% if not r.enabled %} <span class="light">({{ 'disabled'|t('livehand-seo') }})</span>{% endif %}</th>
+                    <td>
+                        {% if r.statusCode == 410 %}<span class="light">{{ 'Removed (no page)'|t('livehand-seo') }}</span>
+                        {% elseif r.elementId %}{{ 'Follows element #{id}'|t('livehand-seo', { id: r.elementId }) }}
+                        {% else %}<code>{{ r.destination matches '~^https?://~i' ? r.destination : '/' ~ r.destination|trim('/', 'left') }}</code>{% endif %}
+                    </td>
+                    <td>{{ r.statusCode }}</td>
+                    <td>{{ r.siteId ? (sites[r.siteId] ?? r.siteId) : 'All sites'|t('livehand-seo') }}</td>
+                    <td class="light">{{ r.ref }}</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+{% endif %}
+
+{% set skippedGroups = skippedByReason|map(items => items|map(item => { label: item.source, ref: item.ref })) %}
+{% include 'livehand-seo/_skipped' with { groups: skippedGroups } only %}
+
+{% css %}
+    .lh-seo-import-summary { font-size: 15px; }
+    .lh-seo-import-table code { overflow-wrap: anywhere; }
+{% endcss %}

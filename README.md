@@ -1,0 +1,886 @@
+# LiveHand SEO for Craft CMS
+
+SEO and AEO (answer engine optimization) for Craft CMS: meta tags, structured data, sitemaps, AI crawler policy, llms.txt and redirects.
+
+SEO output is computed when content is saved, not on every page view. A page view adds one indexed lookup.
+
+**Documentation:** [livehand.com/products/seo/craft-cms/docs](https://www.livehand.com/products/seo/craft-cms/docs) · **Changes:** [CHANGELOG.md](CHANGELOG.md), also on [livehand.com](https://www.livehand.com/products/seo/craft-cms/changelog)
+
+## Contents
+
+- [Requirements](#requirements)
+- [Installation](#installation)
+- [Setup](#setup)
+- [Overview](#overview)
+- [SEO defaults](#seo-defaults)
+- [Sitemaps](#sitemaps)
+  - [Videos](#videos)
+  - [Google News](#google-news)
+  - [Custom URLs and other sitemaps](#custom-urls-and-other-sitemaps)
+  - [IndexNow](#indexnow)
+- [Structured data](#structured-data)
+- [SEO checks](#seo-checks)
+- [Bulk SEO editor](#bulk-seo-editor)
+- [The Doctor](#the-doctor)
+- [Redirects](#redirects)
+  - [Pattern redirects](#pattern-redirects)
+  - [Redirects in context](#redirects-in-context)
+  - [404 log](#404-log)
+  - [Importing and exporting](#importing-and-exporting)
+  - [Redirect checks](#redirect-checks)
+- [Crawlers and AI](#crawlers-and-ai)
+  - [How well the AI features are backed](#how-well-the-ai-features-are-backed)
+  - [Robots headers](#robots-headers)
+- [llms.txt](#llmstxt)
+- [Full text for AI tools](#full-text-for-ai-tools)
+  - [Choose the fields](#choose-the-fields)
+  - [What's never published](#whats-never-published)
+  - [llms-full.txt](#llms-fulltxt)
+  - [Markdown versions of pages](#markdown-versions-of-pages)
+- [AI traffic](#ai-traffic)
+  - [Real and fake search engine crawlers](#real-and-fake-search-engine-crawlers)
+- [Site files](#site-files)
+- [Exporting and importing settings](#exporting-and-importing-settings)
+- [Your own name in the control panel](#your-own-name-in-the-control-panel)
+- [Moving from SEOmatic](#moving-from-seomatic)
+- [Moving from SEO by Ether](#moving-from-seo-by-ether)
+- [Moving from SEOMate](#moving-from-seomate)
+- [Permissions](#permissions)
+- [Integrations](#integrations)
+  - [Feed Me](#feed-me)
+  - [Digital Products](#digital-products)
+  - [Calendar](#calendar)
+  - [Campaign](#campaign)
+  - [Shopify](#shopify)
+  - [Neo](#neo)
+- [Templates](#templates)
+  - [Setting tags from a template](#setting-tags-from-a-template)
+- [GraphQL](#graphql)
+- [MCP tools](#mcp-tools)
+- [Background work](#background-work)
+  - [Static caches (Blitz)](#static-caches-blitz)
+  - [Large sites: run two or more queue workers](#large-sites-run-two-or-more-queue-workers)
+- [Development](#development)
+- [License](#license)
+
+## Requirements
+
+- Craft CMS 5.6 or later
+- PHP 8.2 or later
+- MySQL 8.0.17+, PostgreSQL 13+ or MariaDB 10.4.6+
+- Optional: Craft Commerce 5, for product types and product structured data, and Digital Products 5 on it
+- Optional: Solspace Calendar 5, for calendars and event structured data
+- Optional: Campaign 3, whose web versions of emails stay out of search results
+- Optional: Shopify 8 (Craft's Shopify plugin), for Shopify product structured data
+- Optional: Feed Me 6, to import into the SEO field, and Neo 5 (see [Integrations](#integrations))
+- On a site run across several servers, a cache they all share (Redis, Memcached or the database), as Craft itself expects. With a separate cache on each server, a settings change can take up to a day to reach the pages the other servers serve.
+
+## Installation
+
+From the control panel: go to **Plugin Store**, search for **LiveHand SEO**, and click **Install**.
+
+Or with Composer, from your project's folder:
+
+```sh
+composer require livehand/craft-seo
+php craft plugin/install livehand-seo
+```
+
+You can try it free on development and staging sites, and buy a license when the site goes live.
+
+After installing, the plugin works out the SEO tags of the pages you already have, in the background. Like any Craft plugin, install it in development and deploy; production then installs it with `php craft up`.
+
+## Setup
+
+After install, **LiveHand SEO → Set up** walks through the essentials, one step each, and links to the full screen for everything else:
+
+1. **Import**, if another SEO plugin's settings are found (SEOmatic, SEO by Ether or SEOMate; admins only). Comes first, so the steps after it start from what you already had.
+2. **Identity**: who the site belongs to (type, name, logo, profiles elsewhere), for the primary site's group.
+3. **Page titles and descriptions**: the title, description and social image field of each entry type with pages, with an example from a real entry that updates as you type.
+4. **Add the SEO field** (optional; admins only): the entry types with pages, and whether each has an SEO field. Ticked ones get the field on a new **SEO** tab, reusing an existing SEO field or creating one (handle `seo`, translated per site).
+5. **Crawlers & AI**: a preset for which AI crawlers may visit. Content-Signal and your own robots.txt rules are kept.
+6. **Run the Doctor**: checks the live site.
+
+Each step saves through the same settings as its full screen, so a site set up by hand, by an import or by a deploy counts as set up. **Set up** stays in the nav until the identity, defaults and crawler steps are done, or until you choose **Finish setup**; it's offered only where admin changes are allowed, and only to people who can change those settings. It opens again from its URL, `admin/livehand/seo/setup`, or from the link in the plugin settings.
+
+Then:
+
+1. If you skipped the field step, create an **SEO** field (Settings → Fields → New field → type "SEO"). New SEO fields are translated per site, so each language version of a page gets its own title and description; change **Translation Method** if your sites share them.
+2. Add it to your entry types. We recommend a tab of its own named **SEO**: it keeps the content tab focused and gives the search and social previews room.
+3. Fine-tune the defaults under **LiveHand SEO → SEO defaults** (see [SEO defaults](#seo-defaults)). Blank fields in the SEO field use these defaults.
+
+## Overview
+
+**LiveHand SEO → Overview** shows each area at a glance, with a light (**OK**, **Needs attention**, **Broken**, **Info**) and a link to the screen with the details:
+
+- **Live site check**: the Doctor's latest result.
+- **Page issues**: the kinds of issue the SEO checks found, by severity, with the most common ones.
+- **Redirects and 404s**: how many redirects were used this week, redirects that lead nowhere, loop or chain, and the addresses that returned "not found" this week.
+- **Crawlers**: search engine and AI crawler visits this week, fake crawlers caught, visitors sent by AI assistants, and crawler visits that got an error.
+- **Sitemaps and indexing**: pages listed in sitemaps, pages kept out of search on purpose, and the last IndexNow submission.
+- **The plugin** (admins): its version, whether Craft has seen an update, and any of its background jobs that failed this week.
+- **Set up**: steps left, while setup isn't finished.
+
+Each person sees only the cards for what they're allowed to see. Everything comes from data the plugin keeps on the site; the screen makes no outside requests (the update notice uses what Craft already fetched). Search performance (clicks, rankings, which pages Google has indexed) comes from Google Search Console, which the plugin doesn't connect to.
+
+**Add to my dashboard** puts the **SEO overview** widget on your Craft dashboard: the same headline and one line per area. It's also in the dashboard's **New widget** menu.
+
+## SEO defaults
+
+**LiveHand SEO → SEO defaults** fills in every page's tags, in layers: the **site** defaults first, then the page's **entry type**, **category group**, (with Craft Commerce) **product type** or **digital product type**, (with Calendar) **calendar** or (with Shopify) **Shopify products**, then the page's own SEO field. Blank settings inherit from the layer below. Defaults are project config, so they deploy with your code.
+
+- **Templates** for the title, description and social title and description, with tokens: `{entry.title}`, any field by handle (`{entry.summary}`), `{site.name}`, filters like `|truncate(155)` and fallbacks like `{entry.summary ?? entry.title}`. On a category group, `entry` is the category; on a product type, the product. Each field shows an example rendered for a real page.
+- **Site name in titles** (per site): what `{site.name}` gives, and the site name in social shares and structured data. Leave it blank to use the site's name from Settings → Sites, so a site called "English" can still appear as "Acme" in titles.
+- **Social image**: a default image per site, and per entry type, category group or product type an image too, or **Image from a field**: the first image in one of its assets fields. When that field is empty, the entry type's (category group's, product type's) image is used, then the site's. A page's SEO field can always set its own. Images are cropped to 1200 × 630 around their focal point.
+- **Open Graph type**, **X card**, **noindex**, **nofollow** and **Leave out of the sitemap**.
+- **Content type** and **custom JSON-LD** for structured data (see [Structured data](#structured-data)).
+- **One site's own values**: on a multi-site project, an entry type's (category group's, product type's, …) screen has a site menu. Choose **All sites** for the values every site gets, or one site to set its own titles, descriptions, social settings and search visibility on top of those, such as fixed words in that site's language. Blank fields use the values for all sites. Structured data is the same on every site. The defaults list says which types have a site's own values.
+- **Copy to other sites**: from a site's defaults, **Copy these defaults to other sites** copies the settings you tick to the sites you choose (sites in the same language are ticked; the site name and verification codes aren't). Each chosen site's other settings stay. Sites that already match aren't saved, and pages shared by several sites are updated once.
+- **Site verification** (per site): codes from Google Search Console, Bing Webmaster Tools, Pinterest, Facebook and Yandex. Paste the code or the whole `<meta>` tag the service gives you. The tag is added to the site's home page only, which is where the services look.
+
+## Sitemaps
+
+Each site serves `/sitemap.xml`, an index of files grouped by section, category group, product type, digital product type, calendar or Shopify products (`/sitemaps/entries-blog-1.xml`, 2,000 URLs per file). It lists live pages with a URL, and leaves out pages that are hidden from search engines, whose canonical URL points elsewhere, or that are set to be left out (in the SEO field, or for a whole site, entry type, category group, product type or calendar in the defaults). Translations are listed as hreflang alternates. `lastmod` changes only when a page's content does, not when it's resaved. Each page lists its social image and every image in its content (assets fields, images in rich text, Matrix and Neo blocks), each once, up to 1,000.
+
+**hreflang x-default**: by default, the primary site of each site group is the `x-default` version. Under **Sitemaps and indexing** in the plugin settings you can choose another site of the group, or no `x-default` link.
+
+See what each site lists under **LiveHand SEO → Sitemaps**. If your site already has its own sitemap, turn off **XML sitemaps** in the plugin settings.
+
+### Videos
+
+A page whose structured data describes a video (an entry type with the **Video** content type, or a `VideoObject` in custom JSON-LD, including one nested in a recipe or article) lists it in its sitemap entry with Google's video tags: thumbnail, title, description, the video file or player URL, length and upload date. Google's optional tags come from the matching structured data: **Available until** (`expires`), **Only in countries** (`regionsAllowed`, or `ineligibleRegion` for countries it's blocked in), and from custom JSON-LD `isFamilyFriendly`, `requiresSubscription`, a live `BroadcastEvent` and a `WatchAction` view count. The sitemap and the structured data always describe the same video. To use a video from an asset field, map its URL to **Video file URL** with a token, like `{entry.video.one().url}`. A video without a thumbnail, title, description, or a file or player URL is left out, since Google rejects it; the SEO checks point out what's missing. The URL list under **LiveHand SEO → Sitemaps** has a Videos column.
+
+Videos in a page's content are described without any setup: YouTube, Vimeo, Wistia and Loom videos embedded in rich text (CKEditor's media embeds, player iframes, Wistia's own embed codes), linked, or pasted as a URL in a text or link field, and video files in asset fields, Matrix and Neo blocks included. Each gets a `VideoObject` in the page's structured data (so it's in the sitemap too), at most ten per page. Each video site is asked for its video's title and thumbnail (Wistia also gives the length, Loom the length and description, Vimeo the length, description and upload date) in a background job after the page is saved, never while a page is viewed. Their answers are kept, asked again monthly, and shared by every page showing the video; the page updates when they arrive. What a provider doesn't give comes from the page: the description and the post date. A private or deleted video is left out; if the video site can't be reached, the last answer stands. A video file uses its title, alt text and the file itself, with the page's social image as its thumbnail: a page with a video file and no social image gets an SEO check saying so. Pages that describe a video themselves (the **Video** content type, or a `VideoObject` in custom JSON-LD) are left as they are. Turn this off with **Videos in content** in the plugin settings.
+
+### Google News
+
+For sites in Google News, click **Set up** next to "No Google News sitemap" under **LiveHand SEO → Sitemaps** and choose the news sections (channels and structures with URLs). Each site then serves `/sitemaps/news.xml`, linked from its `/sitemap.xml`, listing the articles of those sections first published in the last two days (at most 1,000, newest first), with their title and post date, as Google requires. Articles stay in the regular sitemap after they leave it. Like the regular sitemap, it leaves out pages hidden from search engines or canonical elsewhere.
+
+Each site's **publication name** must match the name its articles show on news.google.com. Leave it blank to use the site's identity name. The language comes from the site's language (`zh-cn` or `zh-tw` for Chinese, as Google wants). The settings are stored in project config.
+
+### Custom URLs and other sitemaps
+
+For pages with no entry or category behind them (a template route, a page served by another app on the same domain), click **Edit** next to a site under **LiveHand SEO → Sitemaps**. Add each URL as a path relative to the site (`/about`) or a full URL on the site's domain, with an optional date it last changed. They're listed in `/sitemaps/custom-1.xml`, linked from the site's `/sitemap.xml`. On the same screen, **Other sitemaps** links sitemap files made by something else on the same domain (a shop at `/shop/sitemap.xml`) from the index. Both are stored in project config, per site. URLs on another domain are refused, since search engines ignore them. Custom URLs aren't listed in llms.txt. When IndexNow is on, added URLs and URLs with a new date are sent, and so are removed ones.
+
+To add URLs from a module, listen for `Sitemaps::EVENT_REGISTER_URLS` and append to the event's `urls` (`['url' => '/path', 'lastmod' => $date]`). The file is cached, so call `Plugin::getInstance()->getSitemaps()->invalidate($siteId)` when your list changes.
+
+```php
+Event::on(Sitemaps::class, Sitemaps::EVENT_REGISTER_URLS, function(RegisterSitemapUrlsEvent $event) {
+    $event->urls[] = ['url' => '/store-locator', 'lastmod' => new DateTime('2026-11-01')];
+});
+```
+
+### IndexNow
+
+IndexNow tells Bing, Yandex, Seznam, Naver and other participating search engines when pages are added, changed or deleted, so they recrawl them within minutes instead of waiting for the sitemap. Bing's index also feeds Copilot and ChatGPT search.
+
+Set an **IndexNow key** in the plugin settings: any 8 to 128 letters, digits and dashes (the field suggests one), or an environment variable such as `$INDEXNOW_KEY`. The key isn't secret: each site serves it at `/{key}.txt`, in its own folder (`/de/{key}.txt` for a site at `/de/`), where the search engines check it.
+
+What's sent, in production only:
+
+- pages that are new in the sitemap, or whose own content changed, when they're saved;
+- pages that left the sitemap when they were saved (disabled, noindex, canonical elsewhere) or deleted.
+
+Not sent: saves that change nothing, and every page whose tags change after a defaults change, a plugin update or the first build after installing. Pages are sent in the background, one request per site (up to 10,000 URLs each), so a slow endpoint never holds up saving. **LiveHand SEO → Sitemaps** shows whether IndexNow is on and the last submissions with what the search engines answered. A page with a future post date is sent when it goes live (it's refreshed then, if the queue is running), not when it's saved, and so is a page moved to a later date. The held submission and the refresh are kept in the database, so clearing caches doesn't lose them; if the refresh job itself is lost (a cleared queue), the next control panel visit queues it again.
+
+To send through your own HTTP client, or hold submissions back, listen for `IndexNow::EVENT_BEFORE_SUBMIT` and set the event's `statusCode`.
+
+## Structured data
+
+Every page gets JSON-LD that describes it, the site, and who is behind the site, as one graph:
+
+- **Identity**: under **LiveHand SEO → Identity**, say whether the site belongs to an organization, a local business or a person. You can add a name, logo, profiles elsewhere (social, Wikipedia), contact details and an address. A local business also gets its kind (restaurant, store, dentist, …), weekly opening hours, a price range and its map location. Each site group has its own identity.
+- **Website and page**: every page gets these, and is linked to the identity as publisher.
+- **Breadcrumbs**: built from the page's URL, using the pages found at each parent URL (for example Home › Blog › Post).
+- **Articles**: set an entry type's **Content type** to Article, Blog post or News article in **SEO defaults**. Its entries then get headline, dates, authors (by full name) and the social image. Entries without an author credit the identity.
+- **Products, events, recipes, jobs and videos**: set an entry type's **Content type** to one of them, then choose where each detail comes from, with the same tokens as titles: `{entry.price}` for the price, `{entry.startDate}` for when an event starts. Date fields come out in the format Google expects; a recipe's ingredients and steps are one per line; times given in minutes become durations. Details left empty are left out, or come from the page: the name, description and social image, the post date, the authors, and the identity as an event's organizer or a job's employer. Each type offers what Google uses for its rich result, including ratings and reviews where Google shows stars.
+- **Choosing fields**: each detail has a list of the entry type's fields that fit it (date fields for dates, asset fields for images, number and money fields for prices, tables and multi-line text for ingredients and steps), the page's own title, URL and dates, and a plugin's own attributes (a Calendar event's start and end, a Shopify product's vendor). **Custom…** takes any template. A chosen field is saved as its token, so typed and chosen values are the same thing.
+- **Field values in tokens**: an assets field gives its first file's full URL; entries, categories, tags and users fields their titles (or names), separated by commas; a money field its amount; checkboxes and multi-select fields the chosen labels; a table one row per line, its cells separated by spaces. These work in titles and descriptions too. A page follows the elements it reads: rename a related entry and the page updates.
+- **Apps, courses, datasets, services and profiles**: the same, for the other things Google shows rich results for, plus Service.
+  - **Software app**: a web or mobile app, or software in general, with its category (one of Google's), operating systems, price (0 for free apps) and a rating or review, which Google needs.
+  - **Course**: the provider is the identity unless mapped. Google's course list shows only when at least three courses are described, listed together on a page (not done by the plugin yet).
+  - **Dataset**: for Google Dataset Search, with its license, download and coverage. The creator is the identity unless mapped.
+  - **Service**: has no rich result, but tells search engines and AI assistants what you offer, where. The provider is the identity unless mapped.
+  - **Profile page (a person)**: for team and author pages. The page becomes a `ProfilePage` about a `Person`, with the person's job title, photo and profiles elsewhere (one URL per line).
+- **Lists from rows**: some details are lists, built from a Matrix, Neo or table field with a row per item: choose the field, then which of its blocks' fields (or the table's columns) gives each part of an item. Disabled blocks are left out, and rows without the item's main part are skipped.
+  - **FAQ page**: the page becomes an `FAQPage`, with a question per row (the question and its answer). Google stopped showing FAQ rich results in May 2026, but the markup does no harm, and AI assistants and other search engines can still read the questions and answers.
+  - **Recipe steps**: a step per row, with a short name and an image if you like. Used instead of the one-step-per-line steps when the field has rows.
+  - **Dataset downloads**: a file per row, with its format.
+- **Paywalled content**: for articles only subscribers or members can read, set **Paywalled content** on a site or an entry type: every page, or only entries whose Lightswitch field is on. List the CSS classes of the parts your templates hide (like `.premium`), or leave them out when the whole page is paywalled. The article, or the page when it has no article, is marked as not free, so Google doesn't take the full text it sees for cloaking.
+- **Commerce products**: with Craft Commerce, products are described as Products without any setup. The price (the sale price, so promotions count, with the regular price as the list price Google can show struck through; a price range when variants cost different amounts), the store's currency, whether it's in stock, on back order or out of stock, and the SKU (for a product with one variant) come from Commerce. Products update when a variant is saved and when their stock changes, also when nothing is saved (an order, the inventory screen). Catalog pricing rules update the products they price once Commerce has worked out the new prices (saving or deleting a rule). A rule that starts or ends on a date updates them then: the page is queued to be refreshed a minute after, so the queue must be running. Choose another content type on the product type to turn this off, or map other details (brand, GTIN, ratings) and override Commerce's under its SEO defaults.
+- **Custom JSON-LD**: entry types, category groups and product types can add their own, for anything else. Text values can use tokens like `{entry.title}`.
+
+Pages stay current on their own: when a parent page, a social image, the logo or a site name changes, the pages that show it are updated in the background.
+
+The SEO field and the defaults screens show each page's structured data and check it against Google's requirements. If your templates already output their own JSON-LD, turn off **Structured data** in the plugin settings.
+
+## SEO checks
+
+Every page is checked whenever its SEO is worked out (on save, and in the background after a defaults change or a plugin update). The checks look at what the page actually outputs:
+
+- **Titles and descriptions**: missing, the same as on another page in the site, or wider than search results show. Width is estimated in pixels, so `WWW` counts for more than `iii`.
+- **Indexing**: pages hidden from search engines, pages whose canonical URL points elsewhere, and `nosnippet` (or `max-snippet: 0`), which keeps a page out of snippets and AI answers.
+- **Canonical URLs**: a canonical URL on the site's own addresses that leads nowhere (no page, gone, or redirects that go nowhere), or that redirects, so it should name the address it ends at. It's followed the way the redirect checks follow addresses, so routes, templates and files count. Canonical URLs on other domains aren't checked.
+- **Structured data**: properties Google requires for a rich result, and values in the wrong format.
+- **Social image**: missing, too small for a large share card, or a shape that will be cropped.
+- **Alt text**: images in the page's fields (assets in Assets, Matrix and Neo fields, and images in rich text) with no alt text. In rich text an empty `alt=""` counts as missing too, because Craft's HTML cleanup adds it to every image that has none. When an image's volume has no **Alternative Text** field in its layout, the issue says so, so you know to add it.
+
+Search checks skip pages that aren't meant to be found (hidden, or canonical to another URL); the social image is checked on every page. Same-title and same-description checks only compare indexable pages in the same site, ignoring case and spacing. Checks that depend on other pages (same titles and descriptions, canonical URLs) follow those pages: on the SEO issues screen they're refreshed as soon as a page or a redirect changes.
+
+Each finding says how serious it is (**Broken**, **Problem**, **Could be better**, **Note**), why it matters, and what it rests on: **Documented** (a search engine or platform says so in its documentation, linked as the source) or **Rule of thumb** (sound practice, but the threshold is an estimate, like the width at which a title is cut).
+
+- **In the SEO field**: each entry lists what the checks find on it as it is now, draft changes included, and the list refreshes after each autosave.
+- **In the sidebar**: an **SEO issues** box on each page's edit screen counts what was found and names the most serious few; **Show details** jumps to the full list in the SEO field. Where the entry type has no SEO field, the box shows the full list itself. It refreshes after each autosave too.
+- **LiveHand SEO → SEO issues**: every issue across the site, most serious first, with how many pages have it. Click one to list those pages, with a link to edit each. Filter by site.
+
+## Bulk SEO editor
+
+**LiveHand SEO → Bulk SEO editor** lists a site's pages with their SEO title and description, to edit many at once. Narrow it to a section, category group, product type, digital product type, calendar or Shopify products, to pages with a title or description issue (missing, the same as another page's, or too wide), or search titles and URIs. On an SEO issues screen for one of those issues, **Fix in the bulk editor** opens it already narrowed.
+
+- A blank box uses the default, which shows as the placeholder. Each box measures the width of what will be served, against the width search results show.
+- **Save changes** (in the screen header, or Cmd/Ctrl+S) saves only the pages you changed. Each page is saved as you, with your permissions and a revision note (for entries), just as if you'd saved it from its edit page. Only what a page needs to be saved is validated, so an unrelated required field that's empty doesn't block it.
+- **Reset selected to defaults** clears the SEO title and description of the pages you tick.
+- **With any issue** lists every page with one of those title or description issues.
+- Pages you can view but not edit, and pages whose field layout has no SEO field, are listed read-only with the reason. Pages you can't view aren't listed, exported or imported; the screen says how many it left out.
+
+**Export CSV** downloads every page that matches the filters (up to 20,000), with its ID, site, URL, page title, SEO title and description, and what's served now. Edit the **seo title** and **seo description** columns in a spreadsheet and bring the file back with **Import CSV**. Rows are matched by ID; the other columns are ignored. An empty cell clears the value; a column left out of the file is left alone on every page. The preview shows each change before and after, and why any row is skipped (an unknown ID, a page you can't edit, a row for another site). More than 50 changes are saved in the background.
+
+The editor lists the pages LiveHand SEO has tags for: live pages with a URL. It only changes the SEO field's title and description; the rest of the field, and every other field, are left as they are.
+
+## The Doctor
+
+The [SEO checks](#seo-checks) look at what the plugin outputs. **LiveHand SEO → Doctor** checks what the site actually serves: it fetches the live pages over HTTP, the way a crawler does, and compares them with what the plugin outputs. That catches what no setting can show, such as a template without `{{ seo.head }}`, a static cache or CDN serving an old copy, a theme adding its own title or canonical tag, or a server rule adding `noindex`.
+
+Per site it fetches the homepage and the most recently updated page of each section, category group, product type and other page type (templates usually differ by those; 10 pages per site at most), plus `sitemap.xml` and its first file, `llms.txt`, and the site files it has (ads.txt, app-ads.txt, security.txt, humans.txt). Per host it fetches `robots.txt` and the `http://` address of an `https://` site. Each page is checked for:
+
+- **Loading**: errors, no answer, redirect loops, and the page's own address redirecting (often a base URL with the wrong scheme or `www`).
+- **The plugin's tags**: none of them in the page (broken), some different (an old cached copy, or the template's own), a second `<title>`, or a second canonical, description, robots or Open Graph tag with a different value.
+- **Hidden from search engines**: `noindex` in an `X-Robots-Tag` header or a robots meta tag the plugin didn't output.
+- **Speed**: more than 0.8 s to the first byte, measured from the server itself (web.dev's guidance).
+- **Main heading**: no `<h1>` with text (or an image) in the page. Google recommends headings but doesn't require them, so it's a suggestion. More than one `<h1>` is fine and isn't flagged.
+- **Images in the template**: `<img>` tags with no `alt` attribute at all. `alt=""` (decorative), hidden images and tracking pixels aren't counted.
+- **Broken links**: links from the checked pages to the site's own addresses that end in a 404, 410, a server error, no answer or a redirect loop. Up to 150 links per site are checked, the ones most pages link to first; pages the Doctor already fetched aren't fetched twice. Links to other sites aren't checked.
+
+It also follows the site's redirects (exact ones, up to 30 per site, the most used first) from their old address to wherever they finally lead, other sites included, and reports those that end in an error, no answer or a loop. On the **Redirects** screen those are marked **Ends in an error**, with where they ended, until the redirect is changed. Other sites are only requested at addresses on the public internet: a redirect to `localhost`, a private network or a cloud metadata address isn't followed (or reported). For other sites the Doctor connects directly to the checked address, allows ten seconds and reads up to 64 KiB. It skips those checks when a proxy is configured in Craft, Guzzle or the environment.
+
+`robots.txt` must load (Google stops crawling a site whose robots.txt returns a server error) and be the plugin's, not a file in the web root or a cached copy. Sitemaps must load, be valid UTF-8 XML, and be the plugin's. `llms.txt` must load and be the plugin's too; few AI tools read it, so a problem with it is never marked broken. Each site file must load and be the one entered under **Site files**, not a file in the web root or a cached copy. Then the file actually served is read: a `security.txt` past its `Expires` date, or without one, is a problem, and one that expires within 30 days is flagged too; so are `ads.txt` and `app-ads.txt` lines ad buyers would skip. These files aren't about search, so they're never marked broken. A site on `http://` is flagged, and so is an `https://` site whose `http://` address serves the page instead of redirecting.
+
+Each URL gets a light (**OK**, **Problem**, **Broken**), and each finding says why it matters and links its source, as the SEO checks do. Click **Run the Doctor** to run it in the queue; the screen updates when it's done. The last 10 reports are kept.
+
+When the latest check finds something broken, the **LiveHand SEO** item in the main nav and its **Doctor** link show how many URLs are broken, on every screen of the control panel, for everyone who can view SEO issues. The **Doctor** dashboard widget shows the latest result, with what's broken first.
+
+It runs once a day by itself: when someone signed in uses the control panel and the latest report is more than a day old, a check is queued (at most one attempt an hour). Turn off **Run the Doctor every day** in the plugin settings (or set `doctorDaily` to `false` in `config/livehand-seo.php`) if cron runs the command instead, or if the server can't reach its own address.
+
+From the command line, or nightly from cron:
+
+```sh
+php craft livehand-seo/doctor                       # every site; exits 1 when something is broken, 78 when a site couldn't be checked
+php craft livehand-seo/doctor --site=de --pages=20
+```
+
+When checking pages, the Doctor only requests the sites' own addresses (their scheme, host and port, in `http` and `https`), checked again at every redirect. A page redirecting to another host is reported, not followed. Its own requests aren't logged as 404s or counted as redirect use. Requests carry no cookies, time out after 20 seconds, and use Craft's Guzzle settings (`config/guzzle.php`), so a proxy applies. The server must be able to reach its own public address.
+
+## Redirects
+
+When a page's URL changes, because of a new slug, a move in a structure or a parent page's new slug, its old address redirects to it. These automatic redirects follow the page, so moving it again doesn't create a chain. While the page is disabled or in the trash, its old addresses return 404, unless you redirect the page's own address (for example from the 404 log after deleting it): then the old addresses follow that redirect too, in one hop. Restoring the page sends them back to it.
+
+Under **LiveHand SEO → Redirects** you can add redirects by hand (301, 302, 307, 308, or 410 for removed pages), for one site or all sites, and see how often each is used. Tick several to delete them at once. A destination can be a path on the site or a full URL. Loops are rejected. Redirects are content, not project config, so editors with the **Manage redirects** permission can change them on the live site.
+
+Redirects only apply to addresses no page answers. They're looked up when Craft is about to show a 404, so pages that exist never pay for them, and a page always wins over a redirect. Chains are served as a single redirect to the final address, and the visitor's query string is kept. To use another redirect plugin instead, turn off **Redirects** in the plugin settings.
+
+**Craft's own redirects come first.** Rules a developer sets in Craft's `config/redirects.php` (Craft 5.6 and later) always win: when one answers an address, this plugin stands aside. The Redirects screen lists them read-only under **Craft's own redirects**, and marks any redirect of ours they hide as **Not used**. Craft itself doesn't redirect a page whose URL changes; the plugin's automatic redirects do that. Redirects set at the hosting level (Craft Cloud's `craft-cloud.yaml`, web server rules) run before Craft sees the request at all.
+
+### Pattern redirects
+
+One redirect can cover many old addresses. On the redirect form, set **Match**:
+
+- **Exact address** (the default): one address, like `blog/old-post`.
+- **Wildcard**: each `*` stands for any part of the address, slashes included. To carry that part over, put `*` in the new address too (or `$1` for the first `*`, `$2` for the second).
+
+  | Old address | New address | Example |
+  |---|---|---|
+  | `/old-blog/*` | `/blog/*` | `/old-blog/2019/My-Post` → `/blog/2019/My-Post` |
+  | `/shop/*/item-*` | `/products/$2?category=$1` | `/shop/shoes/item-42` → `/products/42?category=shoes` |
+
+- **Regular expression**: for developers. A PHP (PCRE) regular expression, without delimiters, tested against the address with a leading slash and without the query string, like `/news/2019/my-post`. Start with `^` and end with `$` to match the whole address; without them it matches anywhere in it. Put captured parts in the new address as `$1`, `$2`… or `${name}`. Example: `^/news/(\d{4})/(.+)$` with `/blog/$2` sends `/news/2019/my-post` to `/blog/my-post`.
+
+Things to know:
+
+- **Case.** Upper and lower case are treated the same when matching, but captured parts keep the case they were requested in, so `/GO/AbC123` with `^/go/(.+)$` → `https://shop.example.com/item/$1` reaches `…/item/AbC123`.
+- **Order.** Patterns are only tried when no exact redirect matches, and pages always win over both. Among patterns, the site's own come before those for all sites, then the highest **Priority**, then the oldest. Leave Priority at 0 unless two patterns overlap.
+- **Safety.** Captured parts are URL-encoded before they go into the new address, so a request can't change which domain a redirect leads to. Matching is capped, so a slow expression can't stall a request, and patterns are only looked up when Craft is about to show a 404.
+- **Checks before saving.** The form rejects invalid expressions, patterns that would catch every address (`/*`, `^/(.*)$`), expressions that take too long (nested repeats like `(a+)+`), `$n` references to parts the pattern doesn't capture, and new addresses that would match the pattern again (which would loop).
+- **Test an address.** Below the form, type an address and press **Test** to see where the redirect would send it, using the values in the form. Nothing is saved.
+- Saving a pattern removes the addresses it now answers from the 404 log.
+
+### Redirects in context
+
+Each page's edit screen has a **Redirects to this page** box in the sidebar. It lists the old addresses that lead to the page (automatic redirects and redirects to its address or full URL), links to all of them, and has **Add a redirect to this page**, which comes back to the page after saving. If a redirect exists *from* the page's own address, the box says so: it's never used while the page is live there.
+
+When a page is deleted, its addresses go into the 404 log straight away, labelled with the page's title, so you can redirect them before anyone follows an old link. Restoring the page removes them again.
+
+### 404 log
+
+**LiveHand SEO → 404s** lists the addresses on your site that ended in "Page not found", most requested first. For each one it shows the last page that linked to it, how many requests came from crawlers (and which one last), and up to three pages it could redirect to: the same address written differently (`/About_Us.html` → `about-us`), a page with the same name in another place, a similar name (a typo), or the page above it (`/blog/old-post` → `blog`). **Redirect…** opens a new redirect filled in with the address and the best suggestion. An address leaves the list as soon as a redirect or a page answers there; **Mark as gone (410)**, in each row's menu, answers it with 410 Gone, for pages removed on purpose. **Ignore** hides one you don't want to fix, while it keeps being counted. Tick several rows to mark them as gone, ignore them or remove them at once; the list keeps your place after each action.
+
+Only requests that really end in a 404 are logged, and not links followed from the control panel. Addresses answered by a redirect, by `config/redirects.php`, by another plugin, or with a 410 aren't, and neither are requests from vulnerability scanners (`/wp-login.php`, `/.env`, database dumps) unless you turn **Ignore vulnerability scanners** off. Pages that exist never pay for the log: it's written once per 404, never on a normal page view.
+
+What's stored, per address and site: the address, the number of requests (and how many were crawlers), the first and last request, the last referring page without its query string, and the last crawler's name. No IP addresses, no user agents, no cookies. Addresses no one requests for 90 days are forgotten (**Forget 404s after** in the settings), and at most 10,000 are kept (`notFoundMaxRows` in `config/livehand-seo.php`); cleanup runs with Craft's garbage collection. Turn the log off with **Log 404s**.
+
+A chart above the list shows how many requests ended in "not found" each day over the last 30 days (hover a day for its count and how many were crawlers), for the site chosen or all sites. It counts every 404, even when the log is full; only the number per site and day is kept, for 90 days. **Export CSV** downloads the list as shown (one site or all, to fix or ignored), with each address's site, requests, crawler requests, last crawler, first and last request, last referrer and whether it's ignored.
+
+### Importing and exporting
+
+**Import** on the Redirects screen reads redirects from Retour's table, from SEO by Ether's table, from four other redirect plugins (see below), from Craft's `config/redirects.php`, or from a CSV file: this plugin's own export, Retour's CSV export, or a plain file with the old address, the new address and an optional status code on each line. Each import shows a preview first, including everything it skips and why (loops, unsafe destinations, addresses not on any site, patterns that fail the checks above). Addresses that already have a redirect keep it, so running an import twice is safe. Retour's hit counts come along, and its short links follow their entry. Retour's regular-expression redirects and `config/redirects.php` rules with `<tokens>` become regular-expression redirects. Those match the full path from the domain (`/de/alt/…`), while ours match the address within each site (`/alt/…`), so the import works out exactly where each one applies, site by site:
+
+- **Sites at the root of their domain** get the expression unchanged, unless it can only match another site's addresses (on a domain with a site at `/de/`, `^/de/…` belongs to that site).
+- **Sites with a base path** like `/de/` get it with the base path taken off when it spells that out (`^/de/alt/(.*)$` → `^/alt/(.*)$`). They don't get one that can't match there (`^/blog/…`, `^/(\d{4})/…`). An expression without `^` stays as it is when no match could overlap `/de/`.
+- **Anything else isn't guessed.** When an expression may or may not match a site's addresses and can't be rewritten exactly for that site (`^/(.*)\.html$` on a site under `/de/`), the preview lists it as skipped for that site, with the reason, and imports it everywhere it does apply. Add it to that site by hand if it should work there.
+
+New addresses are placed the same way: `/blog/$1` from the site under `/de/` is the blog at the domain's root, as it was in Retour. Retour rules that match the full URL, domain included, are skipped. So are old addresses with a query string (`/index.php?id=12`): redirects match the path only, so it would catch every address with that path. Add a redirect for the path by hand if that's what you want. The CSV export includes each redirect's match type.
+
+SEO by Ether matched each address against the full path from the domain, and treated every address as a case-insensitive regular expression. The import keeps plain addresses as exact redirects, in the site Ether matched them in. It turns addresses with pattern characters into regular-expression redirects. A redirect for one site whose address isn't under that site's URL is skipped, because Ether never matched it.
+
+**Other redirect plugins.** The import also reads the redirects of Redirect Manager by Dolphiq, Redirects by Venveo, Sprout Redirects and Redirects by Recranet, as each of them would use them:
+
+- **Redirect Manager (Dolphiq):** exact and prefix redirects, `<name>` patterns and `*` wildcards, and regular expressions, in the site each is switched on for. Its addresses are full paths from the domain and its destinations are within the site, as Dolphiq treats them.
+- **Redirects (Venveo):** static and dynamic redirects, with `$1` in destinations filled in, and redirects to an entry, which keep following it. A dynamic pattern that matches only part of an address made Venveo build a broken address; imported, it goes to the destination.
+- **Sprout Redirects:** exact and regular-expression redirects, with their hit counts. The 404s Sprout logs as redirects are left out.
+- **Redirects (Recranet):** exact and regular-expression redirects, for one site or all sites.
+
+Their regular expressions that rewrite the address (`old-(\d+)` → `new-$1` turns `blog/old-5` into `blog/new-5`) are converted so each address goes exactly where it went before. Redirects outside their start and end dates come in switched off. Ones that depend on the query string (`?…`) are listed in the preview instead. Dolphiq, Venveo and Sprout match addresses with case, and this plugin doesn't, so imported redirects also catch an address written in other capitals.
+
+After importing from any of these plugins, uninstall it: both plugins answer 404s. The Redirects screen says so while one is still installed. Rules imported from `config/redirects.php` only take over once they're removed from the file, because Craft's own rules always win.
+
+From the command line:
+
+```sh
+php craft livehand-seo/redirects/import retour --dry-run   # or: ether, dolphiq, venveo, sprout, recranet, config, or a path to a CSV file
+php craft livehand-seo/redirects/export > redirects.csv
+php craft livehand-seo/redirects/check                     # exits 1 on broken redirects
+```
+
+### Redirect checks
+
+The Redirects screen checks every enabled redirect by following it the way a visitor would, and sums up what it finds, most serious first:
+
+- **Broken:** a **loop**, or **too many steps** (more than 10): visitors get "Page not found".
+- **Problem:** it **leads nowhere** (an address on the site that no page, route, template or file answers), its **page isn't live** (an automatic redirect to a disabled or deleted page), it's **hidden by a page** at its old address and never used, or (for a pattern) it's **overlapped by another pattern** that's tried first.
+- **Could be better:** a **chain** (it leads to another redirect), a **full URL to this site** (breaks if the domain changes), or a redirect that's been **temporary for months**.
+- **Note:** **unused for a year**.
+
+**Pattern redirects** are checked from one address they match, made up from the pattern (`/old-blog/*` is tested with `/old-blog/example`), and the list shows that address next to the issue. A pattern with a fixed new address (`/old-shop/*` → `/shop`) gets every check an exact redirect gets. One that builds the new address from the old one (`/blog/*`) is checked for loops and chains, but not for leading nowhere, since the made-up address has no real page. **Overlapped by another pattern** means a pattern tried first answers that address: typically an older, more general one (`/blog/*` before `/blog/2019/*`). Give the more specific one a higher priority.
+
+Click an issue to list those redirects. Where the fix is clear, each row has a one-click fix: point the redirect straight at the end of the chain, use a path instead of the full URL, make it permanent, or delete one that's never used. The others need a person to choose. Chains, full URLs, temporary redirects and redirects hidden by a page can also be fixed all at once. A fix checks the redirect again first, so it never acts on a stale result. Results are cached for an hour and refreshed whenever a redirect or a page changes; **Check again** runs them now.
+
+"Leads nowhere" knows about pages, files in the web root, public templates, `config/routes.php`, the routes in Settings → Routes, and this plugin's own URLs. A route another plugin adds only on front-end requests can't be seen from the control panel, so a redirect to it may be listed as leading nowhere.
+
+From the command line, `php craft livehand-seo/redirects/check` lists the issues and exits with 1 when a redirect is broken or has a problem, for a deploy or CI step.
+
+## Crawlers and AI
+
+The plugin serves `/robots.txt`. Under **LiveHand SEO → Crawlers & AI**, choose which AI crawlers may read the site:
+
+- **AI search**: indexing for answers in ChatGPT, Claude, Perplexity and others.
+- **AI assistants opening a page**: fetches made when a person asks an AI about a page.
+- **AI training**: collecting content to train models.
+
+Presets cover the common choices, and you can add your own rules; rules before any `User-agent` line are for every crawler. Search engines are always allowed. robots.txt lists the sitemap of every site on the same host. The screen also shows what each known crawler actually gets, and warns when a `robots.txt` file in the web root is served instead.
+
+Outside production, robots.txt blocks every crawler and every page is `noindex` (**Block search engines outside production** in the plugin settings). Production is a `CRAFT_ENVIRONMENT` of `production`, `prod` or `live`; set `productionEnvironments` in `config/livehand-seo.php` for other names. With no `CRAFT_ENVIRONMENT` set, the site counts as production, so set one on staging sites. If your site already has its own robots.txt, turn off **robots.txt** in the plugin settings.
+
+### How well the AI features are backed
+
+AI search is new and changes fast, and some of what the plugin offers for it is a bet on where it's going. Each AI feature's screen says how well it's backed, and this table is reviewed before each release (last reviewed 2026-12-10). Features move between levels, or are removed, as the evidence changes.
+
+| Feature | Evidence | Why |
+|---|---|---|
+| Rules for AI crawlers (robots.txt) | Documented | AI companies publish their crawlers' names and say they follow robots.txt. |
+| Real and fake search engine crawlers | Documented | Google, Bing and Apple document checking their crawlers by reverse DNS. |
+| Markdown versions of pages (off by default) | Emerging | Some AI coding agents ask for them; AI search and assistants haven't said they use them. |
+| llms.txt, and llms-full.txt (off by default) | Experimental | A proposed standard. No major AI product has said it reads it, and most sites see few or no requests for it. |
+| Content-Signal line | Experimental | A proposed robots.txt line. Following it is voluntary, and few AI companies have said they do. |
+
+- **Documented:** the companies say they use it.
+- **Emerging:** some tools use it; the big AI products haven't said so.
+- **Experimental:** proposed, with little or no sign it's used yet. It's cheap to offer, so it stays while that may change.
+
+The llms.txt screen and the plugin settings show how often known crawlers asked for llms.txt and Markdown versions in the last 30 days (with **AI traffic** on), so you can see whether they're used on your site.
+
+Structured data isn't on the list: Google says AI features need no special markup, so the plugin describes pages for search results, not as an AI boost.
+
+### Robots headers
+
+robots.txt stops crawling, but it can't keep an address out of search results: a blocked page can still be listed if other sites link to it. To do that, send an `X-Robots-Tag` header. Under **LiveHand SEO → Crawlers & AI → Robots headers**, add a rule per path:
+
+- **Path**: matched from the start of the address, as in robots.txt. `*` matches anything and a final `$` ends the match, so `/search` covers `/search?q=shoes`, `/tag/*` covers every tag page and `/*.pdf$` every PDF. The query string is part of the address, so `/*.pdf$` doesn't match `/report.pdf?download=1`. Type paths as they read (`/café/*`); encoded requests (`/caf%C3%A9/menu`) match too.
+- **Directives**: `noindex`, `nofollow`, `none`, `nosnippet`, `noarchive`, `noimageindex` or `notranslate`, separated by commas.
+- **Crawler** (optional): a crawler's token, like `googlebot`, to send `googlebot: noindex` instead of `noindex`.
+
+Every matching rule sends its own header with every response Craft sends, 404s included. Rules for every crawler also go into matching pages' robots meta tag, so a `noindex` page leaves the sitemap and hreflang links, and the Doctor and checks agree with what's served.
+
+Files the web server sends without Craft (PDFs and images in the web root, or anything on a CDN) don't get the header from Craft. The screen shows nginx and Apache lines that send the same headers; add them to the server's configuration. Apache's lines leave out rules with a query string (`?`), which Apache can't match there. A full-page cache (Blitz's static files, a CDN) only keeps the header if it stores headers too.
+
+The rules are project config, so change them where admin changes are allowed, then deploy. At most 100 rules.
+
+## llms.txt
+
+The plugin serves `/llms.txt` for each site, at the site's own address (`/llms.txt`, `/de/llms.txt`): a Markdown file in the [llms.txt format](https://llmstxt.org/) that tells AI tools what the site is and points them to its main pages. Few AI tools read it so far, and search engines don't use it, so it's a small extra, not a ranking factor.
+
+The file is built from the site's pages: the site name as its title, a summary (by default the home page's description), and a section per part of the site (sections, all singles together, category groups, product types, digital product types, calendars, Shopify products), listing each page's title, URL and description. Only pages the sitemap lists are included, and the file updates as pages change. Under **LiveHand SEO → llms.txt** you can, per site:
+
+- write the summary, and add more about the site in Markdown;
+- choose which sections are listed and in what order, rename them, describe them, and set how many pages each lists (25 by default) and in what order (the structure's order or newest first, or by title);
+- add links of your own in a last section, such as documentation or pages on other sites;
+- or write the whole file by hand. It starts from the built file, and the screen points out what doesn't follow the format.
+
+The settings are project config, so change them where admin changes are allowed, then deploy. The file is sent with `X-Robots-Tag: noindex`, so it doesn't show up in search results. If the site already has its own llms.txt, turn off **llms.txt** in the plugin settings; the screen warns when an `llms.txt` file in the web root is served instead, and the Doctor checks what's actually served.
+
+llms.txt lists pages by title and description. Their full text is a separate choice: see [Full text for AI tools](#full-text-for-ai-tools).
+
+## Full text for AI tools
+
+Two outputs give AI tools whole pages as text. Both are **off** until you turn them on in the plugin settings:
+
+- **Markdown versions of pages**: each page at its address plus `.md`.
+- **llms-full.txt**: the pages llms.txt lists, in full, in one file per site.
+
+**Anyone with the address can read this text.** It's made from fields, not by rendering your templates, so a login check or a `{% if currentUser %}` in a template doesn't hide anything here. That's why turning an output on publishes nothing by itself: you also choose the fields.
+
+### Choose the fields
+
+Under **LiveHand SEO → llms.txt → Full text for AI tools** (`livehand/seo/full-text`), tick the fields to publish for each entry type, category group, product type and other page type:
+
+- A choice follows that copy of the field in the layout, even when you rename it. A second copy, or a new field with the old handle, needs its own tick. Removing the last chosen field stops publication for that type.
+- A type of page with nothing ticked isn't published.
+- Blocks (Matrix entry types, Neo block types) have their own lists, used where the field that holds them is ticked too. A block with nothing ticked is left out, its title included.
+- Price, stock and SKU, event dates, and Shopify's product description are choices of their own.
+- User, address and SEO fields are never published, so they aren't listed.
+- The page's title and SEO description always go with its text. If a description is built from a field (`{entry.summary}`), that text is in it. A chosen field that links to other entries can also include their titles.
+
+**Preview** shows exactly what a page would publish with the fields ticked on the screen, before you save: the newest page of a type, or any page by its address. Look through it for members-only text and internal notes before turning an output on.
+
+The choices are project config, so change them where admin changes are allowed, then deploy. An import matches fields by handle on the destination site. Review the fields listed for each type before importing. Types missing from the file keep their choices. Removing a field takes effect at once, including in text cached by the plugin. A static cache or CDN in front of the site keeps its copy until it expires or you clear it.
+
+### What's never published
+
+Whatever you tick, these pages have no Markdown version and aren't in llms-full.txt:
+
+- pages that aren't live, or that Craft doesn't render with a template;
+- pages hidden from search engines;
+- paywalled pages (see **Paywalled content** under Structured data);
+- pages whose SEO defaults set **No Markdown version**. Use it for types of pages only some visitors may see.
+
+### llms-full.txt
+
+`/llms-full.txt` (and `/de/llms-full.txt`) has llms.txt's title and summary, then each page llms.txt lists with the address it came from. It needs llms.txt turned on and follows its section settings. After an ordinary edit, the previous file is served until a background job writes the new one, at most every 15 minutes, so a store whose stock changes all day doesn't rewrite every page each time. It isn't served when it has a page that may no longer be published (turned off, deleted, hidden or paywalled since), when you change the fields, or when the background job hasn't run for an hour: the next request tries to build a new file. Withdrawals, including a noindex default or robots header rule, apply to both outputs before the queue runs. If the plugin can’t check permission to publish, it withholds the text: `/llms-full.txt` then answers 503 (try again later), not an empty file.
+
+Writing a site’s llms.txt by hand makes its `/llms-full.txt` return 404. Other sites and individual Markdown pages keep their settings. Switch back to the built file to restore that site’s full file if enabled.
+
+### Markdown versions of pages
+
+With **Markdown versions of pages** on, each page is also served as Markdown at its address plus `.md` (`/blog/hello-world.md`; `/index.html.md` for the home page, and `/about/index.html.md` for an address ending in `/`), for AI tools that read Markdown more easily than HTML. Menus, footers and scripts never get in:
+
+- the title, then the SEO description (unless the content already starts with it);
+- the price, stock and SKU, event dates and Shopify description, where you ticked them;
+- each ticked field in the field layout's order: rich text (CKEditor) as Markdown with headings, links, lists, quotes, code and tables; plain text as paragraphs; Matrix and Neo blocks in order (nested Neo blocks in their place), each with its own ticked fields; images with their alt text; related entries, categories and files as links; dropdowns, dates, numbers, links and tables with the field's name.
+
+Pages link to their version with `<link rel="alternate" type="text/markdown">`. The Markdown is sent with `X-Robots-Tag: noindex` and a `Link: <…>; rel="canonical"` header pointing at the page, so it doesn't compete with the page in search results. `.md` addresses are answered only where Craft would otherwise show a 404, so a page, route or template of the site's own is never hidden. Markdown versions are cached until the page changes, and answer a repeat request for an unchanged page with a 304; text the page shows from other entries (a related entry's title) can take up to an hour to follow.
+
+Turn on **Also at the page's own address** in the plugin settings to answer requests for the page itself that prefer Markdown (`Accept: text/markdown`) with its Markdown version. Pages are then sent with `Vary: Accept`. Only do this if your static cache and CDN keep responses apart by that header: one that doesn't could cache the Markdown and show it to visitors. Caches that do keep them apart store each page twice (and once more for every other Accept value browsers send), so expect a lower cache hit rate. Blitz serves its cached HTML whatever the request asks for, so with Blitz this only works for pages it hasn't cached; the `.md` addresses always work.
+
+## AI traffic
+
+**LiveHand SEO → AI traffic** shows how AI tools use the site, for the last 7 or 30 days against the period before, per site or for all sites:
+
+- **Crawlers**, grouped like on Crawlers & AI (AI search, AI assistants opening a page for someone, AI training) with search engines for comparison: how many requests each made, for what (pages, Markdown versions, llms.txt, robots.txt, sitemaps), how many ended in an error, when it last came and to which address, and whether your robots.txt allows it. A crawler your robots.txt blocks that still asks for pages is pointed out.
+- **Visits from AI assistants**: people who came from ChatGPT, Perplexity, Claude, Gemini, Copilot, DeepSeek, Grok, Meta AI, Mistral and others, by assistant, and the pages they landed on. A visit counts when the assistant's address is the referrer or the link is tagged with it (`utm_source=chatgpt.com`, which ChatGPT adds). Many assistant apps send neither, so the real number is higher.
+- Requests per day for both, as charts.
+
+Crawlers are recognized by the name in their user agent, from the same list as Crawlers & AI. Bots that aren't on the list aren't counted. User agents can be faked, so read most of these as trends. The search engines that publish how to check their crawlers are checked, as below.
+
+### Real and fake search engine crawlers
+
+Scrapers and SEO tools often call themselves Googlebot to get past rules meant for others. Requests claiming to be **Googlebot**, **Bingbot** or **Applebot** are checked the way Google, Microsoft and Apple describe. The address must reverse-resolve to a name in the operator's domain (`googlebot.com` or `google.com`; `search.msn.com`; `applebot.apple.com`), and that name must resolve back to the same address. A PTR record alone isn't enough, since anyone can point their own address's PTR at `googlebot.com`. Google also lists `googleusercontent.com` for some of its fetchers, but any Google Cloud customer's server resolves there too, so it doesn't count as proof.
+
+- **Fake crawlers** lists the requests that failed, by the crawler they claimed to be, with the last address they asked for. They're left out of the counts and charts above.
+- The search engines' table gets a **Checked** column: how many requests were verified, and how many were fakes. Crawlers whose operator publishes no domains to check (DuckDuckBot, and every AI crawler) say "Can't be checked".
+
+Pages never wait for DNS. The first request from a new address is set aside, and a background job does the lookups and adds the requests set aside to the counts, so they show up once the queue runs. A verified verdict stands for a week, any other verdict for a day. If DNS fails, the queue tries up to three times in all, then counts those visits as unchecked. Once about 500 addresses are waiting, new ones count as unchecked.
+
+**Addresses.** The plugin clears each crawler address once checked and keeps a keyed hash (HMAC) with the verdict. It cleans up leftovers regularly on crawler and control panel requests and during Craft’s garbage collection. Disabling the plugin clears pending addresses and counts those requests as unchecked.
+
+**Behind a proxy or CDN**, the address Craft sees depends on Craft's [`trustedHosts`](https://craftcms.com/docs/5.x/reference/config/general.html#trustedhosts) setting:
+
+- If Craft doesn't trust the proxy, every request seems to come from the proxy, and real crawlers look fake.
+- Craft's default (`any`) believes a forwarded address from anyone, so a fake crawler could claim Google's address in a header and pass the check.
+
+The screen warns about either case when it sees one. Set `trustedHosts` to your proxy's or CDN's addresses.
+
+Turn checking off with **Check search engine crawlers** in the plugin settings; requests are then counted as before, unchecked.
+
+The plugin counts crawler requests and referred visits after sending the response. Checking a new crawler address can take extra database writes. Other visits add nothing to these counts. Requests a static cache (Blitz) or CDN answers, and files the web server serves directly, never reach Craft, so they aren't counted. What's stored, per site and day: each crawler's request count by kind and status class (2xx, 3xx, 4xx, 5xx) with the last address it asked for, and each assistant's visit count per landing page (without its query string). The daily counts contain no IP addresses, user agents, cookies or referring URLs. Counts are kept for 90 days; cleanup runs with Craft's garbage collection. Turn counting off with **Count AI traffic** in the plugin settings.
+
+**Export CSV** downloads the daily counts for the site and period shown (**Export all 90 days** for everything kept), for spreadsheets and client reports. Each row is one day, site and crawler or assistant, with these columns:
+
+| Column | Crawlers | AI assistants |
+|---|---|---|
+| `date`, `site` | The day (site time zone) and the site's handle | The same |
+| `type` | `crawler` | `referral` |
+| `name`, `operator` | The crawler's user-agent name and who runs it, e.g. `GPTBot`, `OpenAI` | The assistant, e.g. `ChatGPT` |
+| `purpose` | `AI search`, `AI assistant`, `AI training` or `search engine` | `visit` |
+| `requested` | `page`, `markdown`, `llms`, `robots` or `sitemap` | The landing page, e.g. `/blog/hello` |
+| `status` | `2xx`, `3xx`, `4xx` or `5xx` | |
+| `checked` | `verified`, `fake`, `not checked` (not yet, or checking is off) or `can’t be checked` | |
+| `count` | Requests | Visits |
+
+The values are the same English words whatever the control panel's language, so formulas and pivot tables keep working.
+
+## Site files
+
+**LiveHand SEO → Site files** serves plain-text files that services look for at the root of a domain, per site:
+
+- `/ads.txt` lists the ad systems allowed to sell ad space on the site ([IAB ads.txt](https://iabtechlab.com/ads-txt/)), and `/app-ads.txt` the same for ads in your mobile apps. Paste the lines your ad networks give you. The screen points out lines ad buyers would skip: missing fields, a relationship other than DIRECT or RESELLER, a domain that isn't one, unknown variables and duplicates.
+- `/.well-known/security.txt` tells people who find a vulnerability how to report it ([RFC 9116](https://www.rfc-editor.org/rfc/rfc9116)). Fill in the contacts (an email address, a https:// page or a tel: number), when it expires, and optionally a policy, encryption key, acknowledgments page, security jobs and preferred languages. It's written in the standard's format with a `Canonical` line, and `/security.txt` redirects there. A contact and a future expiry are required. The screen warns 30 days before it expires, says when it has (so does the Doctor, which runs daily), and advises an expiry less than a year away so the details get checked.
+- `/humans.txt` credits the people who made the site, in any form ([humanstxt.org](https://humanstxt.org/)).
+
+A file is served only once it has content, as `text/plain`, and only for sites at the root of their domain (`https://example.com/`, not `https://example.com/de/`), since that's the only place these files are looked for. On a site without the file, the plugin doesn't answer its address at all, so a template or route of your own keeps working there. The screen warns when a file of the same name in the web root is served instead, or when your templates already have one.
+
+The files are content, stored in the database rather than project config, so they can be changed on the live site too.
+
+## Exporting and importing settings
+
+To start a new project from a setup you like (an agency starter kit, say) or copy one between projects, go to **SEO defaults → Export or import settings**. Admins only.
+
+The export is a JSON file with:
+
+- plugin settings, except the IndexNow key, which belongs to one domain;
+- SEO defaults for sites, entry types, category groups and other plugins' groups (product types, calendars and so on);
+- identities;
+- crawler and robots.txt rules, and robots headers;
+- llms.txt, the fields chosen for full text, custom sitemap URLs and the Google News sitemap;
+- site files (ads.txt, security.txt, humans.txt).
+
+Redirects (they have their own CSV export), the 404 log and each page's own SEO stay out.
+
+Project config refers to sites, entry types and the like by UIDs that differ between projects, so the file names them by handle instead: site groups by name, and images (a default social image, a logo) by their volume's handle and path. An import looks them up again. Something the other project doesn't have is skipped, and an image that isn't there is left out.
+
+Importing shows what will change before anything is saved. What the file has for a site, an entry type or a setting replaces what's set for it; anything the file doesn't mention stays as it is. Values are checked as their screens check them, so one that isn't valid here (a field this entry type doesn't have, a custom URL on another domain) is left out, with a note. Importing changes project config, so do it where admin changes are allowed, then deploy.
+
+From the command line:
+
+```sh
+php craft livehand-seo/settings/export starter-kit.json
+php craft livehand-seo/settings/import starter-kit.json --dry-run
+php craft livehand-seo/settings/import starter-kit.json
+```
+
+The import exits with 1 when something was skipped.
+
+## Your own name in the control panel
+
+Agencies can show their own name in place of "LiveHand SEO": in the control panel menu, breadcrumbs, screen titles and help text. Set **Name in the control panel** in the plugin settings, or put it in `config/livehand-seo.php` to use the same name in every project:
+
+```php
+return [
+    'cpName' => 'Acme SEO',
+];
+```
+
+Everything works the same. Craft's Plugin Store, **Settings → Plugins** and licence still say LiveHand SEO. Redirects send the name in their `X-Redirect-By` header. The name is part of the plugin settings, so a settings export carries it too.
+
+## Moving from SEOmatic
+
+**LiveHand SEO → SEO defaults** links to the import when SEOmatic's settings are found (admins only). Nothing is saved until you click **Run the import**: first it shows every default it will set next to the current value, the identity, the title separator, how many pages have values to bring over, and everything that won't come across exactly.
+
+The import:
+
+- turns SEOmatic's global settings into **site defaults** (site name, title, description, og:type, X card, robots, default image, verification codes), its section and entry-type settings into **entry-type defaults**, its category group settings into **category group defaults** and its Commerce product type settings into **product type defaults** (including the image, from an asset or a field). Values the site default already gives are left to it. Entry-type and category group defaults are shared by all sites, so where SEOmatic's differ between sites the primary site's are used, with a note.
+- sets the **identity** of each site group (type, name, logo, address, social profiles, and for a local business its kind, opening hours, price range and map location) and the **title separator**.
+- sets the **content type** of entry types SEOmatic describes as a product, event, recipe, job posting or video. SEOmatic's details for them are Twig, so map them again under SEO defaults; the import says which.
+- adds the sections SEOmatic lists in a **news sitemap** to the Google News sitemap, with each site's publication name where none is set yet. LiveHand SEO has one publication name per site; when a site's sections have different ones in SEOmatic, the first is kept and the others are noted.
+- adds SEOmatic's **additional sitemap URLs** and **additional sitemaps** to each site's custom URLs and other sitemaps. Change frequency and priority aren't kept, since search engines ignore them. URLs with Twig in them, or on another domain, are reported instead.
+- lists the **tracking scripts** SEOmatic adds (Google tag, Tag Manager, Meta Pixel, LinkedIn, HubSpot, Pinterest, Fathom, Matomo, Plausible), with their IDs, the sites that use them, and a snippet to paste into your templates where the provider's code is short and standard. LiveHand SEO doesn't add tracking scripts, so add them before uninstalling SEOmatic. SEOmatic only adds them on live sites by default, so you may not see them locally.
+- adds SEOmatic's **ads.txt**, **security.txt** and **humans.txt**, where turned on there, to LiveHand SEO → Site files, for sites at the root of their domain that don't have them yet. The site URL is filled in where SEOmatic's template asks for it. SEOmatic moves security.txt's expiry forward by itself; the import sets it to a year from now, so renew it before then. Links that aren't https:// are left out of security.txt, and files with other Twig in them (SEOmatic's default humans.txt has some) are reported for you to add by hand.
+- adds a **LiveHand SEO** field next to SEOmatic's SEO Settings field in each field layout, and copies each page's SEOmatic values into it in the background: title (with the site name placed as SEOmatic did), description, social title and description, image, canonical URL, robots and sitemap settings. Only values SEOmatic actually used are copied: ones its field enables, and robots and sitemap values only where they differ from the defaults.
+
+SEOmatic stores Twig. The import reads it without running it and turns entry fields, the site name, literals, `~`, `??`/`|default` and a few filters into tokens. Anything else is reported rather than guessed at. Values already set in LiveHand SEO fields and defaults are kept, so running the import twice is safe.
+
+Import before uninstalling SEOmatic: uninstalling deletes its settings. The import also works with SEOmatic disabled. While SEOmatic is still installed, both plugins output SEO tags, so check a few pages after importing, then uninstall it. Import redirects from Retour separately (see [Importing and exporting](#importing-and-exporting)).
+
+The import changes project config, so run it where admin changes are allowed, then deploy. From the command line:
+
+```sh
+php craft livehand-seo/seomatic/import --dry-run   # shows what would be imported and what won't come across exactly
+php craft livehand-seo/seomatic/import
+```
+
+## Moving from SEO by Ether
+
+**LiveHand SEO → SEO defaults** links to the import when SEO by Ether's fields or settings are found (admins only). As with SEOmatic, nothing is saved until you click **Run the import**, and the preview lists everything that won't come across exactly. The import:
+
+- turns SEO by Ether's settings into **site defaults** (the title with its separator, description, social image and robots). Each SEO field with its own settings gives the **entry types, category groups and product types** that use it their own defaults. Its Twig (`{title}`, `{{ siteName }}`, `{summary}`) is read the same way as SEOmatic's.
+- carries over its **sitemap** choices: sections, category groups and product types it left out are left out here too, and its custom URLs are added to each site.
+- adds a **LiveHand SEO** field next to SEO by Ether's in each field layout, and copies each page's own values into it in the background: title (as SEO by Ether showed it), description, social title, description and image, robots and canonical URL. Values the defaults give anyway aren't copied. Values saved by SEO 3 come along too.
+
+The import reports what differs:
+
+- Social titles leave out the site name (`og:site_name` gives it).
+- X shares Facebook's title, description and image.
+- `twitter:site` and `fb:app_id` aren't output.
+- Pages without SEO by Ether's field get the default title, where Ether gave them only the site name.
+- SEO by Ether's own template reads only a field with the handle `seo`. If your templates didn't pass a field with another handle to `getSeoField()`, that field's values now show up for the first time.
+
+While SEO by Ether is installed, use `{{ livehandSeo.head }}` instead of `{{ seo.head }}` if you place the tags yourself (see [Templates](#templates)). After importing, remove `{% hook 'seo' %}` from your layout, check a few pages, then uninstall SEO by Ether. The import also works with it disabled. Import its redirects separately (see [Importing and exporting](#importing-and-exporting)).
+
+```sh
+php craft livehand-seo/ether/import --dry-run
+php craft livehand-seo/ether/import
+php craft livehand-seo/redirects/import ether --dry-run
+php craft livehand-seo/redirects/import ether
+```
+
+## Moving from SEOMate
+
+SEOMate has no fields of its own. Its config (`config/seomate.php`) points each tag at a list of your own fields, and the first one with a value wins. Those fields and their values stay as they are, so the import turns the config into defaults that read the same fields:
+
+- each entry type, category group and product type gets its **field profile** (chosen by `profileMap` the way SEOMate chooses it, else `defaultProfile`): a title like `{entry.seoTitle ?? entry.title}`, a description, a social title and description, and the image field. Only fields the layout has are used.
+- `siteName`, `sitenameSeparator`, `sitenamePosition` and `includeSitenameInTitle` become the **title**, the separator and each site's name in titles.
+- `defaultMeta`'s description and image become each **site's** description and image, copied from the global set (or single) as they are now.
+- `sitemapConfig` decides what's **left out of the sitemaps**, and its custom paths and other sitemaps are added to each site.
+
+The import reports what doesn't map:
+
+- functions, Matrix and nested-field paths, and object templates inside a list of fields;
+- the X tags;
+- `additionalMeta`;
+- `applyRestrictions`, `outputAlternate` and a custom `metaTemplate`;
+- an entry type shared by sections whose profiles differ.
+
+**LiveHand SEO → SEO defaults** links to the import when the config file exists. It works whether or not SEOMate is installed. After importing, remove `{% hook 'seomateMeta' %}` from your layout, check a few pages, then uninstall SEOMate.
+
+```sh
+php craft livehand-seo/seomate/import --dry-run
+php craft livehand-seo/seomate/import
+```
+
+## Permissions
+
+On Craft Team and Pro, give editors what they need under Settings → Users → (a group or user) → **LiveHand SEO**. Admins have everything.
+
+| Permission | What it opens |
+|---|---|
+| **Edit SEO defaults for sections and entry types** | SEO defaults, Identity and Sitemaps, and the SEO field's links to the defaults. Defaults and the identity are project config, so they can only be changed where admin changes are allowed. |
+| **Manage redirects** | Redirects (with import, export and checks) and 404s, and the Redirects box on entry edit screens. Redirects are content, so they can be managed on the live site too. |
+| **Manage SEO settings** | Crawlers & AI, llms.txt (with Full text for AI tools) and Site files. Crawlers & AI and llms.txt are project config, so they can only be changed where admin changes are allowed; site files can be changed anywhere. |
+| **View SEO issues** | SEO issues and the Doctor (seeing its report and running it). Anyone who can edit an entry sees its own checks in the SEO field and the sidebar. |
+| **View AI traffic** | AI traffic. |
+| **Use the bulk SEO editor (on pages they can edit)** | The bulk SEO editor, with CSV export and import. Changing a page still needs permission to save it (for entries, **Save entries** in its section, and access to the site on multi-site installs). Pages they can view but not save are listed read-only; pages they can't view aren't listed. |
+
+Anyone who can edit an entry can fill in its SEO field and see its previews. The **LiveHand SEO** item in the main nav lists only the screens a person can open, and opens the **Overview** (or, for someone who can't see it, the first screen they can open). Setup shows each person only the steps their permissions allow.
+
+## Integrations
+
+### Feed Me
+
+With [Feed Me](https://plugins.craftcms.com/feed-me), a LiveHand SEO field gets a row for each of its parts on a feed's mapping screen: title, description, canonical URL, social title, social description, social image, and the noindex, nofollow and "Leave out of the sitemap" switches. Map the columns you have; each part can also have a default.
+
+- Only mapped parts change. The others keep what each page already has, so a feed that only brings descriptions leaves titles alone. An empty value keeps what's there too, unless the feed is set to **Set empty values**, which clears it (back to the defaults).
+- **Social image**: an existing image's ID or filename (a URL works too: its filename is used). Images aren't uploaded, so add them to a volume first. One that can't be found is skipped and logged in Feed Me's logs.
+- **Switches**: yes or no (also true/false, 1/0, on/off). Anything else is skipped and logged.
+- Values are taken whole: a `|` in a title isn't read as Feed Me's separator for lists.
+
+Imported pages get their tags, sitemap entries and checks like any saved page.
+
+### Digital Products
+
+With [Digital Products](https://plugins.craftcms.com/digital-products) (on Commerce), digital products are pages like Commerce products: each digital product type has SEO defaults (**LiveHand SEO → SEO defaults → Digital product types**), its own sitemap file (`/sitemaps/digital-products-ebooks-1.xml`), an llms.txt section and a place in the bulk editor. They're described as Products without any setup, with the price (promotions included), the store's currency and the SKU from Commerce, and in stock while they're live. Like products, they update when a catalog pricing rule changes their price, and when a dated rule starts or ends. Add the SEO field to a type's field layout to set a product's tags one by one.
+
+### Calendar
+
+With [Solspace Calendar](https://plugins.craftcms.com/calendar), events are pages like entries:
+
+- Each calendar has SEO defaults (**LiveHand SEO → SEO defaults → Calendars**), its own sitemap file (`/sitemaps/events-concerts-1.xml`) and a place in the bulk editor. Add the SEO field to a calendar's field layout to set an event's tags one by one.
+- Events are described as Events without any setup, with their start and end from Calendar: the time with the site's time zone offset, or the date alone for an all-day event. A repeating event gets the dates of the occurrence under way or the next one, and its page is refreshed when that occurrence ends, so it always shows an upcoming date (the queue must be running). Once a series is over, it shows the last occurrence. In templates they're `{entry.startDate}` and `{entry.endDate}`.
+- Google wants a venue or an online address for each event: map them, and other details (status, tickets, organizer), from the calendar's fields under its SEO defaults. Choose another content type there to turn the Event off.
+
+### Campaign
+
+With [Campaign](https://plugins.craftcms.com/campaign), each campaign's web version (its "view in browser" page) gets tags like any page, from its campaign type's SEO defaults (**LiveHand SEO → SEO defaults → Campaign types**). They're copies of emails, so they're hidden from search engines and left out of the sitemap and llms.txt. To list them, set **Hide from search engines** and **Leave out of the sitemap** to **No** on the campaign type, or in one campaign's SEO field (add the field to the campaign type's layout). Listed campaigns get a sitemap file per campaign type (`/sitemaps/campaigns-newsletter-1.xml`) and appear in the bulk editor by campaign type. Campaign has no GraphQL API, so there's no `livehandSeo` field for campaigns.
+
+### Shopify
+
+With [Shopify](https://plugins.craftcms.com/shopify) (Craft's plugin that syncs products from a Shopify store), products are pages like entries once the plugin's **Product URI format** is set:
+
+- Shopify products share one set of SEO defaults (**LiveHand SEO → SEO defaults → Shopify**), one sitemap file (`/sitemaps/shopify-products-1.xml`), an llms.txt section and a bulk editor filter. Add the SEO field to the products' field layout (Shopify's settings) to set a product's tags one by one.
+- Products are described as Products without any setup: the price, the shop's currency, stock (in stock, back order when sold out but still selling, or out of stock) and SKU from the variants Shopify synced, the vendor as the brand and the first product image as the image. Variants priced apart give a price range. A product on sale (a compare-at price above the price, the same for every variant) shows the compare-at price as its list price, which Google can show struck through. When no image field is chosen, the first product image is also shared on social media.
+- In templates, `{entry.vendor}`, `{entry.productType}` and `{entry.description}` (the description as plain text) come from Shopify. Its Markdown version can include its description (see [Full text for AI tools](#full-text-for-ai-tools)).
+- Everything is read from what the plugin has stored in Craft, so pages never wait on Shopify. Prices and stock change when the plugin syncs a product (by webhook or a sync), and the page's tags change with them.
+
+### Neo
+
+[Neo](https://plugins.craftcms.com/neo) fields count as part of their page, like Matrix:
+
+- A page's Markdown version (and llms-full.txt) can have its Neo blocks in order, nested blocks in their place, each with the fields you chose for it (see [Full text for AI tools](#full-text-for-ai-tools)). Disabled blocks are left out.
+- Editing a block updates its page: its tags, its checks and its sitemap `lastmod`. Re-saving a page without changing its blocks keeps `lastmod` as it was.
+
+## Templates
+
+Tags are inserted before `</head>` automatically. To place them yourself, turn off **Add SEO tags to pages automatically** in the plugin settings and add this to your layout's `<head>`:
+
+```twig
+{{ seo.head }}
+```
+
+`livehandSeo` is the same variable (`{{ livehandSeo.head }}`). While SEO by Ether is installed, only `livehandSeo` is there: Ether reads a `seo` variable in its own templates, so the plugin leaves that name to Ether until you remove it.
+
+Pages with no element behind them (a template Craft routes to directly, or a custom route) get the site's tags. A title, description or canonical the template outputs itself is kept.
+
+### Setting tags from a template
+
+A template can replace tags for the page it renders, for that request only. Nothing is saved:
+
+```twig
+{% do seo.set({
+    title: 'Search results for ' ~ query,
+    description: 'Everything we have about ' ~ query ~ '.',
+    noindex: true,
+}) %}
+{% do seo.addJsonLd({ '@type': 'Event', name: event.title, startDate: event.startDate|atom }) %}
+{% do seo.removeJsonLd('BreadcrumbList') %}
+```
+
+`seo.set()` takes `title`, `description`, `socialTitle`, `socialDescription` (the social ones follow the title and description unless set), `canonical` (a full URL; one pointing elsewhere drops the hreflang links), `noindex`, `nofollow` and `image` (an asset, cropped like other social images, or an image URL). `seo.addJsonLd()` adds a node to the page's structured data, up to 20; `seo.removeJsonLd()` takes out every node of a type. Call them before `{{ seo.head }}` if you place the tags yourself; with automatic tags, anywhere in the template. In dev mode, an unknown key or a call after `{{ seo.head }}` is an error; otherwise it's logged. Pages whose template sets tags aren't kept in the page-tag cache, so search pages don't fill it.
+
+Page 2 onwards of a paginated listing (`{% paginate %}`, so `/blog/p2`, or `/blog?page=2` with a `?page` page trigger) is a page of its own: its canonical, `og:url` and hreflang links point at that page, not page 1. A canonical set to another address is kept. There are no `rel="prev"`/`"next"` links: Google no longer uses them, and the plugin can't know how many pages a template shows.
+
+## GraphQL
+
+For headless sites, entries, categories, Commerce products, digital products, Calendar events and Shopify products have a `livehandSeo` field with the same tags their pages would get, typed:
+
+```graphql
+{
+  entry(section: "blog", slug: "hello-world") {
+    livehandSeo {
+      title
+      description
+      canonical
+      robots            # null when there's no robots tag
+      noindex
+      alternates { hreflang url }
+      openGraph { type title description siteName locale image { url width height alt } }
+      twitterCard { card title description image { url alt } }
+      jsonLd            # one JSON object: { "@context": …, "@graph": [ … ] }
+      verification { service name code }   # home page only; an empty list elsewhere
+      headHtml          # every tag as HTML, for the page's <head>
+    }
+  }
+}
+```
+
+The SEO field returns the same object under its own handle. A query for many entries reads all their tags at once, in one database query.
+
+To get a page by its URI instead, give the schema **Query SEO tags by URI** (under LiveHand SEO) and query `livehandSeo(uri: "blog/hello-world", site: "de")`. Leave out `site` for the current site; use `""` for the homepage. For an element's URI it returns that element's tags, or null if the schema can't query its section, category group, product type, digital product type, calendar, Shopify products or site, or it isn't live. Any other URI gets the site's tags for that path, as a page without an element does.
+
+For a headless front end, give the schema **Query redirects by URI** and ask `livehandSeoRedirect(uri: "old/page?ref=mail", site: "de")` when a page isn't found. It returns `statusCode`, `destination` (an absolute URL, with the query string kept; null for 410) and `gone`, or null when no redirect answers the address. Craft's own `config/redirects.php` isn't included, and lookups through GraphQL aren't counted as use.
+
+Drafts (`draftId`) get the draft's tags, for previews. Craft's GraphQL cache is cleared of results with SEO tags whenever a page's tags change.
+
+## MCP tools
+
+Craft 5.12 and later include an MCP server, so AI agents (Claude, Cursor, ChatGPT and others) can work with the site as a signed-in user. LiveHand SEO adds read-only tools to it, so an agent can check SEO while it edits content:
+
+| Tool | What it answers | Needs |
+|---|---|---|
+| `livehand_seo_page` | A page's SEO tags as served (title, description, canonical, robots, hreflang, Open Graph, X card, structured data), the issues found on it, its Markdown version if it has one, and its edit link. By URL, path or element ID. | Nothing more for live pages by address; by element ID, permission to view that element |
+| `livehand_seo_issues` | Every SEO issue with how many pages have it, or the pages with one issue. By site and section. | **View SEO issues** |
+| `livehand_seo_doctor` | The Doctor's latest check of the live site: what's broken or has a problem, URL by URL. | **View SEO issues** |
+| `livehand_seo_redirect_check` | What happens at an address: the redirect that answers it and every step of a chain, a loop, a page, or a 404 (with its request count and pages it could redirect to). | **Manage redirects** |
+| `livehand_seo_not_found` | The most requested 404s, with suggested pages. | **Manage redirects** |
+| `livehand_seo_sitemaps` | Each site's sitemap files and URL counts, custom URLs and IndexNow. | **Edit SEO defaults** |
+| `livehand_seo_ai_traffic` | AI crawler requests and AI referrals for the last 7 or 30 days. | **View AI traffic** |
+
+Craft only offers an agent the tools its user's permissions allow, and because every tool is read-only, a token with Craft's "Read only" access can use them all. None of them changes anything or calls LiveHand. To change a page's SEO, an agent edits the page's LiveHand SEO field with Craft's own element tools; the defaults are changed in the control panel. The tools also add a short guide to the instructions Craft's `info_get` gives agents. On Craft versions before 5.12 there is no MCP server, and nothing is added.
+
+## Background work
+
+Saving content queues one job that updates the SEO tags, sitemap rows and SEO checks of every page the request changed, in each of its sites. Changing defaults queues a refresh of the pages they apply to. Renaming a site refreshes that site's pages; changing its URL, language or status refreshes every site in its group (their hreflang links point at it); reordering sites refreshes nothing. Page views never wait on any of it.
+
+A site's address or language can also change without being saved in Craft: an environment variable (`$PRIMARY_SITE_URL`) with a new value, `config/` files, or a production database copied to another domain. The plugin notices at the next control panel or console request (a deploy's `craft up` counts) and refreshes the affected pages in the background. It can't do this for a site whose base URL comes from the request (`@web`), so use a full URL or an environment variable, as Craft recommends.
+
+Stop queue workers before disabling or uninstalling the plugin or deploying changes. Start them again afterwards so they pick up the new code and settings. Disabling or uninstalling the plugin removes its waiting jobs from every channel.
+
+When you enable the plugin again, it removes trashed pages and missing URLs, then queues a refresh of page content, tags, sitemaps and language links. Edits made while it was off update `lastmod`. Unchanged pages keep their dates. Only removals can trigger IndexNow notifications during recovery.
+
+Craft’s `disabledPlugins` setting gives the plugin no notice. After removing it from that list, run the refresh yourself and let the queue finish. You can also use this command to catch up on missed saves. With `--site`, the refresh includes the site’s group so translations agree. Trash is cleared from the plugin’s records across all sites.
+
+```sh
+php craft livehand-seo/pages/refresh
+php craft livehand-seo/pages/refresh --site=de
+```
+
+Craft runs the queue by itself after control panel requests, which suits most sites. If you run it from cron with `craft queue/run` instead, know that each run is a new PHP process, and PHP's opcode cache on the command line lasts only as long as the process: every run compiles Craft's and the plugin's code again, which adds a few tenths of a second before the first job. Either:
+
+- run a long-lived worker (`craft queue/listen`, kept up by systemd or Supervisor), which pays this once, or
+- give the command-line PHP a file-based opcode cache, so runs reuse the compiled code:
+
+  ```ini
+  opcache.enable_cli=1
+  opcache.file_cache=/var/cache/php-opcache
+  ```
+
+  The directory must exist and be writable by the user cron runs as.
+
+### Static caches (Blitz)
+
+Tags are updated in the background, after the request that changed them, so a page cached by a static cache would keep its old tags. Whenever a page's stored tags change, the plugin tells the cache:
+
+- **Blitz** (if installed, with its refresh setting on): the changed pages, and pages that list them, are refreshed by Blitz's own rules, at the end of each job, also in a long-running queue worker (`queue/listen`), where Blitz's usual end-of-request refresh never comes.
+- **Anything else**: listen for `Documents::EVENT_AFTER_CHANGE_PAGES`. Its `PagesChangedEvent` lists the changed element IDs by element type, and their sites.
+
+```php
+use livehand\seo\events\PagesChangedEvent;
+use livehand\seo\services\Documents;
+use yii\base\Event;
+
+Event::on(Documents::class, Documents::EVENT_AFTER_CHANGE_PAGES, function(PagesChangedEvent $event) {
+    foreach ($event->elementIds as $elementType => $ids) {
+        // purge these pages from your cache or CDN
+    }
+});
+```
+
+Only pages whose tags actually changed are announced: a refresh that changes nothing sends nothing.
+
+### Large sites: run two or more queue workers
+
+On a large site, a defaults change or a plugin update that changes every page's tags means updating every page. With 100,000 entries in five languages (500,000 pages), that takes about 3½ minutes with one queue worker. Nobody waits for it: the save returns at once, and each page keeps its current tags until it's updated.
+
+The plugin splits large updates (more than about 100,000 pages) into up to four parts, so several queue workers can share them. On our test machine (500,000 pages):
+
+| Queue workers | Defaults change | Plugin update with no changes |
+|---|---|---|
+| 1 | 3½ min | 3 min |
+| 2 | 2 min | 1¾ min |
+| 4 | 1 min | 1 min |
+
+Craft's own runner (after control panel requests) works through one job at a time. To get more workers, run `craft queue/listen` more than once, for example with Supervisor:
+
+```ini
+[program:craft-queue]
+command=/usr/bin/php /path/to/craft queue/listen --verbose
+numprocs=2
+process_name=%(program_name)s_%(process_num)02d
+autostart=true
+autorestart=true
+```
+
+More than four workers don't speed up a single update, though they still help when other jobs are queued. With one worker, the parts run one after another, in the same time as one job would.
+
+## Development
+
+`src/engine/` is a generated copy of the LiveHand SEO engine, the framework-agnostic PHP that resolves, renders and checks SEO output. Don't edit it here: change the engine at its source and run `bin/sync-engine.sh` (or `composer sync-engine`). CI runs `bin/sync-engine.sh --check` to catch a stale copy.
+
+## License
+
+LiveHand SEO is commercial software under the [Craft License](LICENSE.md). Copyright © LiveHand Inc.

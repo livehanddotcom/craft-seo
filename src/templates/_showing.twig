@@ -1,0 +1,15 @@
+{#-
+    "Showing 51–100 of 214 pages": which items of a paged list this page
+    shows. Expects page, pageCount, total, shown (rows on this page) and
+    message, an untranslated "Showing {from}–{to} of {total} …". Lists that
+    leave some rows out (the bulk editor hides pages the person can't
+    view) pass perPage too; otherwise every page but the last is full.
+-#}
+{%- if perPage ?? false -%}
+    {%- set from = (page - 1) * perPage + 1 -%}
+    {%- set to = page < pageCount ? page * perPage : total -%}
+{%- else -%}
+    {%- set from = page < pageCount ? (page - 1) * shown + 1 : total - shown + 1 -%}
+    {%- set to = from + shown - 1 -%}
+{%- endif -%}
+<span class="light" data-lh-seo-showing>{{ message|t('livehand-seo', { from: from|number, to: to|number, total: total|number }) }}</span>

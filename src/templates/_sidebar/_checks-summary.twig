@@ -1,0 +1,28 @@
+{#
+    What the SEO checks find on this page, for the sidebar box. With an SEO
+    field on the screen: a count, the most serious few and a button to the
+    field's full list. Without one: the full list here.
+    Variables: findings (presented by FindingText), hasField, shown.
+#}
+{% if not hasField %}
+    {# The count, for the status line read out when it changes (findings.js). #}
+    <div data-lh-seo-checks-count="{{ findings|length }}" data-lh-seo-checks-message="{{ findings|length ? '{count, plural, =1{1 thing to look at} other{# things to look at}}'|t('livehand-seo', { count: findings|length }) : 'Nothing to fix on this page.'|t('livehand-seo') }}">
+        {%- include 'livehand-seo/_field/_issues' with { findings: findings } only -%}
+    </div>
+{% elseif findings|length %}
+    <p class="smalltext" data-lh-seo-checks-count="{{ findings|length }}">{{ '{count, plural, =1{1 thing to look at} other{# things to look at}}'|t('livehand-seo', { count: findings|length }) }}</p>
+    <ul class="lh-seo-checks-box__list">
+        {% for f in findings|slice(0, shown) %}
+            <li data-finding="{{ f.id }}">
+                <span class="lh-seo-finding lh-seo-finding--{{ f.severity }}">{{ f.severityLabel }}</span>
+                {{ f.label }}
+            </li>
+        {% endfor %}
+    </ul>
+    {% if findings|length > shown %}
+        <p class="light smalltext">{{ '{count, plural, =1{and 1 more} other{and # more}}'|t('livehand-seo', { count: findings|length - shown }) }}</p>
+    {% endif %}
+    <button type="button" class="btn small" data-show-in-field aria-label="{{ 'Show details in the SEO field'|t('livehand-seo') }}">{{ 'Show details'|t('livehand-seo') }}</button>
+{% else %}
+    <p class="light smalltext lh-seo-checks-box__ok" data-lh-seo-checks-count="0">{{ 'Nothing to fix on this page.'|t('livehand-seo') }}</p>
+{% endif %}
