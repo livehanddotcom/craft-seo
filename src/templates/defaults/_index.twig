@@ -1,0 +1,175 @@
+{#
+    SEO defaults overview: every site, entry type, category group and
+    (Commerce) product type, and whether it has its own defaults or inherits.
+#}
+{% extends '_layouts/cp.twig' %}
+
+{% set title = 'SEO defaults'|t('livehand-seo') %}
+{% set selectedSubnavItem = 'seo-defaults' %}
+{% set crumbs = [
+    { label: livehandSeoName, url: cpUrl('livehand') },
+] %}
+
+{% block actionButton %}
+    {% if canTransfer ?? false %}
+        <a class="btn" href="{{ cpUrl('livehand/seo/transfer') }}" data-lh-seo-transfer-button>{{ 'Export or import'|t('livehand-seo') }}</a>
+    {% endif %}
+{% endblock %}
+
+{% block content %}
+    <p>{{ 'Defaults fill in SEO tags for every page. Site defaults apply first, entry-type, category group and product type defaults override them, and the SEO field on a page overrides both.'|t('livehand-seo') }}</p>
+
+    {% if canImportSeomatic %}
+        <p class="notice has-icon" data-lh-seo-seomatic-import>
+            <span class="icon" aria-hidden="true"></span>
+            <span>{{ 'SEOmatic’s settings are in this database.'|t('livehand-seo') }}
+                <a href="{{ cpUrl('livehand/seo/import/seomatic') }}">{{ 'Import from SEOmatic'|t('livehand-seo') }}</a></span>
+        </p>
+    {% endif %}
+
+    {% if canImportEther ?? false %}
+        <p class="notice has-icon" data-lh-seo-ether-import>
+            <span class="icon" aria-hidden="true"></span>
+            <span>{{ 'SEO by Ether’s settings and fields are in this site.'|t('livehand-seo') }}
+                <a href="{{ cpUrl('livehand/seo/import/ether') }}">{{ 'Import from SEO by Ether'|t('livehand-seo') }}</a></span>
+        </p>
+    {% endif %}
+
+    {% if canImportSeomate ?? false %}
+        <p class="notice has-icon" data-lh-seo-seomate-import>
+            <span class="icon" aria-hidden="true"></span>
+            <span>{{ 'This site has a SEOMate config (config/seomate.php).'|t('livehand-seo') }}
+                <a href="{{ cpUrl('livehand/seo/import/seomate') }}">{{ 'Import from SEOMate'|t('livehand-seo') }}</a></span>
+        </p>
+    {% endif %}
+
+    {% if readOnly %}
+        <p class="notice has-icon">
+            <span class="icon" aria-hidden="true"></span>
+            <span>{{ 'Defaults are stored in project config. Change them where admin changes are allowed, then deploy.'|t('livehand-seo') }}</span>
+        </p>
+    {% endif %}
+
+    <h2>{{ 'Sites'|t('livehand-seo') }}</h2>
+    <table class="data fullwidth">
+        <thead>
+            <tr>
+                <th scope="col">{{ 'Site'|t('app') }}</th>
+                <th scope="col">{{ 'Defaults'|t('livehand-seo') }}</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for site in sites %}
+                <tr>
+                    <th scope="row">
+                        <a href="{{ cpUrl('livehand/seo/defaults/sites/' ~ site.handle) }}">{{ site.name|t('site') }}</a>
+                    </th>
+                    <td>
+                        {% if defaults.getSiteDefaults(site.uid)|length %}
+                            <span class="status green" aria-hidden="true"></span>{{ 'Customized'|t('livehand-seo') }}
+                        {% else %}
+                            <span class="status" aria-hidden="true"></span>{{ 'Plugin defaults'|t('livehand-seo') }}
+                        {% endif %}
+                    </td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <h2>{{ 'Entry types'|t('livehand-seo') }}</h2>
+    {% if entryTypes|length %}
+        <table class="data fullwidth">
+            <thead>
+                <tr>
+                    <th scope="col">{{ 'Entry type'|t('app') }}</th>
+                    <th scope="col">{{ 'Handle'|t('app') }}</th>
+                    <th scope="col">{{ 'Defaults'|t('livehand-seo') }}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for entryType in entryTypes %}
+                    <tr>
+                        <th scope="row">
+                            <a href="{{ cpUrl('livehand/seo/defaults/entry-types/' ~ entryType.id) }}">{{ entryType.name|t('site') }}</a>
+                        </th>
+                        <td><code>{{ entryType.handle }}</code></td>
+                        <td>
+                            {% if defaults.getEntryTypeDefaults(entryType.uid)|length %}
+                                <span class="status green" aria-hidden="true"></span>{{ 'Customized'|t('livehand-seo') }}
+                            {% else %}
+                                <span class="status" aria-hidden="true"></span>{{ 'Uses site defaults'|t('livehand-seo') }}
+                            {% endif %}
+                            {% set ownSites = defaults.sitesWithOverrides('entryTypes', entryType.uid)|length %}{% if ownSites %}<span class="light" data-lh-seo-own-sites> · {{ '{count, plural, =1{1 site has its own values} other{# sites have their own values}}'|t('livehand-seo', { count: ownSites }) }}</span>{% endif %}
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    {% else %}
+        <p class="light">{{ 'No entry types yet.'|t('livehand-seo') }}</p>
+    {% endif %}
+
+    {% if categoryGroups|length %}
+        <h2>{{ 'Category groups'|t('livehand-seo') }}</h2>
+        <table class="data fullwidth" data-lh-seo-category-groups>
+            <thead>
+                <tr>
+                    <th scope="col">{{ 'Category group'|t('livehand-seo') }}</th>
+                    <th scope="col">{{ 'Handle'|t('app') }}</th>
+                    <th scope="col">{{ 'Defaults'|t('livehand-seo') }}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for group in categoryGroups %}
+                    <tr>
+                        <th scope="row">
+                            <a href="{{ cpUrl('livehand/seo/defaults/category-groups/' ~ group.id) }}">{{ group.name|t('site') }}</a>
+                        </th>
+                        <td><code>{{ group.handle }}</code></td>
+                        <td>
+                            {% if defaults.getCategoryGroupDefaults(group.uid)|length %}
+                                <span class="status green" aria-hidden="true"></span>{{ 'Customized'|t('livehand-seo') }}
+                            {% else %}
+                                <span class="status" aria-hidden="true"></span>{{ 'Uses site defaults'|t('livehand-seo') }}
+                            {% endif %}
+                            {% set ownSites = defaults.sitesWithOverrides('categoryGroups', group.uid)|length %}{% if ownSites %}<span class="light" data-lh-seo-own-sites> · {{ '{count, plural, =1{1 site has its own values} other{# sites have their own values}}'|t('livehand-seo', { count: ownSites }) }}</span>{% endif %}
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    {% endif %}
+
+    {# Other plugins' groups: Commerce product types, … #}
+    {% for item in pageSources %}
+        {% set source = item.source %}
+        <h2>{{ source.groupsLabel()|t('livehand-seo') }}</h2>
+        <table class="data fullwidth" data-lh-seo-{{ source.cpSegment() }}>
+            <thead>
+                <tr>
+                    <th scope="col">{{ source.groupLabel()|t('livehand-seo') }}</th>
+                    <th scope="col">{{ 'Handle'|t('app') }}</th>
+                    <th scope="col">{{ 'Defaults'|t('livehand-seo') }}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for group in item.groups %}
+                    <tr>
+                        <th scope="row">
+                            <a href="{{ cpUrl(group.defaultsUrl()) }}">{{ group.name|t('site') }}</a>
+                        </th>
+                        <td><code>{{ group.handle }}</code></td>
+                        <td>
+                            {% if defaults.getGroupDefaults(source, group.uid)|length %}
+                                <span class="status green" aria-hidden="true"></span>{{ 'Customized'|t('livehand-seo') }}
+                            {% else %}
+                                <span class="status" aria-hidden="true"></span>{{ 'Uses site defaults'|t('livehand-seo') }}
+                            {% endif %}
+                            {% set ownSites = defaults.sitesWithOverrides(source.configKey(), group.uid)|length %}{% if ownSites %}<span class="light" data-lh-seo-own-sites> · {{ '{count, plural, =1{1 site has its own values} other{# sites have their own values}}'|t('livehand-seo', { count: ownSites }) }}</span>{% endif %}
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    {% endfor %}
+{% endblock %}

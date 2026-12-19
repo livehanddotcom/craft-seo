@@ -1,0 +1,286 @@
+/* SEO check findings, shared by the SEO field, the entry sidebar and LiveHand → SEO issues. */
+
+/* SEO checks: what's worth fixing on this page. */
+.lh-seo-issues {
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--hairline-color, #e3e5e8);
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+.lh-seo-issues__heading {
+  margin: 0 0 6px;
+  font-weight: 600;
+}
+
+.lh-seo-issues__ok {
+  margin: 0;
+  color: var(--medium-text-color, #606d7b);
+}
+
+.lh-seo-issues__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lh-seo-issues__item + .lh-seo-issues__item {
+  border-top: 1px solid var(--hairline-color, #e3e5e8);
+}
+
+.lh-seo-issues__item summary {
+  padding: 6px 0;
+  cursor: pointer;
+}
+
+.lh-seo-issues__label {
+  font-weight: 500;
+}
+
+.lh-seo-issues__detail {
+  color: var(--medium-text-color, #606d7b);
+  overflow-wrap: anywhere;
+}
+
+/* The issue, then what it found: kept apart so they don't read as one sentence. */
+.lh-seo-issues__item summary .lh-seo-issues__label + span::before {
+  content: "— ";
+}
+
+.lh-seo-issues__why,
+.lh-seo-issues__evidence {
+  margin: 0 0 6px;
+}
+
+.lh-seo-issues__evidence {
+  font-size: 12px;
+}
+
+/* Severity: colour plus the word, never colour alone. */
+.lh-seo-finding {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  background: #eef0f2;
+  color: #3f4d5a;
+}
+
+.lh-seo-finding--critical {
+  background: #fde8e8;
+  color: var(--error-color, #cf1124);
+}
+
+.lh-seo-finding--warning {
+  background: #fdf1e3;
+  color: var(--warning-color, #8f4700);
+}
+
+.lh-seo-finding--opportunity {
+  /* Blue, not green: green reads as "fine" in Craft. */
+  background: #e6eefb;
+  color: #1d4a8f;
+}
+
+.lh-seo-evidence {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 0 5px;
+  border: 1px solid var(--hairline-color, #cdd2d8);
+  border-radius: 3px;
+  font-size: 11px;
+}
+
+/* The SEO checks box in the entry sidebar. */
+livehand-seo-checks {
+  display: block;
+}
+
+.lh-seo-checks-box {
+  padding: 14px var(--xl, 24px) 16px;
+}
+
+.lh-seo-checks-box__heading {
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+
+.lh-seo-checks-box__list {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+
+.lh-seo-checks-box__list li {
+  margin: 0 0 6px;
+}
+
+.lh-seo-checks-box p {
+  margin: 0 0 8px;
+}
+
+.lh-seo-checks-box .lh-seo-issues {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 12px;
+}
+
+/* LiveHand → Doctor: one light per URL checked, colour plus the word. */
+.lh-seo-verdict {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.lh-seo-verdict--ok {
+  background: #e3f6ea;
+  color: var(--success-color, #0b7a3b);
+}
+
+.lh-seo-verdict--problem {
+  background: #fdf1e3;
+  color: var(--warning-color, #8f4700);
+}
+
+.lh-seo-verdict--broken {
+  background: #fde8e8;
+  color: var(--error-color, #cf1124);
+}
+
+.lh-seo-doctor-site {
+  margin-top: 24px;
+}
+
+.lh-seo-doctor-site .light {
+  font-size: 13px;
+  font-weight: normal;
+}
+
+.lh-seo-doctor-table td,
+.lh-seo-doctor-table th {
+  vertical-align: top;
+}
+
+/* Long URLs wrap anywhere; other links (Source) don't. */
+.lh-seo-doctor-table th .light a {
+  font-weight: normal;
+  overflow-wrap: anywhere;
+}
+
+.lh-seo-doctor-running {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.lh-seo-doctor-cli {
+  margin-top: 24px;
+}
+
+/* Dashboard widget: the Doctor's latest result. */
+.lh-seo-doctor-widget__counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.lh-seo-doctor-widget__list {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.lh-seo-doctor-widget__list li {
+  padding: 6px 0;
+}
+
+.lh-seo-doctor-widget__list li + li {
+  border-top: 1px solid var(--hairline-color, #e3e5e8);
+}
+
+.lh-seo-doctor-widget__list .lh-seo-verdict {
+  margin-right: 4px;
+}
+
+/* An AI feature's evidence (templates/_evidence.twig): the same badge, with its reason beside it. */
+.lh-seo-ai-evidence {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  margin: 6px 0 12px;
+  font-size: 13px;
+  color: var(--light-text-color, #596673);
+}
+
+.lh-seo-ai-evidence .lh-seo-evidence {
+  flex: none;
+  color: var(--text-color, #3f4d5a);
+}
+
+/* Focused by "Show details" to move there, not by the keyboard: no ring. */
+.lh-seo-issues:focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* LiveHand → Overview and its dashboard widget. */
+.lh-seo-verdict--info {
+  background: #e8eef7;
+  color: var(--link-color, #2563eb);
+}
+
+.lh-seo-overview-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  margin-bottom: 20px;
+}
+
+.lh-seo-overview {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 16px;
+}
+
+.lh-seo-overview-card {
+  border: 1px solid var(--hairline-color, #e3e5e8);
+  border-radius: var(--large-border-radius, 6px);
+  padding: 14px 16px;
+}
+
+.lh-seo-overview-card h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+
+.lh-seo-overview-card__headline {
+  margin: 0 0 8px;
+}
+
+.lh-seo-overview-card__lines {
+  margin: 0 0 8px;
+  padding-left: 1.2em;
+  list-style: disc;
+  color: var(--light-text-color, #606d7b);
+}
+
+.lh-seo-overview-card__link {
+  margin: 0;
+}
+
+.lh-seo-overview-widget .lh-seo-overview-summary {
+  font-size: inherit;
+  margin-bottom: 8px;
+}

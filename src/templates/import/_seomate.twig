@@ -1,0 +1,94 @@
+{#
+    Import from SEOMate: the defaults its config gives, and what won't come
+    across exactly, before anything is saved.
+#}
+{% set labels = {
+    siteName: 'Site name in titles'|t('livehand-seo'),
+    title: 'SEO title'|t('livehand-seo'),
+    description: 'SEO description'|t('livehand-seo'),
+    ogTitle: 'Social title'|t('livehand-seo'),
+    ogDescription: 'Social description'|t('livehand-seo'),
+    excludeFromSitemap: 'Leave out of the sitemap'|t('livehand-seo'),
+    ogImage: 'Social image'|t('livehand-seo'),
+    ogImageField: 'Image from a field'|t('livehand-seo'),
+} %}
+{% import 'livehand-seo/import/_macros' as m %}
+{% set fromLabel = 'In SEOMate:'|t('livehand-seo') %}
+
+<p>{{ 'Nothing is saved until you run the import. SEOMate reads your own fields, which stay as they are: the import turns its config into SEO defaults that read the same fields, in the same order. Its sitemap choices and custom URLs come along too.'|t('livehand-seo') }}</p>
+
+{% if seomateActive %}
+    <p class="notice has-icon">
+        <span class="icon" aria-hidden="true"></span>
+        <span>{{ 'SEOMate is still installed. After importing, remove the seomateMeta hook from your layout, check a few pages, then uninstall SEOMate.'|t('livehand-seo') }}</span>
+    </p>
+{% endif %}
+
+<h2>{{ 'Site defaults'|t('livehand-seo') }}</h2>
+{{ m.valuesTable(sites, labels) }}
+{% if preview.defaults.titleSeparator is not null %}
+    <p>{{ 'Title separator:'|t('livehand-seo') }} <code>{{ preview.defaults.titleSeparator }}</code></p>
+{% endif %}
+
+<h2>{{ 'Entry-type defaults'|t('livehand-seo') }}</h2>
+{% if entryTypes %}
+    <p class="light">{{ 'From each entry type’s field profile: the fields it has, first one with a value wins.'|t('livehand-seo') }}</p>
+    {{ m.valuesTable(entryTypes, labels) }}
+{% else %}
+    <p class="light">{{ 'Nothing to import: every entry type gets what SEOMate gave it from the site defaults.'|t('livehand-seo') }}</p>
+{% endif %}
+
+{% if categoryGroups %}
+    <h2>{{ 'Category group defaults'|t('livehand-seo') }}</h2>
+    {{ m.valuesTable(categoryGroups, labels) }}
+{% endif %}
+
+{% if productTypes %}
+    <h2>{{ 'Product type defaults'|t('livehand-seo') }}</h2>
+    {{ m.valuesTable(productTypes, labels) }}
+{% endif %}
+
+{% if preview.defaults.sitemaps %}
+    <h2 id="custom-sitemap-urls">{{ 'Custom sitemap URLs'|t('livehand-seo') }}</h2>
+    <p>{{ 'Added to each site’s custom sitemap URLs and other sitemaps ({nav} → Sitemaps), next to any already there.'|t('livehand-seo', { nav: livehandSeoName ?? 'LiveHand SEO' }) }}</p>
+    {% for siteUid, lists in preview.defaults.sitemaps %}
+        {% set site = craft.app.sites.getSiteByUid(siteUid, true) %}
+        <table class="data lh-seo-import-table" data-lh-seo-import-sitemaps="{{ site.handle ?? siteUid }}">
+            <caption>{{ site ? site.name|t('site') : siteUid }}</caption>
+            <tbody>
+                {% for entry in lists.urls ?? [] %}
+                    <tr><th scope="row">{{ 'Address'|t('livehand-seo') }}</th><td><code>{{ entry.url }}</code></td></tr>
+                {% endfor %}
+                {% for entry in lists.sitemaps ?? [] %}
+                    <tr><th scope="row">{{ 'Other sitemap'|t('livehand-seo') }}</th><td><code>{{ entry.url }}</code></td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    {% endfor %}
+{% endif %}
+
+{% set unsupported = notes|filter(n => n.fidelity.value == 'unsupported') %}
+{% set approximate = notes|filter(n => n.fidelity.value == 'approximate') %}
+{% if notes %}
+    <h2>{{ 'Not exactly as in SEOMate'|t('livehand-seo') }}</h2>
+    {% if unsupported %}
+        <h3>{{ 'Not imported'|t('livehand-seo') }}</h3>
+        <ul class="bullets lh-seo-import-notes">
+            {% for note in unsupported %}{{ m.note(note, null, null, fromLabel) }}{% endfor %}
+        </ul>
+    {% endif %}
+    {% if approximate %}
+        <h3>{{ 'Imported, with a difference'|t('livehand-seo') }}</h3>
+        <ul class="bullets lh-seo-import-notes">
+            {% for note in approximate %}{{ m.note(note, null, null, fromLabel) }}{% endfor %}
+        </ul>
+    {% endif %}
+{% endif %}
+
+{% if not canRun %}
+    <hr>
+    <p class="notice has-icon">
+        <span class="icon" aria-hidden="true"></span>
+        <span>{{ 'The import changes project config. Run it where admin changes are allowed, then deploy.'|t('livehand-seo') }}</span>
+    </p>
+{% endif %}

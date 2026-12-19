@@ -1,0 +1,47 @@
+{#
+    Setup → Add the SEO field: entry types whose entries have pages, with
+    whether each has an SEO field. Ticked ones get the field (created on
+    first use) on a new "SEO" tab. Variables: rows, existing, readOnly.
+#}
+{% import '_includes/forms.twig' as forms %}
+
+<p>{{ 'The SEO field lets editors set a page’s own title, description and social image, and shows them a search preview and the page’s SEO issues as they write. Without it, pages use the defaults.'|t('livehand-seo') }}</p>
+
+{% if rows is empty %}
+    <p class="light">{{ 'No sections have pages yet.'|t('livehand-seo') }}</p>
+{% else %}
+    <fieldset class="field" data-lh-seo-setup-field>
+        <legend class="h3">{{ 'Entry types'|t('livehand-seo') }}</legend>
+        {% if rows|filter(r => not r.hasField)|length %}
+            <p class="light">{{ (existing
+                ? 'Ticked entry types get the “{name}” field on a new “SEO” tab.'|t('livehand-seo', { name: existing.name })
+                : 'Ticked entry types get a new “SEO” field on a new “SEO” tab.'|t('livehand-seo')) }}</p>
+        {% else %}
+            <p class="light">{{ 'Every entry type with pages has an SEO field.'|t('livehand-seo') }}</p>
+        {% endif %}
+        <ul class="lh-seo-setup-field-list">
+            {% for row in rows %}
+                <li data-lh-seo-setup-field-type="{{ row.entryType.handle }}" data-has-field="{{ row.hasField ? 'true' : 'false' }}">
+                    {% if row.hasField %}
+                        <span class="status green" aria-hidden="true"></span>{{ row.entryType.name|t('site') }}
+                        <span class="light">{{ 'Has an SEO field'|t('livehand-seo') }}</span>
+                    {% else %}
+                        {{ forms.checkbox({
+                            label: row.entryType.name|t('site'),
+                            name: 'entryTypeIds[]',
+                            value: row.entryType.id,
+                            checked: true,
+                            disabled: readOnly,
+                        }) }}
+                        <span class="light">{{ 'No SEO field'|t('livehand-seo') }}</span>
+                    {% endif %}
+                </li>
+            {% endfor %}
+        </ul>
+    </fieldset>
+{% endif %}
+
+{% css %}
+.lh-seo-setup-field-list { list-style: none; margin: 0; padding: 0; }
+.lh-seo-setup-field-list li { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+{% endcss %}

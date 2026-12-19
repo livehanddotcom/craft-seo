@@ -1,0 +1,194 @@
+{#
+    One redirect: an old address and where it leads. Automatic redirects
+    (made when a page's URL changed) follow their page; saving one here
+    turns it into a redirect to a fixed address.
+#}
+{% import '_includes/forms.twig' as forms %}
+
+{% if redirectId %}{{ hiddenInput('redirectId', redirectId) }}{% endif %}
+{% if from ?? null %}{{ hiddenInput('from', from) }}{% endif %}
+{% for key, value in back ?? [] %}{% if value is not iterable %}{{ hiddenInput('back[' ~ key ~ ']', value) }}{% endif %}{% endfor %}
+
+{% if automatic %}
+    <p class="notice has-icon">
+        <span class="icon" aria-hidden="true"></span>
+        <span>
+            {% if element %}
+                {{ 'Made automatically when the URL of “{title}” changed. It leads to wherever that page lives now. If you save changes here, it will lead to the address you enter instead.'|t('livehand-seo', { title: element.title ?? element.id }) }}
+            {% else %}
+                {{ 'Made automatically when a page’s URL changed. If you save changes here, it will lead to the address you enter instead.'|t('livehand-seo') }}
+            {% endif %}
+        </span>
+    </p>
+{% endif %}
+
+{% set matchType = values.matchType ?? 'exact' %}
+{% if canPatterns and not automatic %}
+    {% set matchSelect = [] %}
+    {% for value, option in matchOptions %}
+        {% set matchSelect = matchSelect|merge([{ label: option.label, value: value }]) %}
+    {% endfor %}
+    {{ forms.selectField({
+        label: 'Match'|t('livehand-seo'),
+        instructions: 'How the old address is matched. **Exact address** answers one address. **Wildcard** answers every address that fits a simple pattern like `/old-blog/*`. **Regular expression** is for developers who need more control.'|t('livehand-seo'),
+        id: 'matchType',
+        name: 'matchType',
+        options: matchSelect,
+        value: matchType,
+        errors: errors.matchType is defined ? [errors.matchType] : [],
+    }) }}
+{% else %}
+    {{ hiddenInput('matchType', matchType) }}
+{% endif %}
+
+{% set patterns = canPatterns and not automatic %}
+{{ forms.textField({
+    label: 'Old address'|t('livehand-seo'),
+    instructions: patterns
+        ? 'The part of the address after the site’s URL. Redirects only apply when no page answers there, so a page always wins.'|t('livehand-seo')
+        : 'The address as it comes after the site’s URL, like `/blog/old-post`. Redirects only apply when no page answers at this address.'|t('livehand-seo'),
+    id: 'source',
+    name: 'source',
+    value: values.source ?? '',
+    placeholder: { exact: '/blog/old-post', wildcard: '/old-blog/*', regex: '^/news/(\\d{4})/(.+)$' }[matchType] ?? '/blog/old-post',
+    errors: errors.source is defined ? [errors.source] : [],
+    required: true,
+    autofocus: not redirectId,
+    code: true,
+}) }}
+
+{% if patterns %}
+    <div class="lh-seo-pattern-help{{ matchType != 'exact' ? ' hidden' }}" data-match="exact">
+        <p>{{ 'One address, like `/blog/old-post`. Upper and lower case are treated the same, and so are slashes at either end.'|t('livehand-seo')|md(inlineOnly=true) }}</p>
+    </div>
+    <div class="lh-seo-pattern-help{{ matchType != 'wildcard' ? ' hidden' }}" data-match="wildcard">
+        <p>{{ 'Each `*` stands for any part of the address, slashes included. Upper and lower case are treated the same.'|t('livehand-seo')|md(inlineOnly=true) }}</p>
+        <p>{{ 'To carry that part over, put `*` in the new address too (or `$1` for the first `*`, `$2` for the second). Example: old address `/old-blog/*` and new address `/blog/*` send `/old-blog/2019/My-Post` to `/blog/2019/My-Post`.'|t('livehand-seo')|md(inlineOnly=true) }}</p>
+    </div>
+    <div class="lh-seo-pattern-help{{ matchType != 'regex' ? ' hidden' }}" data-match="regex">
+        <p>{{ 'A PHP (PCRE) regular expression, without delimiters. It’s tested against the address with a leading slash and without the query string, like `/news/2019/my-post`. Upper and lower case are treated the same. Start with `^` and end with `$` to match the whole address; without them it matches anywhere in it.'|t('livehand-seo')|md(inlineOnly=true) }}</p>
+        <p>{{ 'Put captured parts in the new address as `$1`, `$2`… or `${name}`; they keep the case they were requested in. Example: `^/news/(\\d{4})/(.+)$` with new address `/blog/$2` sends `/news/2019/my-post` to `/blog/my-post`.'|t('livehand-seo')|md(inlineOnly=true) }}</p>
+    </div>
+{% endif %}
+
+{% set gone = (values.statusCode ?? 301) == 410 %}
+<div id="lh-seo-destination"{{ gone ? ' class="hidden"' }}>
+    {{ forms.textField({
+        label: 'New address'|t('livehand-seo'),
+        instructions: 'A path on this site, like `/blog/new-post`, or a full URL starting with https://. The visitor’s query string is added on. For a pattern, this is where the matched parts go (see above).'|t('livehand-seo'),
+        id: 'destination',
+        name: 'destination',
+        value: automatic and element ? (element.uri == '__home__' ? '' : element.uri) : (values.destination ?? ''),
+        placeholder: { exact: '/blog/new-post', wildcard: '/blog/*', regex: '/blog/$2' }[matchType] ?? '/blog/new-post',
+        errors: errors.destination is defined ? [errors.destination] : [],
+        code: true,
+    }) }}
+</div>
+
+{{ forms.selectField({
+    label: 'Type'|t('livehand-seo'),
+    instructions: 'Use 301 when the page moved for good, and a temporary type when it will come back. 410 tells search engines the page was removed on purpose.'|t('livehand-seo'),
+    id: 'statusCode',
+    name: 'statusCode',
+    options: statusOptions,
+    value: values.statusCode ?? 301,
+    errors: errors.statusCode is defined ? [errors.statusCode] : [],
+}) }}
+
+{{ forms.selectField({
+    label: 'Site'|t('livehand-seo'),
+    instructions: 'Which site’s address this is. “All sites” applies to every site; a redirect for one site wins over it.'|t('livehand-seo'),
+    id: 'siteId',
+    name: 'siteId',
+    options: siteOptions,
+    value: values.siteId ?? '',
+}) }}
+
+{% if patterns %}
+    <div id="lh-seo-priority"{{ matchType == 'exact' ? ' class="hidden"' }}>
+        {{ forms.textField({
+            label: 'Priority'|t('livehand-seo'),
+            instructions: 'Only matters when several patterns match the same address: the highest number wins, then the oldest. Exact redirects always come before patterns. Leave it at 0 if you’re not sure.'|t('livehand-seo'),
+            id: 'priority',
+            name: 'priority',
+            type: 'number',
+            value: values.priority ?? 0,
+            size: 5,
+        }) }}
+    </div>
+{% endif %}
+
+<div class="field" id="lh-seo-test">
+    <div class="heading"><label for="lh-seo-test-address">{{ 'Test an address'|t('livehand-seo') }}</label></div>
+    <div class="instructions"><p>{{ 'Type an address and press Test to see where this redirect would send it, using the values above. Nothing is saved.'|t('livehand-seo') }}</p></div>
+    <div class="flex flex-nowrap">
+        <input type="text" class="text code fullwidth" id="lh-seo-test-address" placeholder="/old-blog/2019/my-post" autocomplete="off">
+        <button type="button" class="btn" id="lh-seo-test-button">{{ 'Test'|t('livehand-seo') }}</button>
+    </div>
+    <p id="lh-seo-test-result" class="lh-seo-test-result" role="status" aria-live="polite"></p>
+</div>
+
+{% css %}
+    .lh-seo-pattern-help { margin: -12px 0 24px; color: var(--light-text-color, #606d7b); font-size: 0.9em; }
+    .lh-seo-pattern-help p + p { margin-top: 6px; }
+    .lh-seo-pattern-help code { overflow-wrap: anywhere; }
+    .lh-seo-test-result { margin-top: 8px; min-height: 1.4em; }
+    .lh-seo-test-result.is-match { color: var(--success-color, #0d7a4f); }
+    .lh-seo-test-result.is-miss { color: var(--light-text-color, #606d7b); }
+    .lh-seo-test-result.is-error { color: var(--error-color, #b91c1c); }
+{% endcss %}
+
+{% js %}
+    // The new address isn't used for 410 Gone.
+    document.getElementById('statusCode').addEventListener('change', (event) => {
+        document.getElementById('lh-seo-destination').classList.toggle('hidden', event.target.value === '410');
+    });
+
+    // Help, placeholders and priority follow the match type.
+    const matchSelect = document.getElementById('matchType');
+    const placeholders = {
+        exact: ['/blog/old-post', '/blog/new-post'],
+        wildcard: ['/old-blog/*', '/blog/*'],
+        regex: ['^/news/(\\d{4})/(.+)$', '/blog/$2'],
+    };
+    const currentMatch = () => (matchSelect ? matchSelect.value : document.querySelector('input[name="matchType"]').value) || 'exact';
+    if (matchSelect && matchSelect.tagName === 'SELECT') {
+        matchSelect.addEventListener('change', () => {
+            const type = currentMatch();
+            document.querySelectorAll('.lh-seo-pattern-help').forEach((el) => el.classList.toggle('hidden', el.dataset.match !== type));
+            document.getElementById('lh-seo-priority')?.classList.toggle('hidden', type === 'exact');
+            document.getElementById('source').placeholder = placeholders[type][0];
+            document.getElementById('destination').placeholder = placeholders[type][1];
+        });
+    }
+
+    // Test an address against the values in the form (nothing is saved).
+    const testAddress = document.getElementById('lh-seo-test-address');
+    const testResult = document.getElementById('lh-seo-test-result');
+    const runTest = () => {
+        testResult.className = 'lh-seo-test-result';
+        testResult.textContent = '…';
+        Craft.sendActionRequest('POST', 'livehand-seo/redirects/test', {
+            data: {
+                matchType: currentMatch(),
+                source: document.getElementById('source').value,
+                destination: document.getElementById('destination').value,
+                statusCode: document.getElementById('statusCode').value,
+                address: testAddress.value,
+            },
+        }).then(({ data }) => {
+            testResult.textContent = data.error || data.message;
+            testResult.classList.add(data.error ? 'is-error' : (data.matches ? 'is-match' : 'is-miss'));
+        }).catch(() => {
+            testResult.textContent = {{ 'Couldn’t test the address.'|t('livehand-seo')|json_encode|raw }};
+            testResult.classList.add('is-error');
+        });
+    };
+    document.getElementById('lh-seo-test-button').addEventListener('click', runTest);
+    testAddress.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            runTest();
+        }
+    });
+{% endjs %}

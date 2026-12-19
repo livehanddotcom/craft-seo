@@ -1,0 +1,39 @@
+{#
+    Shared by the imports from other SEO plugins: the tables of imported
+    defaults and the report's notes.
+#}
+{% macro value(value) %}
+    {%- if value is same as(true) %}{{ 'Yes'|t('app') }}{% elseif value is same as(false) %}{{ 'No'|t('app') }}{% else %}<code>{{ value }}</code>{% endif -%}
+{% endmacro %}
+{% macro valuesTable(rows, labels) %}
+    {% import _self as m %}
+    {% for row in rows %}
+        <h3>{{ row.label }}</h3>
+        <table class="data fullwidth lh-seo-import-table" data-lh-seo-import-defaults="{{ row.label }}">
+            <thead>
+                <tr>
+                    <th scope="col">{{ 'Setting'|t('livehand-seo') }}</th>
+                    <th scope="col">{{ 'Imported'|t('livehand-seo') }}</th>
+                    <th scope="col">{{ 'Now'|t('livehand-seo') }}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for key, value in row.values %}
+                    <tr>
+                        <th scope="row">{{ labels[key] ?? key }}</th>
+                        <td>{{ m.value(value) }}</td>
+                        <td class="light">{{ row.current[key] is defined ? m.value(row.current[key]) : 'Not set'|t('livehand-seo') }}</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    {% endfor %}
+{% endmacro %}
+{% macro note(note, count, examples, fromLabel) %}
+    <li data-fidelity="{{ note.fidelity.value }}">
+        <strong>{{ note.where and not count ? note.where ~ ' · ' }}{{ note.setting }}</strong>:
+        {{ note.message }}
+        {% if note.from and not count %}<br><span class="light">{{ fromLabel }} <code>{{ note.from }}</code></span>{% endif %}
+        {% if count %}<br><span class="light">{{ '{count, plural, =1{1 page} other{# pages}}'|t('livehand-seo', { count: count }) }}{{ examples ? ': ' ~ examples|join(', ') }}{{ count > examples|length ? ', …' }}</span>{% endif %}
+    </li>
+{% endmacro %}

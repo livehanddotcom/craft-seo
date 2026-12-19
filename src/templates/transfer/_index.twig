@@ -1,0 +1,41 @@
+{#
+    Export or import settings. Variables: summary (what an export holds),
+    canImport (admin changes allowed), maxMb.
+#}
+<p>{{ 'Copy this setup to another project, or use one as a starter kit: the file holds plugin settings, SEO defaults, identities, crawler and robots.txt rules, robots headers, llms.txt, custom sitemap URLs, the Google News sitemap and site files. Redirects, the 404 log and each page’s own SEO stay out.'|t('livehand-seo') }}</p>
+
+<h2>{{ 'Export'|t('livehand-seo') }}</h2>
+<p>{{ 'This project’s export holds:'|t('livehand-seo') }}</p>
+<ul class="bullets" data-lh-seo-transfer-summary>
+    {% for line in summary %}
+        <li>{{ line }}</li>
+    {% endfor %}
+</ul>
+<p class="light">{{ 'Sites, entry types, sections and groups are named by handle, site groups by name and images by volume and path, so the file works in a project where they have the same handles. The IndexNow key stays behind: it belongs to this site’s domain.'|t('livehand-seo') }}</p>
+<form method="post" accept-charset="UTF-8">
+    {{ csrfInput() }}
+    {{ actionInput('livehand-seo/settings-transfer/export') }}
+    <button type="submit" class="btn submit" data-lh-seo-transfer-export>{{ 'Download export'|t('livehand-seo') }}</button>
+</form>
+
+<hr>
+
+<h2>{{ 'Import'|t('livehand-seo') }}</h2>
+{% if canImport %}
+    <p>{{ 'What the file has for a site, entry type or setting replaces what’s set here for it; anything it doesn’t mention stays as it is. You’ll see what changes before anything is saved.'|t('livehand-seo') }}</p>
+    <form method="post" accept-charset="UTF-8" enctype="multipart/form-data" data-lh-seo-transfer-upload>
+        {{ csrfInput() }}
+        {{ actionInput('livehand-seo/settings-transfer/upload') }}
+        <div class="field">
+            <div class="heading"><label for="lh-seo-transfer-file">{{ 'Export file'|t('livehand-seo') }}</label></div>
+            <div class="instructions"><p>{{ 'A .json file from Export, {size} MB at most.'|t('livehand-seo', { size: maxMb }) }}</p></div>
+            <div class="input"><input type="file" id="lh-seo-transfer-file" name="file" accept=".json,application/json" required></div>
+        </div>
+        <button type="submit" class="btn">{{ 'Preview import'|t('livehand-seo') }}</button>
+    </form>
+{% else %}
+    <p class="notice has-icon">
+        <span class="icon" aria-hidden="true"></span>
+        <span>{{ 'Settings are stored in project config. Import where admin changes are allowed, then deploy.'|t('livehand-seo') }}</span>
+    </p>
+{% endif %}

@@ -1,0 +1,67 @@
+{#
+    LiveHand → SEO issues → one issue: why it matters, and the pages with
+    it, each with an edit link and its specifics. Variables: check
+    (presented), pages, total, page, pageCount, site, sites, bulkUrl
+    (the bulk SEO editor filtered to this issue, or null).
+#}
+{% extends 'livehand-seo/issues/_layout' %}
+
+{% set title = check.label %}
+{% set crumbs = [
+    { label: livehandSeoName, url: cpUrl('livehand') },
+    { label: 'SEO issues'|t('livehand-seo'), url: url('livehand/seo/issues', { forSite: site ? site.handle : null }|filter(v => v is not null)) },
+] %}
+{% set baseParams = { check: check.id, forSite: site ? site.handle : null } %}
+
+{% block issues %}
+    <p>
+        <span class="lh-seo-finding lh-seo-finding--{{ check.severity }}">{{ check.severityLabel }}</span>
+        {{ check.why }}
+    </p>
+    {% if check.toFix ?? false %}
+        <p><strong>{{ 'To fix:'|t('livehand-seo') }}</strong> {{ check.toFix }}</p>
+    {% endif %}
+    <p class="smalltext">
+        <span class="lh-seo-evidence">{{ check.evidenceLabel }}</span>
+        <span class="light">{{ check.evidenceHelp }}</span>
+        {% if check.sourceUrl %}<a href="{{ check.sourceUrl }}" target="_blank" rel="noopener">{{ 'Source'|t('livehand-seo') }}</a>{% endif %}
+    </p>
+    {% if bulkUrl ?? null %}
+        <p><a class="btn" href="{{ bulkUrl }}">{{ 'Fix in the bulk editor'|t('livehand-seo') }}</a></p>
+    {% endif %}
+
+    {% if pages|length %}
+        {% set showDetails = pages|filter(p => p.detail ?? false)|length > 0 %}
+        <table class="data fullwidth lh-seo-issues-table">
+            <thead>
+                <tr>
+                    <th scope="col">{{ 'Page'|t('livehand-seo') }}</th>
+                    {% if sites|length > 1 and not site %}<th scope="col">{{ 'Site'|t('livehand-seo') }}</th>{% endif %}
+                    {% if showDetails %}<th scope="col">{{ 'Details'|t('livehand-seo') }}</th>{% endif %}
+                </tr>
+            </thead>
+            <tbody>
+                {% for p in pages %}
+                    <tr>
+                        <th scope="row">
+                            {% if p.editUrl %}<a href="{{ p.editUrl }}">{{ p.title }}</a>{% else %}{{ p.title }}{% endif %}
+                            {% if p.uri is not null %}<div class="light smalltext"><code>/{{ p.uri == '__home__' ? '' : p.uri }}</code></div>{% endif %}
+                        </th>
+                        {% if sites|length > 1 and not site %}<td>{{ p.site ? p.site.name|t('site') }}</td>{% endif %}
+                        {% if showDetails %}<td>{{ p.detail }}</td>{% endif %}
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+
+        {% if pageCount > 1 %}
+            <nav class="flex lh-seo-pagination" aria-label="{{ 'Pages'|t('livehand-seo') }}">
+                {% if page > 1 %}<a class="btn" href="{{ url('livehand/seo/issues', baseParams|merge({ page: page - 1 })|filter(v => v is not null)) }}">{{ 'Previous'|t('livehand-seo') }}</a>{% endif %}
+                {% include 'livehand-seo/_showing' with { page: page, pageCount: pageCount, total: total, shown: pages|length, message: 'Showing {from}–{to} of {total} pages' } only %}
+                {% if page < pageCount %}<a class="btn" href="{{ url('livehand/seo/issues', baseParams|merge({ page: page + 1 })|filter(v => v is not null)) }}">{{ 'Next'|t('livehand-seo') }}</a>{% endif %}
+            </nav>
+        {% endif %}
+    {% else %}
+        <p class="light">{{ 'No pages have this issue.'|t('livehand-seo') }}</p>
+    {% endif %}
+{% endblock %}

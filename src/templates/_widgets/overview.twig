@@ -1,0 +1,19 @@
+{#
+    Dashboard widget: the overview's headline and one line per area.
+    Variables: cards, summary.
+#}
+{% do view.registerAssetBundle('livehand\\seo\\web\\assets\\findings\\FindingsAsset') %}
+
+<div class="lh-seo-overview-widget" data-lh-seo-overview-widget>
+    <p class="lh-seo-overview-summary" data-lh-seo-overview-summary="{{ summary.status }}">{{ summary.text }}</p>
+    <ul class="lh-seo-doctor-widget__list">
+        {% for card in cards %}
+            <li data-lh-seo-overview-card="{{ card.key }}" data-status="{{ card.status }}">
+                <span class="lh-seo-verdict lh-seo-verdict--{{ card.status }}">{{ {ok: 'OK'|t('livehand-seo'), problem: 'Needs attention'|t('livehand-seo'), broken: 'Broken'|t('livehand-seo'), info: 'Info'|t('livehand-seo')}[card.status] ?? card.status }}</span>
+                {% if card.link %}<a href="{{ card.link.url }}"><strong>{{ card.title }}</strong></a>{% else %}<strong>{{ card.title }}</strong>{% endif %}
+                <div class="light smalltext">{{ card.headline }}</div>
+            </li>
+        {% endfor %}
+    </ul>
+    <p class="smalltext"><a href="{{ cpUrl('livehand/seo/overview') }}">{{ 'Open the overview'|t('livehand-seo') }} →</a></p>
+</div>

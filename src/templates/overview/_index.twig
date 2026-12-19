@@ -1,0 +1,65 @@
+{#
+    LiveHand → Overview: each area's state at a glance. Variables: cards
+    (Overview::cards()), summary, hasWidget, canAddWidget.
+#}
+{% extends '_layouts/cp' %}
+{% do view.registerAssetBundle('livehand\\seo\\web\\assets\\findings\\FindingsAsset') %}
+
+{% set title = 'Overview'|t('livehand-seo') %}
+{% set selectedSubnavItem = 'seo-overview' %}
+{% set crumbs = [
+    { label: livehandSeoName, url: cpUrl('livehand') },
+] %}
+
+{% block actionButton %}
+    {% if canAddWidget and not hasWidget %}
+        <form method="post" data-lh-seo-add-widget>
+            {{ csrfInput() }}
+            {{ actionInput('livehand-seo/overview/add-widget') }}
+            {{ redirectInput('dashboard') }}
+            <button type="submit" class="btn">{{ 'Add to my dashboard'|t('livehand-seo') }}</button>
+        </form>
+    {% endif %}
+{% endblock %}
+
+{% block content %}
+    <p class="lh-seo-overview-summary" data-lh-seo-overview-summary="{{ summary.status }}">
+        <span class="lh-seo-verdict lh-seo-verdict--{{ summary.status }}">{{ _self.word(summary.status) }}</span>
+        {{ summary.text }}
+    </p>
+
+    <div class="lh-seo-overview" data-lh-seo-overview>
+        {% for card in cards %}
+            <section class="lh-seo-overview-card" data-lh-seo-overview-card="{{ card.key }}" data-status="{{ card.status }}" aria-labelledby="lh-seo-overview-{{ card.key }}">
+                <h2 id="lh-seo-overview-{{ card.key }}">
+                    <span class="lh-seo-verdict lh-seo-verdict--{{ card.status }}">{{ _self.word(card.status) }}</span>
+                    {{ card.title }}
+                </h2>
+                <p class="lh-seo-overview-card__headline">{{ card.headline }}</p>
+                {% if card.lines|length %}
+                    <ul class="lh-seo-overview-card__lines">
+                        {% for line in card.lines %}
+                            <li>{% if line.url ?? null %}<a href="{{ line.url }}">{{ line.text }}</a>{% else %}{{ line.text }}{% endif %}</li>
+                        {% endfor %}
+                    </ul>
+                {% endif %}
+                {% if card.link %}
+                    <p class="lh-seo-overview-card__link"><a href="{{ card.link.url }}">{{ card.link.label }} →</a></p>
+                {% endif %}
+            </section>
+        {% endfor %}
+    </div>
+
+    {% if not cards|length %}
+        <p class="light">{{ 'Nothing to show yet.'|t('livehand-seo') }}</p>
+    {% endif %}
+{% endblock %}
+
+{% macro word(status) %}
+    {{- {
+        ok: 'OK'|t('livehand-seo'),
+        problem: 'Needs attention'|t('livehand-seo'),
+        broken: 'Broken'|t('livehand-seo'),
+        info: 'Info'|t('livehand-seo'),
+    }[status] ?? status -}}
+{% endmacro %}

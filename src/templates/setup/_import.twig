@@ -1,0 +1,23 @@
+{#
+    Setup → Import: another SEO plugin's settings were found. The import
+    screens show everything before anything is saved. Variables: sources
+    (Setup::importSources()), nextUrl.
+#}
+<p>{{ 'Settings from another SEO plugin were found on this site. Importing them first means the next steps start from what you already have.'|t('livehand-seo') }}</p>
+
+<ul class="lh-seo-setup-sources" data-lh-seo-setup-import>
+    {% for source in sources %}
+        <li>
+            <strong>{{ source.name }}</strong>:
+            <a href="{{ cpUrl(source.url) }}">{{ 'Review and import'|t('livehand-seo') }}</a>
+            <span class="light">{{ 'Shows what would be imported before anything is saved.'|t('livehand-seo') }}</span>
+        </li>
+    {% endfor %}
+</ul>
+
+<p><a class="btn submit" href="{{ cpUrl(nextUrl) }}">{{ 'Continue'|t('livehand-seo') }}</a></p>
+
+{% css %}
+.lh-seo-setup-sources { margin: 1em 0 1.5em; }
+.lh-seo-setup-sources li { margin-bottom: 6px; }
+{% endcss %}

@@ -1,0 +1,272 @@
+{#
+    Crawlers & AI: which AI purposes may crawl the site, the robots.txt
+    that produces, and what each known bot actually gets.
+#}
+{% extends '_layouts/cp.twig' %}
+{% import '_includes/forms.twig' as forms %}
+
+{% set title = 'Crawlers & AI'|t('livehand-seo') %}
+{% set selectedSubnavItem = 'seo-crawl' %}
+{% set crumbs = [
+    { label: livehandSeoName, url: cpUrl('livehand') },
+] %}
+{% set fullPageForm = not readOnly %}
+
+{% block actionButton %}
+    <div class="flex">
+        {% if robotsHeadersAvailable ?? false %}
+            <a class="btn" href="{{ cpUrl('livehand/seo/crawlers/headers') }}" data-lh-seo-headers-button>{{ 'Robots headers'|t('livehand-seo') }}</a>
+        {% endif %}
+        {{ parent() }}
+    </div>
+{% endblock %}
+
+{% set presetInfo = {
+    maximumVisibility: {
+        label: 'Maximum visibility'|t('livehand-seo'),
+        description: 'Every AI crawler is allowed. The same as having no robots.txt.'|t('livehand-seo'),
+    },
+    noTraining: {
+        label: 'Visible, but no training'|t('livehand-seo'),
+        description: 'Can be shown and cited in AI answers, but not used to train AI models. The most common choice.'|t('livehand-seo'),
+    },
+    blockAi: {
+        label: 'Block all AI'|t('livehand-seo'),
+        description: 'No AI search, assistants or training. Search engines are still allowed, including Google’s AI Overviews, which use Googlebot.'|t('livehand-seo'),
+    },
+} %}
+
+{% set purposeInfo = {
+    aiSearch: {
+        label: 'AI search'|t('livehand-seo'),
+        instructions: 'Lets AI products index your pages so they can cite and link them in answers. Blocking keeps your pages out of their search indexes, so ChatGPT, Claude and Perplexity can’t cite them from there.'|t('livehand-seo'),
+    },
+    aiUserFetch: {
+        label: 'AI assistants opening a page'|t('livehand-seo'),
+        instructions: 'Used when a person asks an AI about one of your pages or pastes a link. Blocking means the assistant can’t read the page for them. Some assistants may still fetch it, because a person asked.'|t('livehand-seo'),
+    },
+    aiTraining: {
+        label: 'AI training'|t('livehand-seo'),
+        instructions: 'Lets AI companies use your content to train their models. Blocking doesn’t affect search or AI answers, and doesn’t remove content collected before.'|t('livehand-seo'),
+    },
+} %}
+
+{% set accessLabels = {
+    search: 'Search engines'|t('livehand-seo'),
+    aiSearch: purposeInfo.aiSearch.label,
+    aiUserFetch: purposeInfo.aiUserFetch.label,
+    aiTraining: purposeInfo.aiTraining.label,
+} %}
+
+{% macro issues(list) %}
+    {% if list|length %}
+        <ul class="livehand-seo-issues">
+            {% for issue in list %}
+                <li class="{{ issue.severity.value == 'critical' ? 'error' : (issue.severity.value == 'info' ? 'light' : 'warning') }}">
+                    {{ 'Line {line}:'|t('livehand-seo', { line: issue.line }) }} {{ issue.message|t('livehand-seo') }}
+                </li>
+            {% endfor %}
+        </ul>
+    {% endif %}
+{% endmacro %}
+
+{% block content %}
+    {% if not readOnly %}
+        {{ actionInput('livehand-seo/crawl/save') }}
+        {{ redirectInput('livehand/seo/crawlers') }}
+    {% endif %}
+
+    <p>{{ 'Choose which AI crawlers may read your site. Search engines are always allowed. {name} serves the result as /robots.txt.'|t('livehand-seo', { name: livehandSeoProduct }) }}</p>
+
+    {% if readOnly %}
+        <p class="notice has-icon">
+            <span class="icon" aria-hidden="true"></span>
+            <span>{{ 'The crawler policy is stored in project config. Change it where admin changes are allowed, then deploy.'|t('livehand-seo') }}</span>
+        </p>
+    {% endif %}
+    {% if not enabled %}
+        <p class="warning has-icon">
+            <span class="icon" aria-hidden="true"></span>
+            <span>{{ 'robots.txt is turned off in the plugin settings, so this policy isn’t served.'|t('livehand-seo') }}{% include 'livehand-seo/_settings-link' %}</span>
+        </p>
+    {% endif %}
+    {% if physical is not null %}
+        <div class="warning has-icon">
+            <span class="icon" aria-hidden="true"></span>
+            <span>{{ 'The web root has a robots.txt file, and the web server serves it instead of this policy. Delete the file to use the policy. The table below shows what that file does.'|t('livehand-seo') }}</span>
+        </div>
+        {{ _self.issues(physicalIssues) }}
+    {% elseif hasTemplate and enabled %}
+        <p class="notice has-icon">
+            <span class="icon" aria-hidden="true"></span>
+            <span>{{ 'Your templates include robots.txt. This policy replaces it while robots.txt is turned on in the plugin settings.'|t('livehand-seo') }}{% include 'livehand-seo/_settings-link' %}</span>
+        </p>
+    {% endif %}
+    {% if blocksEverything and physical is null %}
+        <p class="notice has-icon">
+            <span class="icon" aria-hidden="true"></span>
+            <span>{{ 'This environment ({env}) isn’t production, so its robots.txt blocks every crawler. The preview below shows what production serves.'|t('livehand-seo', { env: environment }) }}</span>
+        </p>
+    {% endif %}
+    {% if error %}
+        <p class="error">{{ error }}</p>
+    {% endif %}
+
+    <h2>{{ 'Policy'|t('livehand-seo') }}</h2>
+    {% include 'livehand-seo/_evidence' with { feature: 'crawlerRules' } only %}
+
+    {% set current = policy.presetName() ?? 'custom' %}
+    <fieldset class="field" id="livehand-seo-presets">
+        <legend class="h6">{{ 'Start from a preset'|t('livehand-seo') }}</legend>
+        {% for name in presets %}
+            <div>
+                <input type="radio" class="radio" id="livehand-seo-preset-{{ name }}" name="preset" value="{{ name }}" {{ current == name ? 'checked' }} {{ readOnly ? 'disabled' }}>
+                <label for="livehand-seo-preset-{{ name }}"><strong>{{ presetInfo[name].label }}</strong></label>
+                <div class="instructions"><p>{{ presetInfo[name].description }}</p></div>
+            </div>
+        {% endfor %}
+        <div>
+            <input type="radio" class="radio" id="livehand-seo-preset-custom" name="preset" value="custom" {{ current == 'custom' ? 'checked' }} {{ readOnly ? 'disabled' }}>
+            <label for="livehand-seo-preset-custom"><strong>{{ 'Custom mix'|t('livehand-seo') }}</strong></label>
+            <div class="instructions"><p>{{ 'Your own choice for each kind of crawler, set with the switches below.'|t('livehand-seo') }}</p></div>
+        </div>
+    </fieldset>
+
+    {% for purpose, bots in purposes %}
+        {% set tokens = bots|map(bot => '`' ~ bot.token ~ '`')|join(', ') %}
+        {{ forms.lightswitchField({
+            label: purposeInfo[purpose].label,
+            instructions: purposeInfo[purpose].instructions,
+            tip: 'Crawlers: {list}'|t('livehand-seo', { list: tokens }),
+            id: purpose,
+            name: purpose,
+            on: attribute(policy, purpose),
+            disabled: readOnly,
+        }) }}
+    {% endfor %}
+
+    {{ forms.lightswitchField({
+        label: 'Also add a Content-Signal line'|t('livehand-seo'),
+        instructions: 'Adds a Content-Signal line that states the same choices (search, AI answers, AI training) for crawlers that read it. Following it is voluntary.'|t('livehand-seo'),
+        id: 'contentSignal',
+        name: 'contentSignal',
+        on: policy.contentSignal,
+        disabled: readOnly,
+    }) }}
+    {% include 'livehand-seo/_evidence' with { feature: 'contentSignal' } only %}
+
+    {{ forms.textareaField({
+        label: 'Additional rules'|t('livehand-seo'),
+        instructions: 'Your own robots.txt rules, added after the policy, such as `Disallow: /search`. Rules before any `User-agent` line are for every crawler. Rules for a named crawler replace the policy for that crawler.'|t('livehand-seo'),
+        id: 'extraRules',
+        name: 'extraRules',
+        value: extraRules,
+        class: ['code'],
+        rows: 6,
+        disabled: readOnly,
+    }) }}
+    {{ _self.issues(extraIssues) }}
+
+    <hr>
+
+    {% if robotsHeadersAvailable ?? false %}
+        <p><a href="{{ cpUrl('livehand/seo/crawlers/headers') }}">{{ 'Robots headers'|t('livehand-seo') }}</a>: {{ 'noindex or other directives for paths, like search results or PDFs.'|t('livehand-seo') }}</p>
+    {% endif %}
+
+    <h2>{{ 'What crawlers get'|t('livehand-seo') }}</h2>
+    {% if physical is null %}
+        {% for host in hosts %}
+            {% set robotsUrl = host.origin ~ '/robots.txt' %}
+            <p><a href="{{ robotsUrl }}" target="_blank" rel="noopener">{{ robotsUrl }}</a> <span class="light">{{ '(in production)'|t('livehand-seo') }}</span></p>
+            <pre class="livehand-seo-robots"><code>{{ host.robotsTxt }}</code></pre>
+        {% endfor %}
+    {% endif %}
+
+    <table class="data fullwidth">
+        <thead>
+            <tr>
+                <th scope="col">{{ 'Crawler'|t('livehand-seo') }}</th>
+                <th scope="col">{{ 'Operator'|t('livehand-seo') }}</th>
+                <th scope="col">{{ 'Used for'|t('livehand-seo') }}</th>
+                <th scope="col">{{ 'Access'|t('livehand-seo') }}</th>
+            </tr>
+        </thead>
+        {% for purpose, items in access %}
+            <tbody>
+                <tr><th colspan="4" scope="rowgroup" class="livehand-seo-group">{{ accessLabels[purpose] }}</th></tr>
+                {% for item in items %}
+                    {% set bot = item.bot %}
+                    <tr>
+                        <th scope="row"><code>{{ bot.token }}</code></th>
+                        <td>{{ bot.operator }}</td>
+                        <td>
+                            {{ bot.usedFor|t('livehand-seo') }}
+                            {% if bot.tokenOnly %}
+                                <div class="light">{{ 'Doesn’t crawl itself: it decides how pages fetched by the operator’s main crawler may be used.'|t('livehand-seo') }}</div>
+                            {% endif %}
+                            {% if bot.mayIgnoreRobotsTxt %}
+                                <div class="light">{{ 'The operator says it may fetch pages anyway when a person asks.'|t('livehand-seo') }}</div>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if item.allowed %}
+                                <span class="status green" aria-hidden="true"></span>{{ 'Allowed'|t('livehand-seo') }}
+                            {% else %}
+                                <span class="status {{ item.differs() ? 'red' : '' }}" aria-hidden="true"></span>{{ 'Blocked'|t('livehand-seo') }}
+                            {% endif %}
+                            {% if item.differs() %}
+                                <div class="{{ purpose == 'search' ? 'error' : 'warning' }}">
+                                    {% if physical is not null %}
+                                        {{ item.allowed ? 'The robots.txt file allows it, although the policy blocks it.'|t('livehand-seo') : 'The robots.txt file blocks it, although the policy allows it.'|t('livehand-seo') }}
+                                    {% else %}
+                                        {{ item.allowed ? 'Your additional rules allow it, although the policy blocks it.'|t('livehand-seo') : 'Your additional rules block it, although the policy allows it.'|t('livehand-seo') }}
+                                    {% endif %}
+                                </div>
+                            {% endif %}
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        {% endfor %}
+    </table>
+    <p class="light">{{ 'Access to the home page. Crawler list from {date}; it’s updated with plugin releases.'|t('livehand-seo', { date: registryVersion }) }}</p>
+{% endblock %}
+
+{% css %}
+    #livehand-seo-presets > div { margin-bottom: 8px; }
+    #livehand-seo-presets .instructions { margin-left: 24px; }
+    .livehand-seo-robots { background: var(--gray-050); border-radius: var(--small-border-radius); padding: 12px; overflow-x: auto; }
+    .livehand-seo-issues { margin: 6px 0 16px; padding-left: 0; list-style: none; }
+    .livehand-seo-group { background: var(--gray-050); }
+{% endcss %}
+
+{% if not readOnly %}
+    {% js %}
+        (() => {
+            // Picking a preset sets the switches; changing a switch picks
+            // the matching preset, or Custom.
+            const presets = { maximumVisibility: [1, 1, 1], noTraining: [1, 1, 0], blockAi: [0, 0, 0] };
+            const ids = ['aiSearch', 'aiUserFetch', 'aiTraining'];
+            const switches = () => ids.map((id) => $('#' + id).data('lightswitch'));
+            let applying = false;
+
+            document.querySelectorAll('#livehand-seo-presets input[name="preset"]').forEach((radio) => {
+                radio.addEventListener('change', () => {
+                    const values = presets[radio.value];
+                    if (!values) return;
+                    applying = true;
+                    switches().forEach((ls, i) => (values[i] ? ls.turnOn() : ls.turnOff()));
+                    applying = false;
+                });
+            });
+
+            ids.forEach((id) => $('#' + id).on('change', () => {
+                if (applying) return;
+                const state = switches().map((ls) => (ls.on ? 1 : 0)).join();
+                const match = Object.keys(presets).find((name) => presets[name].join() === state) || 'custom';
+                const radio = document.querySelector(`#livehand-seo-presets input[value="${match}"]`);
+                if (radio) radio.checked = true;
+            }));
+        })();
+    {% endjs %}
+{% endif %}

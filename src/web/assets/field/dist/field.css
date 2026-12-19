@@ -1,0 +1,264 @@
+/* SEO field: previews, meters, "Why this value?" */
+
+livehand-seo-field {
+  display: block;
+}
+
+/* Author display rules (e.g. the badge's inline-block) would otherwise
+   override the hidden attribute. */
+livehand-seo-field [hidden] {
+  display: none !important;
+}
+
+/* Full size and stacked: the previews should look like the real thing. */
+.lh-seo-previews {
+  display: grid;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+/* Both boxes as wide as the search result's 600px column, so they line up. */
+.lh-seo-preview--serp,
+.lh-seo-preview--social {
+  max-width: 634px;
+}
+
+.lh-seo-preview {
+  border: 1px solid var(--hairline-color, #e3e5e8);
+  border-radius: var(--large-border-radius, 8px);
+  padding: 14px 16px;
+  background: var(--white, #fff);
+  min-width: 0;
+}
+
+summary.lh-seo-preview__heading {
+  cursor: pointer;
+  margin: 0;
+}
+
+.lh-seo-preview--social[open] summary.lh-seo-preview__heading {
+  margin-bottom: 10px;
+}
+
+.lh-seo-preview__heading {
+  margin: 0 0 10px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--medium-text-color, #606d7b);
+}
+
+/* Search result: approximates Google's layout (a 600px column), not its exact styling. */
+.lh-seo-serp {
+  font-family: Arial, sans-serif;
+  max-width: 600px;
+}
+
+.lh-seo-serp__site {
+  font-size: 14px;
+  color: #202124;
+}
+
+.lh-seo-serp__url {
+  font-size: 12px;
+  color: #4d5156;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lh-seo-serp__title {
+  margin: 4px 0 2px;
+  font-size: 20px;
+  line-height: 1.3;
+  color: #1a0dab;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lh-seo-serp__description {
+  font-size: 14px;
+  line-height: 1.58;
+  color: #4d5156;
+}
+
+.lh-seo-badge {
+  display: inline-block;
+  margin-bottom: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--red-050, #fef2f2);
+  color: var(--error-color, #cf1124);
+}
+
+/* Social card */
+.lh-seo-card {
+  border: 1px solid var(--hairline-color, #e3e5e8);
+  border-radius: 6px;
+  overflow: hidden;
+  /* Social cards render about 500px wide on Facebook and LinkedIn. */
+  max-width: 500px;
+}
+
+.lh-seo-card__image {
+  aspect-ratio: 1200 / 630;
+  background: var(--gray-050, #f3f7fc);
+  display: grid;
+  place-items: center;
+  color: var(--light-text-color, #8b96a2);
+  font-size: 12px;
+}
+
+.lh-seo-card__image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.lh-seo-card__body {
+  padding: 10px 12px;
+}
+
+.lh-seo-card__host {
+  font-size: 12px;
+  color: var(--medium-text-color, #606d7b);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lh-seo-card__title {
+  margin: 2px 0;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lh-seo-card__description {
+  font-size: 13px;
+  color: var(--medium-text-color, #606d7b);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Length meters */
+.lh-seo-meter {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--medium-text-color, #606d7b);
+}
+
+.lh-seo-meter[data-state="warning"] {
+  color: var(--warning-color, #8f4700);
+}
+
+.lh-seo-meter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lh-seo-meter__bar {
+  flex: none;
+  width: 64px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--gray-200, #dfe5ec);
+  overflow: hidden;
+}
+
+.lh-seo-meter__bar > span {
+  display: block;
+  height: 100%;
+  background: var(--success-color, #27ab83);
+}
+
+.lh-seo-meter[data-state="warning"] .lh-seo-meter__bar > span {
+  background: var(--warning-color, #8f4700);
+}
+
+/* Why this value? */
+.lh-seo-why {
+  margin-top: 6px;
+  font-size: 12px;
+}
+
+.lh-seo-why summary {
+  cursor: pointer;
+  color: var(--link-color, #2563eb);
+  width: max-content;
+}
+
+.lh-seo-why summary:focus-visible {
+  outline: 2px solid var(--focus-color, #2563eb);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.lh-seo-why ol {
+  margin: 8px 0 0;
+  padding-left: 20px;
+}
+
+.lh-seo-why li {
+  margin-bottom: 4px;
+}
+
+.lh-seo-why li[aria-current="true"] {
+  font-weight: 600;
+}
+
+.lh-seo-why code {
+  font-size: 11px;
+}
+
+.lh-seo-why__value {
+  word-break: break-word;
+}
+
+.lh-seo-why__edit {
+  margin-left: 4px;
+  white-space: nowrap;
+}
+
+.lh-seo-links {
+  margin: 0 0 16px;
+  font-size: 12px;
+}
+
+/* Advanced: canonical, robots and sitemap, folded away unless set. */
+.lh-seo-advanced {
+  margin: 8px 0 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline-color, #e3e5e8);
+}
+
+.lh-seo-advanced > summary {
+  cursor: pointer;
+  font-weight: 600;
+  width: max-content;
+  max-width: 100%;
+}
+
+.lh-seo-advanced[open] > summary {
+  margin-bottom: 14px;
+}
+
+.lh-seo-advanced__note {
+  font-weight: normal;
+  color: var(--light-text-color, #596673);
+}
+
+.lh-seo-advanced > summary:focus-visible {
+  outline: 2px solid var(--focus-color, #2563eb);
+  outline-offset: 2px;
+  border-radius: 2px;
+}

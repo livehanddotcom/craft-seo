@@ -1,0 +1,31 @@
+{#
+    Setup → Done: what's set up and what's left, and a button that stops
+    the nav offering setup. Variables: steps, stepLabels.
+#}
+{% set left = steps|filter(step => not step.done and not step.optional) %}
+
+{% if left is empty %}
+    <p>{{ '{name} is set up. Every page now outputs its title, description, social tags and structured data, and the site serves a sitemap and robots.txt.'|t('livehand-seo', { name: livehandSeoProduct }) }}</p>
+{% else %}
+    <p>{{ 'Most of {name} works without any setup: every page outputs its tags, and the site serves a sitemap and robots.txt. These steps are still open:'|t('livehand-seo', { name: livehandSeoProduct }) }}</p>
+    <ul class="lh-seo-setup-left" data-lh-seo-setup-left>
+        {% for key, step in left %}
+            <li><a href="{{ cpUrl('livehand/seo/setup/' ~ key) }}">{{ stepLabels[key] }}</a></li>
+        {% endfor %}
+    </ul>
+{% endif %}
+
+<h2>{{ 'Next'|t('livehand-seo') }}</h2>
+<ul class="lh-seo-setup-next">
+    {% if steps.field is defined and not steps.field.done %}
+        <li><a href="{{ cpUrl('livehand/seo/setup/field') }}">{{ 'Add the SEO field to your entry types'|t('livehand-seo') }}</a>{{ ', so editors can set a page’s own title, description and image.'|t('livehand-seo') }}</li>
+    {% endif %}
+    <li>{{ 'Each page’s edit screen shows what it outputs and what to fix, in the SEO field and the SEO issues box in the sidebar.'|t('livehand-seo') }}</li>
+    <li><a href="{{ cpUrl('livehand/seo/issues') }}">{{ 'SEO issues'|t('livehand-seo') }}</a>{{ ': what to fix across the site, most serious first.'|t('livehand-seo') }}</li>
+    <li><a href="{{ cpUrl('livehand/seo/bulk') }}">{{ 'Bulk SEO editor'|t('livehand-seo') }}</a>{{ ': titles and descriptions for many pages on one screen.'|t('livehand-seo') }}</li>
+    <li><a href="{{ cpUrl('livehand/seo/redirects') }}">{{ 'Redirects'|t('livehand-seo') }}</a>{{ ': old addresses, and the 404s worth redirecting.'|t('livehand-seo') }}</li>
+</ul>
+
+{% css %}
+.lh-seo-setup-left, .lh-seo-setup-next { list-style: disc; margin: 0.5em 0 1.5em 1.5em; }
+{% endcss %}

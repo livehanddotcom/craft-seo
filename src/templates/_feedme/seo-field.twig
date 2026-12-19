@@ -1,0 +1,56 @@
+{#
+    Feed Me's mapping for a LiveHand SEO field: a row per part of the field.
+    Rendered by Feed Me, with its variables (name, handle, field, feed,
+    feedData, parentPath inside Matrix). Parts left unmapped keep what each
+    page has.
+#}
+{% set prefixPath = parentPath is defined ? parentPath : [handle] %}
+{% set flagParts = ['noindex', 'nofollow', 'excludeFromSitemap'] %}
+
+<tr class="complex-field complex-field-header">
+    <td class="col-field" colspan="3">
+        <div class="field">
+            <div class="heading">
+                <label>{{ name }}</label>
+                <div class="instructions">
+                    <p>{{ 'Only the parts you map change; the others keep what each page has. Social image: an existing image’s ID or filename. Switches: yes or no.'|t('livehand-seo') }}</p>
+                </div>
+            </div>
+            <div class="additional-mapping-fields">
+                {% namespace 'fieldMapping[' ~ prefixPath|join('][') ~ ']' %}
+                    <input type="text" name="field" value="{{ className(field) }}">
+                {% endnamespace %}
+            </div>
+        </div>
+    </td>
+</tr>
+
+{# The same parts, in the same order, as SeoFieldMapping. #}
+{% set parts = {
+    title: 'SEO title'|t('livehand-seo'),
+    description: 'SEO description'|t('livehand-seo'),
+    canonical: 'Canonical URL'|t('livehand-seo'),
+    ogTitle: 'Social title'|t('livehand-seo'),
+    ogDescription: 'Social description'|t('livehand-seo'),
+    ogImageRef: 'Social image'|t('livehand-seo'),
+    noindex: 'Hide from search engines (noindex)'|t('livehand-seo'),
+    nofollow: 'Don’t follow links (nofollow)'|t('livehand-seo'),
+    excludeFromSitemap: 'Leave out of the sitemap'|t('livehand-seo'),
+} %}
+{% for key, label in parts %}
+    {% set nameLabel = label %}
+    {% set instructionsHandle = handle ~ '[' ~ key ~ ']' %}
+    {% set path = prefixPath|merge(['fields', key]) %}
+    {% set default = key in flagParts ? {
+        type: 'select',
+        options: [
+            { value: '', label: 'Keep each page’s value'|t('livehand-seo') },
+            { value: 'yes', label: 'Yes'|t('livehand-seo') },
+            { value: 'no', label: 'No'|t('livehand-seo') },
+        ],
+    } : { type: 'text' } %}
+
+    {% embed 'feed-me/_includes/fields/_base' %}
+        {% block fieldSettings %}{% endblock %}
+    {% endembed %}
+{% endfor %}

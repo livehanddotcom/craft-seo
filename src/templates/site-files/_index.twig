@@ -1,0 +1,46 @@
+{#
+    Site files: what each site serves. Variables: sites (site, atRoot,
+    files {name: served}, securityStatus), files (SiteFile cases).
+#}
+<p>{{ 'Plain-text files some services look for at the root of your domain: ads.txt for ad buyers, security.txt for people reporting a vulnerability, humans.txt for the curious. A file is only served once it has content.'|t('livehand-seo') }}</p>
+
+<table class="data fullwidth" data-lh-seo-site-files>
+    <thead>
+        <tr>
+            <th scope="col">{{ 'Site'|t('app') }}</th>
+            {% for file in files %}
+                <th scope="col">{{ file.label }}</th>
+            {% endfor %}
+        </tr>
+    </thead>
+    <tbody>
+        {% for item in sites %}
+            <tr data-lh-seo-site-files-site="{{ item.site.handle }}">
+                <th scope="row">
+                    {% if item.atRoot %}
+                        <a href="{{ cpUrl('livehand/seo/site-files/' ~ item.site.handle) }}">{{ item.site.name|t('site') }}</a>
+                    {% else %}
+                        {{ item.site.name|t('site') }}
+                    {% endif %}
+                </th>
+                {% if item.atRoot %}
+                    {% for file in files %}
+                        <td>
+                            {% if item.files[file.value] %}
+                                {% if file.value == 'security' and item.securityStatus in ['expired', 'expiring'] %}
+                                    <span class="status {{ item.securityStatus == 'expired' ? 'red' : 'orange' }}" aria-hidden="true"></span>{{ item.securityStatus == 'expired' ? 'Expired'|t('livehand-seo') : 'Expires soon'|t('livehand-seo') }}
+                                {% else %}
+                                    <span class="status green" aria-hidden="true"></span>{{ 'Served'|t('livehand-seo') }}
+                                {% endif %}
+                            {% else %}
+                                <span class="light">–</span>
+                            {% endif %}
+                        </td>
+                    {% endfor %}
+                {% else %}
+                    <td colspan="{{ files|length }}" class="light">{{ 'Not at the root of its domain ({url}), where these files must be.'|t('livehand-seo', { url: item.site.baseUrl }) }}</td>
+                {% endif %}
+            </tr>
+        {% endfor %}
+    </tbody>
+</table>

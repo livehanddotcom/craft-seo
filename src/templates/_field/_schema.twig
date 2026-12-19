@@ -1,0 +1,23 @@
+{#
+    The entry's structured data: which types it outputs, Google's
+    requirements for them, and the JSON-LD itself. Refreshed after each
+    autosave with the rest of the preview.
+#}
+{% set problems = schema.issues|filter(i => i.severity in ['critical', 'warning'])|length %}
+<details class="lh-seo-schema">
+    <summary>
+        {{ 'Structured data: {types}'|t('livehand-seo', { types: schema.types|join(', ') }) }}
+        {% if problems %}
+            <span class="lh-seo-schema__count">{{ problems == 1 ? '1 problem'|t('livehand-seo') : '{n} problems'|t('livehand-seo', { n: problems }) }}</span>
+        {% endif %}
+    </summary>
+    {% include 'livehand-seo/_schema-issues' with { issues: schema.issues } only %}
+    <pre class="lh-seo-json"><code>{{ schema.json }}</code></pre>
+</details>
+
+{% css %}
+.lh-seo-schema { margin-top: 24px; }
+.lh-seo-schema summary { cursor: pointer; color: var(--link-color); }
+.lh-seo-schema__count { margin-left: 6px; color: var(--error-color); }
+.lh-seo-json { background: var(--gray-050); border-radius: var(--small-border-radius); padding: 12px; overflow-x: auto; font-size: 12px; max-height: 400px; }
+{% endcss %}

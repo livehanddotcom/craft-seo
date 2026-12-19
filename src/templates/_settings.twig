@@ -1,0 +1,259 @@
+{% import '_includes/forms.twig' as forms %}
+
+{% if currentUser.can('livehand-seo:edit-defaults') %}
+    <p>
+        <a class="btn" href="{{ cpUrl('livehand/seo/defaults') }}">{{ 'Edit SEO defaults'|t('livehand-seo') }}</a>
+        <span class="light">{{ 'Title and description templates for each site and entry type.'|t('livehand-seo') }}</span>
+    </p>
+    <hr>
+{% endif %}
+
+<h2>{{ 'Page output'|t('livehand-seo') }}</h2>
+
+{{ forms.lightswitchField({
+    label: 'Add SEO tags to pages automatically'|t('livehand-seo'),
+    instructions: 'Inserts the tags before the closing head tag. Turn this off if your layout outputs `seo.head` itself.'|t('livehand-seo'),
+    id: 'autoInjectHead',
+    name: 'autoInjectHead',
+    on: settings.autoInjectHead,
+}) }}
+
+{{ forms.textField({
+    label: 'Title separator'|t('livehand-seo'),
+    instructions: 'Placed between the page title and the site name.'|t('livehand-seo'),
+    id: 'titleSeparator',
+    name: 'titleSeparator',
+    value: settings.titleSeparator,
+    size: 4,
+    maxlength: 10,
+}) }}
+
+{{ forms.lightswitchField({
+    label: 'Structured data'|t('livehand-seo'),
+    instructions: 'Adds JSON-LD that describes each page, the site and who it belongs to. Turn this off if your templates already output their own.'|t('livehand-seo'),
+    id: 'structuredDataEnabled',
+    name: 'structuredDataEnabled',
+    on: settings.structuredDataEnabled,
+}) }}
+
+{{ forms.lightswitchField({
+    label: 'Videos in content'|t('livehand-seo'),
+    instructions: 'Describes the YouTube, Vimeo, Wistia and Loom videos and video files in a page’s content in its structured data and video sitemap entries. Each video site is asked for its video’s title and thumbnail in the background, and their answers are kept. Pages that describe a video themselves (the Video content type, or custom JSON-LD) are left alone.'|t('livehand-seo'),
+    id: 'foundVideos',
+    name: 'foundVideos',
+    on: settings.foundVideos,
+}) }}
+
+<hr>
+<h2>{{ 'Sitemaps and indexing'|t('livehand-seo') }}</h2>
+
+{{ forms.lightswitchField({
+    label: 'XML sitemaps'|t('livehand-seo'),
+    instructions: 'Serves `/sitemap.xml` for each site. Turn this off if the site already has its own sitemap.'|t('livehand-seo'),
+    id: 'sitemapsEnabled',
+    name: 'sitemapsEnabled',
+    on: settings.sitemapsEnabled,
+}) }}
+
+{{ forms.lightswitchField({
+    label: 'robots.txt'|t('livehand-seo'),
+    instructions: 'Serves `/robots.txt` from the crawler and AI policy. Turn this off if the site already has its own.'|t('livehand-seo'),
+    id: 'robotsTxtEnabled',
+    name: 'robotsTxtEnabled',
+    on: settings.robotsTxtEnabled,
+}) }}
+
+{{ forms.autosuggestField({
+    label: 'IndexNow key'|t('livehand-seo'),
+    instructions: 'Tells Bing, Yandex and other search engines when pages are added, changed or deleted, so they recrawl them soon (production only). Paste any key of 8 to 128 letters, digits and dashes, for example {key}, or an environment variable that holds one, like {env}. The key isn’t secret: each site serves it as a text file named after it, where search engines check it. Blank turns IndexNow off.'|t('livehand-seo', { key: '`' ~ suggestedIndexNowKey ~ '`', env: '`$INDEXNOW_KEY`' }),
+    id: 'indexNowKey',
+    name: 'indexNowKey',
+    value: settings.indexNowKey,
+    suggestEnvVars: true,
+    errors: settings.getErrors('indexNowKey'),
+}) }}
+
+{# hreflang x-default, per site group with more than one site. #}
+{% for group in craft.app.sites.getAllGroups() %}
+    {% set groupSites = group.getSites() %}
+    {% if groupSites|length > 1 %}
+        {% set hasPrimary = groupSites|filter(s => s.primary)|length > 0 %}
+        {% set options = [{ label: hasPrimary ? 'The primary site'|t('livehand-seo') : 'None (the group has no primary site)'|t('livehand-seo'), value: '' }] %}
+        {% for site in groupSites %}
+            {% set options = options|merge([{ label: site.name, value: site.uid }]) %}
+        {% endfor %}
+        {% set options = options|merge([{ label: 'No x-default link'|t('livehand-seo'), value: 'none' }]) %}
+        {{ forms.selectField({
+            label: craft.app.sites.getAllGroups()|length > 1
+                ? 'x-default for “{group}”'|t('livehand-seo', { group: group.name })
+                : 'x-default'|t('livehand-seo'),
+            instructions: 'The version of each page that search engines show people whose language none of the sites match, as the hreflang `x-default` link.'|t('livehand-seo'),
+            id: 'xDefaultSites-' ~ group.id,
+            name: 'xDefaultSites[' ~ group.uid ~ ']',
+            options: options,
+            value: settings.xDefaultSites[group.uid] ?? '',
+            errors: loop.first ? settings.getErrors('xDefaultSites') : [],
+        }) }}
+    {% endif %}
+{% endfor %}
+
+<hr>
+<h2>{{ 'AI'|t('livehand-seo') }}</h2>
+
+{{ forms.lightswitchField({
+    label: 'llms.txt'|t('livehand-seo'),
+    instructions: 'Serves `/llms.txt` for each site: a Markdown summary of the site and its main pages for AI tools, set up under {nav} → llms.txt. Turn this off if the site already has its own.'|t('livehand-seo', { nav: livehandSeoName }),
+    id: 'llmsTxtEnabled',
+    name: 'llmsTxtEnabled',
+    on: settings.llmsTxtEnabled,
+    toggle: 'llms-full-txt',
+}) }}
+{% include 'livehand-seo/_evidence' with { feature: 'llmsTxt', requests: llmsRequests } only %}
+
+{% set fullTextWarning %}
+    {{ 'Anyone with the address can read this text. It’s made from fields, so a login check in your page template doesn’t hide it. Nothing is published until you choose fields.'|t('livehand-seo') }}
+    <a href="{{ cpUrl('livehand/seo/full-text') }}">{{ 'Choose fields and preview'|t('livehand-seo') }}</a>
+{% endset %}
+
+<div id="llms-full-txt" class="nested-fields{% if not settings.llmsTxtEnabled %} hidden{% endif %}">
+    {{ forms.lightswitchField({
+        label: 'Publish the full text: llms-full.txt'|t('livehand-seo'),
+        instructions: 'Serves eligible pages from the built llms.txt in full at `/llms-full.txt`. Sites with a handwritten llms.txt do not serve this file.'|t('livehand-seo'),
+        id: 'llmsFullTxt',
+        name: 'llmsFullTxt',
+        on: settings.llmsFullTxt,
+        warning: fullTextWarning,
+    }) }}
+</div>
+
+{{ forms.lightswitchField({
+    label: 'Publish the full text: Markdown versions of pages'|t('livehand-seo'),
+    instructions: 'Serves each page as Markdown at its address plus `.md` (`/blog/hello.md`; `/index.html.md` for the home page), made from the fields you choose. Mostly AI coding agents ask for these so far. Pages link to it, and it’s sent with `noindex`.'|t('livehand-seo'),
+    id: 'markdownPages',
+    name: 'markdownPages',
+    on: settings.markdownPages,
+    warning: fullTextWarning,
+    toggle: 'markdown-accept-header',
+}) }}
+{% include 'livehand-seo/_evidence' with { feature: 'markdown', requests: markdownRequests } only %}
+
+<div id="markdown-accept-header" class="nested-fields{% if not settings.markdownPages %} hidden{% endif %}">
+    {{ forms.lightswitchField({
+        label: 'Also at the page’s own address'|t('livehand-seo'),
+        instructions: 'Answers requests for a page that prefer Markdown (`Accept: text/markdown`) with its Markdown version. Pages are then sent with `Vary: Accept`. Only turn this on if your static cache and CDN keep responses apart by that header; one that doesn’t could show Markdown to visitors.'|t('livehand-seo'),
+        id: 'markdownAcceptHeader',
+        name: 'markdownAcceptHeader',
+        on: settings.markdownAcceptHeader,
+    }) }}
+</div>
+
+{{ forms.lightswitchField({
+    label: 'Count AI traffic'|t('livehand-seo'),
+    instructions: 'Counts requests from known crawlers (AI search, AI assistants, AI training and search engines) and visits referred by AI assistants like ChatGPT and Perplexity, under {nav} → AI traffic. Stores daily counts per crawler, assistant and landing page; never IP addresses, browser details, cookies or query strings.'|t('livehand-seo', { nav: livehandSeoName }),
+    id: 'aiTraffic',
+    name: 'aiTraffic',
+    on: settings.aiTraffic,
+}) }}
+
+{% if verifiedBots %}
+    {{ forms.lightswitchField({
+        label: 'Check search engine crawlers'|t('livehand-seo'),
+        instructions: 'Checks that requests claiming to be Googlebot, Bingbot or Applebot really come from Google, Microsoft or Apple, by looking up their address with the operator (a DNS lookup) in the background, and shows the fakes under {nav} → AI traffic. The address is cleared once checked, with leftovers cleaned up regularly. A keyed hash and the verdict are kept for a week when verified and a day otherwise.'|t('livehand-seo', { nav: livehandSeoName }),
+        id: 'verifyBots',
+        name: 'verifyBots',
+        on: settings.verifyBots,
+    }) }}
+{% endif %}
+
+<hr>
+<h2>{{ 'Redirects and 404s'|t('livehand-seo') }}</h2>
+
+{{ forms.lightswitchField({
+    label: 'Redirects'|t('livehand-seo'),
+    instructions: 'Sends visitors on from addresses that have no page, using the redirects under {nav} → Redirects. Turn this off if another plugin handles redirects.'|t('livehand-seo', { nav: livehandSeoName }),
+    id: 'redirectsEnabled',
+    name: 'redirectsEnabled',
+    on: settings.redirectsEnabled,
+}) }}
+
+{{ forms.lightswitchField({
+    label: 'Redirect old addresses automatically'|t('livehand-seo'),
+    instructions: 'When a page’s URL changes (a new slug, or a move in a structure), its old address redirects to it.'|t('livehand-seo'),
+    id: 'autoRedirects',
+    name: 'autoRedirects',
+    on: settings.autoRedirects,
+}) }}
+
+{{ forms.lightswitchField({
+    label: 'Log 404s'|t('livehand-seo'),
+    instructions: 'Records addresses that end in “Page not found”, under {nav} → 404s, with suggested pages to redirect them to. Stores the address, how often and when it was requested, the last page that linked to it (without its query string) and which crawlers asked; never IP addresses or browser details.'|t('livehand-seo', { nav: livehandSeoName }),
+    id: 'notFoundLog',
+    name: 'notFoundLog',
+    on: settings.notFoundLog,
+    toggle: 'lh-seo-not-found-settings',
+}) }}
+
+<div id="lh-seo-not-found-settings"{{ not settings.notFoundLog ? ' class="hidden"' }}>
+    {{ forms.lightswitchField({
+        label: 'Ignore vulnerability scanners'|t('livehand-seo'),
+        instructions: 'Leaves out requests for addresses only attack scripts ask for, like /wp-login.php, /.env and database dumps. Addresses an old site may really have had, like /wp-content/uploads/…, are still logged.'|t('livehand-seo'),
+        id: 'notFoundIgnoreProbes',
+        name: 'notFoundIgnoreProbes',
+        on: settings.notFoundIgnoreProbes,
+    }) }}
+
+    {{ forms.textField({
+        label: 'Forget 404s after'|t('livehand-seo'),
+        instructions: 'Days without a request after which a 404 is removed from the log. At most {max} are kept; the least recently requested go first.'|t('livehand-seo', { max: settings.notFoundMaxRows|number }),
+        id: 'notFoundRetentionDays',
+        name: 'notFoundRetentionDays',
+        type: 'number',
+        min: 1,
+        max: 3650,
+        size: 5,
+        unit: 'days'|t('livehand-seo'),
+        value: settings.notFoundRetentionDays,
+        errors: settings.getErrors('notFoundRetentionDays'),
+    }) }}
+</div>
+
+<hr>
+<h2>{{ 'Environments'|t('livehand-seo') }}</h2>
+
+{{ forms.lightswitchField({
+    label: 'Block search engines outside production'|t('livehand-seo'),
+    instructions: 'When the environment is not production, serves noindex on every page and a robots.txt that blocks all crawlers, even if the database was copied from production. Production environments: {envs}. With no `CRAFT_ENVIRONMENT` set, the site counts as production.'|t('livehand-seo', { envs: settings.productionEnvironments|join(', ') }),
+    id: 'noindexNonProduction',
+    name: 'noindexNonProduction',
+    on: settings.noindexNonProduction,
+}) }}
+
+<hr>
+<h2>{{ 'Control panel'|t('livehand-seo') }}</h2>
+
+{{ forms.lightswitchField({
+    label: 'Run the Doctor every day'|t('livehand-seo'),
+    instructions: 'Checks the live site once a day, started from the control panel when the last check is more than a day old. Turn off if cron runs {command}, or if the server can’t reach its own address.'|t('livehand-seo', { command: 'php craft livehand-seo/doctor' }),
+    id: 'doctorDaily',
+    name: 'doctorDaily',
+    on: settings.doctorDaily,
+}) }}
+
+{% if whiteLabel %}
+    {{ forms.textField({
+        label: 'Name in the control panel'|t('livehand-seo'),
+        instructions: 'Shown in place of “LiveHand” in the control panel menu, breadcrumbs and screen titles, for agencies who want their own name there. Everything works the same. Craft’s plugin list and licence still say LiveHand SEO. Set it in {file} to use the same name in every project.'|t('livehand-seo', { file: '`config/livehand-seo.php`' }),
+        id: 'cpName',
+        name: 'cpName',
+        value: settings.cpName,
+        placeholder: 'LiveHand',
+        maxlength: 40,
+        errors: settings.getErrors('cpName'),
+        disabled: configFile.cpName is defined,
+        warning: configFile.cpName is defined ? 'Set in {file}.'|t('livehand-seo', { file: '`config/livehand-seo.php`' }) : null,
+        data: { 'lh-seo-cp-name': true },
+    }) }}
+{% endif %}
+
+<hr>
+<p class="light" data-lh-seo-settings-setup>{{ 'To go through the setup steps again, open {link}.'|t('livehand-seo', { link: '<a href="' ~ cpUrl('livehand/seo/setup') ~ '">' ~ '{name} setup'|t('livehand-seo', { name: livehandSeoProduct }) ~ '</a>' })|raw }}</p>

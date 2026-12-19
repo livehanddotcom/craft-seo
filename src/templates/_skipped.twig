@@ -1,0 +1,26 @@
+{#
+    What an import skips, grouped by reason: one count per reason, the
+    first 20 rows of each listed. Shared by every import preview.
+
+    Variables: groups (reason => list of { label, ref? }), heading (optional).
+#}
+{% if groups|length %}
+    <h2>{{ heading ?? 'Skipped'|t('livehand-seo') }}</h2>
+    {% for reason, items in groups %}
+        <details class="lh-seo-import-skipped"{{ loop.first ? ' open' }}>
+            <summary><strong>{{ items|length|number }}</strong> · {{ reason }}</summary>
+            <ul>
+                {% for item in items|slice(0, 20) %}
+                    <li><code>{{ item.label }}</code>{% if item.ref ?? false %} <span class="light">{{ item.ref }}</span>{% endif %}</li>
+                {% endfor %}
+                {% if items|length > 20 %}<li class="light">{{ '…and {n} more'|t('livehand-seo', { n: items|length - 20 }) }}</li>{% endif %}
+            </ul>
+        </details>
+    {% endfor %}
+    {% css %}
+        .lh-seo-import-skipped { margin: 8px 0; }
+        .lh-seo-import-skipped summary { cursor: pointer; }
+        .lh-seo-import-skipped code { overflow-wrap: anywhere; }
+        .lh-seo-import-skipped ul { margin: 8px 0 0 20px; list-style: disc; }
+    {% endcss %}
+{% endif %}

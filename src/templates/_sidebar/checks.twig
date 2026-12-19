@@ -1,0 +1,15 @@
+{#
+    The SEO checks box in a page's edit sidebar. The contents
+    (_checks-summary.twig) are replaced after each autosave; see findings.js.
+#}
+{% do view.registerAssetBundle('livehand\\seo\\web\\assets\\findings\\FindingsAsset') %}
+<livehand-seo-checks>
+    <section class="meta lh-seo-checks-box" aria-labelledby="lh-seo-checks-box-heading">
+        <h2 id="lh-seo-checks-box-heading" class="lh-seo-checks-box__heading">{{ 'SEO issues'|t('livehand-seo') }}</h2>
+        <div data-lh-seo-checks>
+            {{- summary|raw -}}
+        </div>
+        {# Read out only when the count changes after an autosave, not the whole box each time. #}
+        <p class="visually-hidden" role="status" data-lh-seo-checks-status></p>
+    </section>
+</livehand-seo-checks>

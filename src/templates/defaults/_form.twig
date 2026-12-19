@@ -1,0 +1,638 @@
+{#
+    Defaults form for one site, entry type or category group. Blank fields
+    inherit; the placeholder shows what they inherit. Under each template
+    field, an example rendered against a real entry or category.
+#}
+{% import '_includes/forms.twig' as forms %}
+
+{{ hiddenInput('targetType', targetType) }}
+{{ hiddenInput('targetUid', targetUid) }}
+{% set forSite = forSite ?? null %}
+{% if forSite %}{{ hiddenInput('forSiteUid', forSite.uid) }}{% endif %}
+
+{% set inheritNote = inheritedLabel %}
+{# First option of a select: what blank resolves to. #}
+{% set inheritOptionLabel = forSite ? 'Same as all sites'|t('livehand-seo') : (targetType == 'site' ? 'Plugin default'|t('livehand-seo') : 'Site default'|t('livehand-seo')) %}
+
+{% if forSite %}
+    <div class="readable" data-lh-seo-for-site>
+        <p>{{ 'These values are for {site} only. Blank fields use the values for all sites. Structured data is the same on every site.'|t('livehand-seo', { site: forSite.name|t('site') }) }}</p>
+    </div>
+    <hr>
+{% elseif overrideSites ?? [] %}
+    <div class="readable" data-lh-seo-override-sites>
+        <p class="light">{{ 'Some sites set their own values on top of these: {sites}. Choose a site in the menu above to see them.'|t('livehand-seo', { sites: overrideSites|map(s => s.name|t('site'))|join(', ') }) }}</p>
+    </div>
+{% endif %}
+
+<div id="lh-seo-tab-text">
+{% if copyUrl ?? null %}
+    <p data-lh-seo-copy-link>
+        <a href="{{ cpUrl(copyUrl) }}">{{ 'Copy these defaults to other sites'|t('livehand-seo') }}</a>
+        <span class="light">{{ '(save your changes first)'|t('livehand-seo') }}</span>
+    </p>
+{% endif %}
+
+{% if targetType == 'site' %}
+    {{ forms.textField({
+        label: 'Site name in titles'|t('livehand-seo'),
+        instructions: 'What {siteName} gives in titles, and the site name in social shares and structured data. Leave blank to use the site’s name from Settings → Sites.'|t('livehand-seo', { siteName: '`{site.name}`' }),
+        id: 'defaults-siteName',
+        name: 'defaults[siteName]',
+        value: values.siteName ?? '',
+        placeholder: siteName,
+        maxlength: 100,
+        errors: errors.siteName is defined ? [errors.siteName] : [],
+        disabled: readOnly,
+    }) }}
+{% endif %}
+
+{#
+    `empty` says what a page gets when the field ends up with no value, so
+    the example never claims there's an inherited value when there isn't.
+#}
+{% set templateFields = [
+    { key: 'title', label: 'SEO title'|t('livehand-seo'), multiline: false,
+      empty: 'No title.'|t('livehand-seo') },
+    { key: 'description', label: 'SEO description'|t('livehand-seo'), multiline: true,
+      empty: 'No description: search engines will pick text from the page.'|t('livehand-seo') },
+    { key: 'ogTitle', label: 'Social title'|t('livehand-seo'), multiline: false,
+      empty: 'Uses the page’s title.'|t('livehand-seo') },
+    { key: 'ogDescription', label: 'Social description'|t('livehand-seo'), multiline: true,
+      empty: 'Uses the page’s meta description.'|t('livehand-seo') },
+] %}
+
+{% macro templateField(field, values, inherited, inheritNote, errors, example, examples, readOnly) %}
+    {% import '_includes/forms.twig' as forms %}
+    {% set id = 'defaults-' ~ field.key %}
+    {% set inputConfig = {
+        id: id,
+        name: 'defaults[' ~ field.key ~ ']',
+        value: values[field.key] ?? '',
+        placeholder: inherited[field.key] ?? '',
+        class: 'code',
+        disabled: readOnly,
+        describedBy: example ? id ~ '-example' : null,
+    } %}
+    {% set input = field.multiline
+        ? forms.textarea(inputConfig|merge({ rows: 2 }))
+        : forms.text(inputConfig) %}
+    {#
+        The example is entry content, so it's rendered here with escaping,
+        not through the field's tip (which allows HTML).
+    #}
+    {% if example %}
+        {% set rendered = examples[field.key] ?? '' %}
+        {% set input %}
+            {{ input }}
+            {#
+                Updated as the template is typed (the script at the end).
+                One of the four spans shows: the example, or why there's none.
+            #}
+            {% set hasOwn = (values[field.key] ?? '')|trim != '' %}
+            {% set hasInherited = (inherited[field.key] ?? '')|trim != '' %}
+            {% set state = rendered != '' ? 'text' : (hasOwn and hasInherited ? 'inherited' : (hasOwn or hasInherited ? 'empty' : 'unset')) %}
+            <p id="{{ id }}-example" class="lh-seo-example" data-lh-seo-example="{{ field.key }}" data-lh-seo-example-inherits="{{ hasInherited ? '1' : '0' }}">
+                <span class="lh-seo-example__label">{{ 'Example from “{title}”:'|t('livehand-seo', { title: example.title ?? example.id }) }}</span>
+                <span data-lh-seo-example-state="text"{{ state != 'text' ? ' hidden' }}>{{ rendered }}</span>
+                {# Blank output means "no opinion", so the inherited template applies. #}
+                <span class="light" data-lh-seo-example-state="inherited"{{ state != 'inherited' ? ' hidden' }}>{{ 'Empty for this entry, so the inherited value is used.'|t('livehand-seo') }}</span>
+                <span class="light" data-lh-seo-example-state="empty"{{ state != 'empty' ? ' hidden' }}>{{ 'Empty for this entry.'|t('livehand-seo') }} {{ field.empty }}</span>
+                <span class="light" data-lh-seo-example-state="unset"{{ state != 'unset' ? ' hidden' }}>{{ 'Not set.'|t('livehand-seo') }} {{ field.empty }}</span>
+            </p>
+        {% endset %}
+    {% endif %}
+    {{ forms.field({
+        label: field.label,
+        instructions: inheritNote,
+        id: id,
+        errors: errors[field.key] is defined ? [errors[field.key]] : [],
+    }, input) }}
+{% endmacro %}
+
+{% for field in templateFields|filter(f => f.key in ['title', 'description']) %}
+    {{ _self.templateField(field, values, inherited, inheritNote, errors, example, examples, readOnly) }}
+{% endfor %}
+
+<details class="lh-seo-help">
+    <summary>{{ 'How templates work'|t('livehand-seo') }}</summary>
+    <dl>
+        <dt><code>{entry.title}</code></dt>
+        <dd>{{ 'Any entry field by handle, e.g. {example}.'|t('livehand-seo', { example: '<code>{entry.summary}</code>' })|raw }} {{ 'An assets field gives its first file’s URL; entries, categories, tags and users fields their titles; checkboxes and multi-select fields the chosen labels; a table one row per line.'|t('livehand-seo') }}
+            {%- if targetType == 'categoryGroup' %} {{ 'Here, {entry} is the category.'|t('livehand-seo', { entry: '<code>entry</code>' })|raw }}{% endif %}
+            {%- if entryNote ?? null %} {{ entryNote|raw }}{% endif %}</dd>
+        <dt><code>{site.name}</code></dt>
+        <dd>{{ 'Also {list}.'|t('livehand-seo', { list: '<code>{site.language}</code>, <code>{site.handle}</code>, <code>{site.baseUrl}</code>' })|raw }}</dd>
+        <dt><code>{entry.summary ?? entry.title}</code></dt>
+        <dd>{{ 'The first value that isn’t empty.'|t('livehand-seo') }}</dd>
+        <dt><code>{entry.summary|truncate(155)}</code></dt>
+        <dd>{{ 'Filters: {list}.'|t('livehand-seo', { list: '<code>truncate(n)</code>, <code>lower</code>, <code>upper</code>, <code>trim</code>, <code>prefix(": ")</code>, <code>suffix(" – ")</code>' })|raw }} {{ 'Prefix and suffix are only added when there is a value.'|t('livehand-seo') }}</dd>
+        <dt><code>{{ '{{' }}</code> <code>{{ '}}' }}</code></dt>
+        <dd>{{ 'Literal braces.'|t('livehand-seo') }}</dd>
+    </dl>
+</details>
+</div>
+
+{% set inheritOption = { label: inheritOptionLabel, value: '' } %}
+
+<div id="lh-seo-tab-social" class="hidden">
+{% for field in templateFields|filter(f => f.key in ['ogTitle', 'ogDescription']) %}
+    {{ _self.templateField(field, values, inherited, inheritNote, errors, example, examples, readOnly) }}
+{% endfor %}
+
+<h2>{{ 'Social image'|t('livehand-seo') }}</h2>
+
+{% if targetType != 'site' %}
+    {{ forms.selectField({
+        label: 'Image from a field'|t('livehand-seo'),
+        instructions: 'The first image in this field. When the field is empty, the image below is used.'|t('livehand-seo'),
+        id: 'defaults-ogImageField',
+        name: 'defaults[ogImageField]',
+        options: [{ label: forSite ? 'Same as all sites'|t('livehand-seo') : 'None'|t('livehand-seo'), value: '' }]
+            |merge(imageFields|map((name, handle) => { label: name ~ ' (' ~ handle ~ ')', value: handle })|values),
+        value: values.ogImageField ?? '',
+        errors: errors.ogImageField is defined ? [errors.ogImageField] : [],
+        disabled: readOnly or not imageFields,
+        tip: (sourceImageNote ?? null) ? sourceImageNote : (imageFields ? null : 'Add an assets field to the field layout to use its images.'|t('livehand-seo')),
+    }) }}
+{% endif %}
+
+{{ forms.elementSelectField({
+    label: targetType == 'site' ? 'Default image'|t('livehand-seo') : 'Image'|t('livehand-seo'),
+    instructions: targetType == 'site'
+        ? 'Shared on social media for pages with no image of their own.'|t('livehand-seo')
+        : (forSite ? 'Leave blank to use the image for all sites. A page’s SEO field can set its own.'|t('livehand-seo') : 'Leave blank to use the site default’s image. A page’s SEO field can set its own.'|t('livehand-seo')),
+    id: 'defaults-ogImage',
+    name: 'defaults[ogImage]',
+    elementType: 'craft\\elements\\Asset',
+    criteria: { kind: ['image'] },
+    selectionLabel: 'Choose an image'|t('livehand-seo'),
+    limit: 1,
+    elements: image ? [image] : [],
+    errors: errors.ogImage is defined ? [errors.ogImage] : [],
+    disabled: readOnly,
+}) }}
+<p class="light">{{ 'Cropped to 1200 × 630 around the image’s focal point.'|t('livehand-seo') }}</p>
+
+<hr>
+
+{{ forms.selectField({
+    label: 'Open Graph type'|t('livehand-seo'),
+    instructions: 'What kind of thing social networks treat the page as when it’s shared. Most pages are “website”; posts are “article”.'|t('livehand-seo'),
+    id: 'defaults-ogType',
+    name: 'defaults[ogType]',
+    options: [inheritOption]|merge(['website', 'article', 'profile', 'book']|map(t => { label: t, value: t })),
+    value: values.ogType ?? '',
+    errors: errors.ogType is defined ? [errors.ogType] : [],
+    disabled: readOnly,
+}) }}
+
+{{ forms.selectField({
+    label: 'X card'|t('livehand-seo'),
+    instructions: 'How a link to the page looks when shared on X. The default picks a large image card when there’s a social image.'|t('livehand-seo'),
+    id: 'defaults-twitterCard',
+    name: 'defaults[twitterCard]',
+    options: [
+        inheritOption,
+        { label: 'Summary'|t('livehand-seo'), value: 'summary' },
+        { label: 'Summary with large image'|t('livehand-seo'), value: 'summary_large_image' },
+    ],
+    value: values.twitterCard ?? '',
+    errors: errors.twitterCard is defined ? [errors.twitterCard] : [],
+    disabled: readOnly,
+}) }}
+
+</div>
+
+<div id="lh-seo-tab-visibility" class="hidden">
+{% set triState = [
+    inheritOption,
+    { label: 'Yes'|t('livehand-seo'), value: '1' },
+    { label: 'No'|t('livehand-seo'), value: '0' },
+] %}
+{# Switches a page source turns on (or off) unless set here: blank shows its default. #}
+{% set sourceFlags = sourceFlags ?? {} %}
+{% set flagOptions = {} %}
+{% for key in ['noindex', 'nofollow', 'excludeFromSitemap', 'excludeFromMarkdown'] %}
+    {% set flagOptions = flagOptions|merge({ (key): sourceFlags[key] is defined and not forSite
+        ? [{ label: (sourceFlags[key] ? 'Default (Yes)' : 'Default (No)')|t('livehand-seo'), value: '' }]|merge(triState|slice(1))
+        : triState }) %}
+{% endfor %}
+{% if sourceFlags and (sourceFlagsNote ?? null) %}
+    <p class="light" data-lh-seo-source-flags>{{ sourceFlagsNote }}</p>
+{% endif %}
+
+{{ forms.selectField({
+    label: 'Hide from search engines (noindex)'|t('livehand-seo'),
+    id: 'defaults-noindex',
+    name: 'defaults[noindex]',
+    options: flagOptions.noindex,
+    value: values.noindex is defined ? (values.noindex ? '1' : '0') : '',
+    disabled: readOnly,
+}) }}
+
+{{ forms.selectField({
+    label: 'Don’t follow links (nofollow)'|t('livehand-seo'),
+    id: 'defaults-nofollow',
+    name: 'defaults[nofollow]',
+    options: flagOptions.nofollow,
+    value: values.nofollow is defined ? (values.nofollow ? '1' : '0') : '',
+    disabled: readOnly,
+}) }}
+
+{{ forms.selectField({
+    label: 'Leave out of the sitemap'|t('livehand-seo'),
+    instructions: 'Pages hidden from search engines, or whose canonical URL points elsewhere, are always left out.'|t('livehand-seo'),
+    id: 'defaults-excludeFromSitemap',
+    name: 'defaults[excludeFromSitemap]',
+    options: flagOptions.excludeFromSitemap,
+    value: values.excludeFromSitemap is defined ? (values.excludeFromSitemap ? '1' : '0') : '',
+    disabled: readOnly,
+}) }}
+
+{{ forms.selectField({
+    label: 'No Markdown version'|t('livehand-seo'),
+    instructions: 'Markdown versions of pages and llms-full.txt, if you turned them on, are made from fields, not by rendering the template, so a login check in the template doesn’t stop them. Choose Yes for pages only some visitors may see, such as members-only pages. Paywalled pages and pages hidden from search engines never get one.'|t('livehand-seo'),
+    id: 'defaults-excludeFromMarkdown',
+    name: 'defaults[excludeFromMarkdown]',
+    options: flagOptions.excludeFromMarkdown,
+    value: values.excludeFromMarkdown is defined ? (values.excludeFromMarkdown ? '1' : '0') : '',
+    disabled: readOnly,
+}) }}
+
+</div>
+
+{% if not forSite %}
+<div id="lh-seo-tab-schema" class="hidden">
+{% if not structuredDataEnabled %}
+    <p class="warning has-icon">
+        <span class="icon" aria-hidden="true"></span>
+        <span>{{ 'Structured data is turned off in the plugin settings, so these settings have no effect.'|t('livehand-seo') }}{% include 'livehand-seo/_settings-link' %}</span>
+    </p>
+{% endif %}
+
+{# A page source's groups: its content type unless set otherwise (Commerce: products, with the price and stock filled in). #}
+{% set defaultEntity = entityTypes ? (defaultEntity ?? null) : null %}
+{% set sourceFilled = sourceFilled ?? {} %}
+{% set entityOptions = entityTypes ? [{ optgroup: 'Things the page is about'|t('livehand-seo') }]|merge(entityTypes|map(e => { label: e.label, value: e.type })) : [] %}
+{{ forms.selectField({
+    label: 'Content type'|t('livehand-seo'),
+    instructions: targetType == 'site'
+        ? 'What most pages on this site are. Entry types can override it.'|t('livehand-seo')
+        : 'Articles and blog posts get an article description with dates, authors and the social image, which Google uses for article results. Products, events, recipes, jobs, videos, apps, courses, datasets, services and profiles get their own description, from the fields you choose below.'|t('livehand-seo'),
+    id: 'defaults-schemaType',
+    name: 'defaults[schemaType]',
+    options: [
+        { label: targetType == 'site' ? 'Default (web page)'|t('livehand-seo') : (defaultEntity ? defaultEntityLabel : inheritOptionLabel), value: '' },
+        { label: 'Web page'|t('livehand-seo'), value: 'WebPage' },
+        { label: 'Article'|t('livehand-seo'), value: 'Article' },
+        { label: 'Blog post'|t('livehand-seo'), value: 'BlogPosting' },
+        { label: 'News article'|t('livehand-seo'), value: 'NewsArticle' },
+        { label: 'About page'|t('livehand-seo'), value: 'AboutPage' },
+        { label: 'Contact page'|t('livehand-seo'), value: 'ContactPage' },
+        { label: 'Collection page (lists other pages)'|t('livehand-seo'), value: 'CollectionPage' },
+    ]|merge(entityOptions),
+    value: values.schemaType ?? '',
+    errors: errors.schemaType is defined ? [errors.schemaType] : [],
+    disabled: readOnly,
+}) }}
+
+{% for entity in entityTypes %}
+    {% set selected = ((values.schemaType ?? '') ?: defaultEntity) == entity.type %}
+    <fieldset class="lh-seo-entity" data-lh-seo-entity="{{ entity.type }}"{{ not selected ? ' hidden' }}>
+        <legend class="h3">{{ '{type} details'|t('livehand-seo', { type: entity.label }) }}</legend>
+        <p class="light">{{ 'Choose the field each value comes from, or “Custom…” for a template with the same tokens as titles and descriptions, such as'|t('livehand-seo') }} <code>{entry.price}</code>. {{ 'Only fields that fit are listed: dates for dates, assets for images, numbers and money for prices. Date fields come out in the format Google expects. Values left empty are left out, or taken from the page where it says so.'|t('livehand-seo') }}</p>
+        {% if sourceFilled[entity.type] is defined and sourceFilledNote %}
+            <p class="light" data-lh-seo-store-filled>{{ sourceFilledNote }}</p>
+        {% endif %}
+        {# Required details first; the rest under a disclosure unless filled in. #}
+        {% set requiredHtml = '' %}
+        {% set moreHtml = '' %}
+        {% for property in entity.properties %}
+            {% set propertyHtml %}
+            {% set id = 'defaults-schema-' ~ entity.type ~ '-' ~ property.path|replace({'.': '-'}) %}
+            {% set name = 'defaults[schemaProperties][' ~ entity.type ~ '][' ~ property.path ~ ']' %}
+            {% set value = selected ? (schemaProperties[property.path] ?? '') : '' %}
+            {% set error = selected ? errors['schemaProperties.' ~ property.path] ?? null : null %}
+            {% set fromStore = (sourceFilled[entity.type] ?? {})[property.path] ?? null %}
+            {% set instructions = fromStore ? 'If empty: {fallback}.'|t('livehand-seo', { fallback: fromStore }) : [
+                property.need.value == 'required' ? 'Google requires it.'|t('livehand-seo') : (property.need.value == 'recommended' ? 'Google recommends it.'|t('livehand-seo') : null),
+                property.help ? property.help|t('livehand-seo') : null,
+                property.fallback ? 'If empty: {fallback}.'|t('livehand-seo', { fallback: property.fallback|t('livehand-seo')|lower }) : null,
+            ]|filter|join(' ') %}
+            {% if property.kind.value == 'choice' %}
+                {{ forms.selectField({
+                    label: property.label|t('livehand-seo'),
+                    instructions: instructions,
+                    id: id,
+                    name: name,
+                    options: [{ label: '—', value: '' }]|merge(property.choices|map((label, key) => { label: label|t('livehand-seo'), value: key })|values),
+                    value: value,
+                    errors: error ? [error] : [],
+                    disabled: readOnly,
+                }) }}
+            {% else %}
+                {#
+                    A field picker: each fitting field is picked as its token
+                    ({entry.handle}), written into the text box; "Custom" shows
+                    the box for any template. Without JavaScript the box works alone.
+                #}
+                {# The page's own URL fits URL properties, but not images. #}
+                {% set isImage = property.path in ['image', 'thumbnailUrl'] %}
+                {% set fitting = (mappableFields ?? [])|filter(f => property.kind.value in f.kinds and not (isImage and f.token == '{entry.url}')) %}
+                {% set trimmed = value|trim %}
+                {% set picked = trimmed == '' ? '' : (fitting|filter(f => f.token == trimmed)|length ? trimmed : '__custom') %}
+                {% set pickOptions = [{ label: '—'|t('livehand-seo'), value: '' }]
+                    |merge(fitting|map(f => { label: f.label, value: f.token }))
+                    |merge([{ label: 'Custom…'|t('livehand-seo'), value: '__custom' }]) %}
+                {% set textConfig = { id: id, name: name, value: value, class: ['code', 'lh-seo-pick__custom'], disabled: readOnly, inputAttributes: { aria: { label: 'Custom value for {property}'|t('livehand-seo', { property: property.label|t('livehand-seo') }) } } } %}
+                {% set input %}
+                    <div class="lh-seo-pick" data-lh-seo-pick>
+                        {{ forms.select({
+                            id: id ~ '-pick',
+                            options: pickOptions,
+                            value: picked,
+                            disabled: readOnly,
+                            inputAttributes: { aria: { label: 'Where {property} comes from'|t('livehand-seo', { property: property.label|t('livehand-seo') }) }, data: { 'lh-seo-pick-select': true } },
+                        }) }}
+                        <div data-lh-seo-pick-custom{{ picked != '__custom' ? ' hidden' }}>
+                            {{ property.kind.value in ['lines', 'steps'] ? forms.textarea(textConfig|merge({ rows: 2 })) : forms.text(textConfig) }}
+                        </div>
+                    </div>
+                {% endset %}
+                {{ forms.field({
+                    label: property.label|t('livehand-seo'),
+                    instructions: instructions,
+                    id: id ~ '-pick',
+                    errors: error ? [error] : [],
+                }, input) }}
+            {% endif %}
+            {% endset %}
+            {% if property.need.value == 'required' or value|trim != '' or error %}
+                {% set requiredHtml = requiredHtml ~ propertyHtml %}
+            {% else %}
+                {% set moreHtml = moreHtml ~ propertyHtml %}
+            {% endif %}
+        {% endfor %}
+        {{ requiredHtml|raw }}
+        {% if moreHtml|trim %}
+            <details class="lh-seo-more" data-lh-seo-more>
+                <summary>{{ 'Recommended and optional details'|t('livehand-seo') }}</summary>
+                {{ moreHtml|raw }}
+            </details>
+        {% endif %}
+        {#
+            Lists built from a field's rows: the field, then the column (a
+            block's sub-field, a table's column) for each part of an item.
+            Columns are grouped by field; only the chosen field's are shown.
+        #}
+        {% for list in entity.lists %}
+            {% set listId = 'defaults-schema-' ~ entity.type ~ '-list-' ~ list.path %}
+            {% set listName = 'defaults[schemaLists][' ~ entity.type ~ '][' ~ list.path ~ ']' %}
+            {% set mapping = selected ? (schemaLists[list.path] ?? null) : null %}
+            {% set listError = selected ? errors['schemaLists.' ~ list.path] ?? null : null %}
+            <div class="lh-seo-list" data-lh-seo-list>
+                {% if listFields is empty %}
+                    {{ forms.field({
+                        label: list.label|t('livehand-seo'),
+                        instructions: 'Add a Matrix or table field to this entry type to build this list from its rows.'|t('livehand-seo'),
+                    }, '') }}
+                {% else %}
+                    {{ forms.selectField({
+                        label: list.label|t('livehand-seo'),
+                        instructions: [
+                            list.need.value == 'required' ? 'Google requires it.'|t('livehand-seo') : null,
+                            list.help ? list.help|t('livehand-seo') : null,
+                        ]|filter|join(' '),
+                        id: listId ~ '-field',
+                        name: listName ~ '[field]',
+                        options: [{ label: '—'|t('livehand-seo'), value: '' }]|merge(listFields|map((f, handle) => { label: f.name, value: handle })|values),
+                        value: mapping.field ?? '',
+                        errors: listError ? [listError] : [],
+                        disabled: readOnly,
+                        inputAttributes: { data: { 'lh-seo-list-field': true } },
+                    }) }}
+                    <div class="lh-seo-list__items" data-lh-seo-list-items{{ (mapping.field ?? '') == '' ? ' hidden' }}>
+                        {% for item in list.properties %}
+                            {% set itemId = listId ~ '-' ~ item.path|replace({'.': '-'}) %}
+                            {% set itemValue = (mapping.items ?? {})[item.path] ?? '' %}
+                            {% set itemError = selected ? errors['schemaLists.' ~ list.path ~ '.items.' ~ item.path] ?? null : null %}
+                            {% set input %}
+                                <div class="select">
+                                    <select id="{{ itemId }}" name="{{ listName }}[items][{{ item.path }}]"{{ readOnly ? ' disabled' }}>
+                                        <option value="">—</option>
+                                        {% for handle, f in listFields %}
+                                            <optgroup label="{{ f.name }}" data-lh-seo-list-columns="{{ handle }}">
+                                                {% for column, columnName in f.columns %}
+                                                    <option value="{{ column }}"{{ (mapping.field ?? '') == handle and itemValue == column ? ' selected' }}>{{ columnName }}</option>
+                                                {% endfor %}
+                                            </optgroup>
+                                        {% endfor %}
+                                    </select>
+                                </div>
+                            {% endset %}
+                            {{ forms.field({
+                                label: '{list}: {part}'|t('livehand-seo', { list: list.label|t('livehand-seo'), part: item.label|t('livehand-seo') }),
+                                instructions: item.need.value == 'required' ? 'Each item needs it.'|t('livehand-seo') : null,
+                                id: itemId,
+                                errors: itemError ? [itemError] : [],
+                            }, input) }}
+                        {% endfor %}
+                    </div>
+                {% endif %}
+            </div>
+        {% endfor %}
+    </fieldset>
+{% endfor %}
+{% if entityTypes %}
+    {% js %}
+    (() => {
+        const select = document.getElementById('defaults-schemaType');
+        const fallback = {{ (defaultEntity ?? '')|json_encode|raw }};
+        const show = () => document.querySelectorAll('[data-lh-seo-entity]').forEach((el) => { el.hidden = el.dataset.lhSeoEntity !== (select.value || fallback); });
+        select?.addEventListener('change', show);
+        // Lists: a field's columns only, and none until a field is chosen.
+        document.querySelectorAll('[data-lh-seo-list]').forEach((list) => {
+            const field = list.querySelector('[data-lh-seo-list-field]');
+            const items = list.querySelector('[data-lh-seo-list-items]');
+            const sync = () => {
+                items.hidden = !field.value;
+                items.querySelectorAll('select').forEach((select) => {
+                    select.querySelectorAll('optgroup').forEach((group) => {
+                        const mine = group.dataset.lhSeoListColumns === field.value;
+                        group.hidden = !mine;
+                        group.disabled = !mine;
+                    });
+                    if (select.selectedOptions[0]?.parentElement?.disabled) {
+                        select.value = '';
+                    }
+                });
+            };
+            field?.addEventListener('change', sync);
+            if (field) {
+                sync();
+            }
+        });
+        // Field pickers: a field writes its token into the box; Custom shows the box.
+        document.querySelectorAll('[data-lh-seo-pick]').forEach((pick) => {
+            const choice = pick.querySelector('[data-lh-seo-pick-select]');
+            const custom = pick.querySelector('[data-lh-seo-pick-custom]');
+            const box = custom?.querySelector('input, textarea');
+            choice?.addEventListener('change', () => {
+                const isCustom = choice.value === '__custom';
+                custom.hidden = !isCustom;
+                if (!isCustom) {
+                    box.value = choice.value;
+                } else {
+                    box.focus();
+                }
+            });
+        });
+    })();
+    {% endjs %}
+{% endif %}
+
+{% if paywallAvailable ?? false %}
+    {% set paywallOptions = [
+        { label: inheritOptionLabel, value: '' },
+        { label: 'No'|t('livehand-seo'), value: 'no' },
+        { label: 'Yes, every page'|t('livehand-seo'), value: 'yes' },
+    ]|merge((switchFields ?? {})|map((name, handle) => { label: 'Yes, when “{field}” is on'|t('livehand-seo', { field: name|t('site') }), value: 'field:' ~ handle })|values) %}
+    {{ forms.selectField({
+        label: 'Paywalled content'|t('livehand-seo'),
+        instructions: 'For content only subscribers or members can read. It tells Google which parts are paywalled, so showing Google the full text isn’t taken for cloaking.'|t('livehand-seo')
+            ~ (targetType != 'site' ? ' ' ~ 'To paywall some entries only, add a Lightswitch field to this entry type and choose it here.'|t('livehand-seo') : ''),
+        id: 'defaults-paywall',
+        name: 'defaults[paywall]',
+        options: paywallOptions,
+        value: values.paywall ?? '',
+        errors: errors.paywall is defined ? [errors.paywall] : [],
+        disabled: readOnly,
+    }) }}
+    {{ forms.textField({
+        label: 'Paywalled sections'|t('livehand-seo'),
+        instructions: 'The CSS classes of the parts your templates hide from non-subscribers, like `.premium`. Leave empty when the whole page is paywalled.'|t('livehand-seo') ~ ' ' ~ inheritNote,
+        id: 'defaults-paywallSections',
+        name: 'defaults[paywallSections]',
+        value: values.paywallSections ?? '',
+        placeholder: inherited.paywallSections ?? '',
+        class: ['code'],
+        errors: errors.paywallSections is defined ? [errors.paywallSections] : [],
+        disabled: readOnly,
+    }) }}
+{% endif %}
+
+{% if targetType != 'site' %}
+    {{ forms.textareaField({
+        label: 'Custom JSON-LD'|t('livehand-seo'),
+        instructions: (targetType == 'categoryGroup' ? 'Extra structured data for every category in this group.'|t('livehand-seo') : ((jsonLdNote ?? null) ?: 'Extra structured data for every entry of this type, such as an Event or a Product.'|t('livehand-seo'))) ~ ' ' ~ 'One object, a list, or an object with `@graph`. Text values can use the same tokens as titles and descriptions, like `{entry.title}`; date fields come out in the format Google expects.'|t('livehand-seo'),
+        id: 'defaults-jsonLd',
+        name: 'defaults[jsonLd]',
+        value: values.jsonLd ?? '',
+        placeholder: '{"@type": "Event", "name": "{entry.title}", "startDate": "{entry.startDate}"}',
+        class: ['code'],
+        rows: 8,
+        errors: errors.jsonLd is defined ? [errors.jsonLd] : [],
+        disabled: readOnly,
+    }) }}
+{% endif %}
+
+{% if schema and example %}
+    <details class="lh-seo-schema">
+        <summary>{{ 'What “{title}” outputs: {types}'|t('livehand-seo', { title: example.title ?? example.id, types: schema.types|join(', ') }) }}</summary>
+        <p class="light">{{ 'As saved. Save to see changes here.'|t('livehand-seo') }}</p>
+        {% include 'livehand-seo/_schema-issues' with { issues: schema.issues } only %}
+        <pre class="lh-seo-json"><code>{{ schema.json }}</code></pre>
+    </details>
+{% endif %}
+</div>
+{% endif %}
+
+{% if targetType == 'site' %}
+<div id="lh-seo-tab-verification" class="hidden">
+    <p class="light">{{ 'Codes that prove you own the site, for each service’s webmaster tools. Paste the code, or the whole <meta> tag the service shows. They go on this site’s home page only, where each service looks.'|t('livehand-seo') }}</p>
+    {% for service, label in {
+        google: 'Google Search Console'|t('livehand-seo'),
+        bing: 'Bing Webmaster Tools'|t('livehand-seo'),
+        pinterest: 'Pinterest'|t('livehand-seo'),
+        facebook: 'Facebook (domain verification)'|t('livehand-seo'),
+        yandex: 'Yandex Webmaster'|t('livehand-seo'),
+    } %}
+        {{ forms.textField({
+            label: label,
+            id: 'defaults-verification-' ~ service,
+            name: 'defaults[verification][' ~ service ~ ']',
+            value: values.verification[service] ?? '',
+            class: ['code'],
+            errors: errors['verification.' ~ service] is defined ? [errors['verification.' ~ service]] : [],
+            disabled: readOnly,
+        }) }}
+    {% endfor %}
+</div>
+{% endif %}
+
+{% js %}
+// Open the first tab with an error, so a refused save shows why.
+(function () {
+    var tab = document.querySelector('#tabs a.error');
+    if (tab) { tab.click(); }
+})();
+{% endjs %}
+
+{% if example and not readOnly %}
+{% js %}
+// The examples follow the templates as they're typed, as in Setup. Nothing is saved.
+(function () {
+    var keys = ['title', 'description', 'ogTitle', 'ogDescription'];
+    var input = function (key) { return document.getElementById('defaults-' + key); };
+    var timer = null;
+    var pending = 0;
+    var refresh = function () {
+        var data = { targetType: {{ targetType|json_encode|raw }}, targetUid: {{ targetUid|json_encode|raw }}, exampleId: {{ example.id|json_encode|raw }}, exampleSiteId: {{ example.siteId|json_encode|raw }}, forSiteUid: {{ (forSite.uid ?? '')|json_encode|raw }}, defaults: {} };
+        keys.forEach(function (key) { var field = input(key); if (field) { data.defaults[key] = field.value; } });
+        var request = ++pending;
+        Craft.sendActionRequest('POST', 'livehand-seo/defaults/preview', { data: data }).then(function (response) {
+            if (request !== pending) { return; } // a newer one is on its way
+            keys.forEach(function (key) {
+                var example = document.querySelector('[data-lh-seo-example="' + key + '"]');
+                var field = input(key);
+                if (!example || !field || (response.data.invalid || []).indexOf(key) !== -1) { return; }
+                var text = response.data.examples[key] || '';
+                var own = field.value.trim() !== '';
+                var inherits = example.dataset.lhSeoExampleInherits === '1';
+                var state = text !== '' ? 'text' : (own && inherits ? 'inherited' : (own || inherits ? 'empty' : 'unset'));
+                example.querySelectorAll('[data-lh-seo-example-state]').forEach(function (span) {
+                    span.hidden = span.dataset.lhSeoExampleState !== state;
+                });
+                example.querySelector('[data-lh-seo-example-state="text"]').textContent = text;
+            });
+        }).catch(function () {});
+    };
+    keys.forEach(function (key) {
+        var field = input(key);
+        if (!field || !document.querySelector('[data-lh-seo-example="' + key + '"]')) { return; }
+        field.addEventListener('input', function () {
+            clearTimeout(timer);
+            timer = setTimeout(refresh, 300);
+        });
+    });
+})();
+{% endjs %}
+{% endif %}
+
+{% css %}
+.lh-seo-more { margin: 12px 0; }
+.lh-seo-more > summary { cursor: pointer; color: var(--link-color); margin-bottom: 12px; }
+.lh-seo-schema summary { cursor: pointer; color: var(--link-color); }
+.lh-seo-entity { margin: 24px 0; padding: 0; border: 0; }
+.lh-seo-entity legend { margin-bottom: 6px; }
+.lh-seo-pick [data-lh-seo-pick-custom] { margin-top: 6px; }
+.lh-seo-list__items { margin-left: 24px; }
+.lh-seo-json { background: var(--gray-050); border-radius: var(--small-border-radius); padding: 12px; overflow-x: auto; font-size: 12px; max-height: 480px; }
+.lh-seo-example { margin: 6px 0 0; color: var(--medium-text-color); font-size: 12px; }
+.lh-seo-example__label { font-weight: 600; }
+.lh-seo-help { margin: 0 0 24px; }
+.lh-seo-help summary { cursor: pointer; color: var(--link-color); }
+.lh-seo-help dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin-top: 12px; }
+.lh-seo-help dd { margin: 0; }
+{% endcss %}

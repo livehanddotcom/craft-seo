@@ -1,0 +1,52 @@
+{#
+    Setup → Check the live site: runs the Doctor, which fetches the site the
+    way a crawler does. Variables: summary (Doctor::summary()) or null,
+    running, baseUrl, nextUrl.
+#}
+<p>{{ 'The Doctor fetches your live pages, robots.txt and sitemaps the way a crawler does, and checks that they serve what the plugin outputs. It catches templates without the SEO tags, caches serving old copies and server rules that hide pages from search engines.'|t('livehand-seo') }}</p>
+<p class="light">{{ 'It checks {url}. On a local or staging copy that crawlers can’t reach, run it again after going live.'|t('livehand-seo', { url: baseUrl }) }}</p>
+
+<div data-lh-seo-setup-doctor>
+    {% if running %}
+        <p role="status" data-lh-seo-setup-doctor-running><span class="spinner" aria-hidden="true"></span> {{ 'Checking the live site… This page updates when it’s done.'|t('livehand-seo') }}</p>
+    {% elseif summary %}
+        <p data-lh-seo-setup-doctor-summary>
+            {{ 'Last checked {date}: {ok} OK, {problem} with problems, {broken} broken.'|t('livehand-seo', {
+                date: summary.dateFinished|datetime('short'),
+                ok: summary.ok,
+                problem: summary.problem,
+                broken: summary.broken,
+            }) }}
+            <a href="{{ cpUrl('livehand/seo/doctor') }}">{{ 'See the report'|t('livehand-seo') }}</a>
+        </p>
+    {% endif %}
+
+    <form method="post" accept-charset="UTF-8" class="lh-seo-setup-doctor-actions">
+        {{ csrfInput() }}
+        {{ actionInput('livehand-seo/doctor/run') }}
+        {{ redirectInput('livehand/seo/setup/doctor') }}
+        <button type="submit" class="btn{{ summary ? '' : ' submit' }}"{{ running ? ' disabled' }}>{{ (summary ? 'Run again' : 'Run the Doctor')|t('livehand-seo') }}</button>
+    </form>
+</div>
+
+{% css %}
+.lh-seo-setup-doctor-actions { display: flex; gap: 8px; margin-top: 1em; }
+{% endcss %}
+
+{% if running %}
+{% js %}
+(function () {
+    // Reload when the queued run has finished, to show its result.
+    var timer = setInterval(function () {
+        Craft.sendActionRequest('GET', 'livehand-seo/doctor/status')
+            .then(function (response) {
+                if (!response.data.running) {
+                    clearInterval(timer);
+                    window.location.reload();
+                }
+            })
+            .catch(function () { clearInterval(timer); });
+    }, 3000);
+})();
+{% endjs %}
+{% endif %}

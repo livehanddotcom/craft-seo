@@ -1,0 +1,319 @@
+{#
+    LiveHand → AI traffic: requests from known crawlers and visits AI
+    assistants referred, for the chosen period against the one before.
+#}
+{% extends '_layouts/cp.twig' %}
+
+{% set title = 'AI traffic'|t('livehand-seo') %}
+{% set selectedSubnavItem = 'seo-ai-traffic' %}
+{% set crumbs = [
+    { label: livehandSeoName, url: cpUrl('livehand') },
+] %}
+{% set siteCrumb = livehandSeoSiteCrumb(sites, site, { allSites: true }) %}
+{% if siteCrumb %}{% set crumbs = crumbs|unshift(siteCrumb) %}{% endif %}
+
+{#- Visits are better up; crawler requests aren't good or bad either way, so they're shown neutral. -#}
+{% macro change(current, previous, neutral = false) %}
+    {%- if previous == 0 and current > 0 -%}
+        <span class="lh-seo-ai-change{{ not neutral ? ' up' }}">{{ 'new'|t('livehand-seo') }}</span>
+    {%- elseif previous > 0 -%}
+        {%- set pct = ((current - previous) / previous * 100)|round -%}
+        <span class="lh-seo-ai-change {{ not neutral ? (pct > 0 ? 'up' : (pct < 0 ? 'down')) }}">{{ pct > 0 ? '+' }}{{ pct == 0 ? '±0' : pct|number }}%</span>
+    {%- endif -%}
+{% endmacro %}
+
+{% block content %}
+    {% set kindLabels = {
+        page: 'Pages'|t('livehand-seo'),
+        markdown: 'Markdown'|t('livehand-seo'),
+        llms: 'llms.txt'|t('livehand-seo'),
+        robots: 'robots.txt'|t('livehand-seo'),
+        sitemap: 'Sitemaps'|t('livehand-seo'),
+    } %}
+
+    <p>{{ 'How often AI crawlers and search engines ask for your pages, their Markdown versions, llms.txt, robots.txt and sitemaps, and how many visits AI assistants send you. Counts are by day, without visitors’ addresses, browsers or cookies.'|t('livehand-seo') }}</p>
+
+    {% if not counting %}
+        <p class="warning has-icon">
+            <span class="icon" aria-hidden="true"></span>
+            <span>{{ 'Nothing new is being counted: “Count AI traffic” is off in the plugin settings.'|t('livehand-seo') }}{% include 'livehand-seo/_settings-link' %}</span>
+        </p>
+    {% endif %}
+
+    {% if verifying and currentUser.admin and proxyNotes|length %}
+        {# The details are a developer's job: on the Doctor, not above the numbers every visit. #}
+        <p class="light smalltext" data-lh-seo-proxy-pointer>{{ 'Crawler checks may be unreliable on this server.'|t('livehand-seo') }} <a href="{{ cpUrl('livehand/seo/doctor') }}">{{ 'See the Doctor'|t('livehand-seo') }}</a></p>
+    {% endif %}
+
+    <form method="get" class="flex lh-seo-ai-filters" data-lh-seo-autosubmit>
+        {% if site %}{{ hiddenInput('forSite', site.handle) }}{% endif %}
+        <div class="select">
+            <label for="lh-seo-ai-days" class="visually-hidden">{{ 'Period'|t('livehand-seo') }}</label>
+            <select id="lh-seo-ai-days" name="days">
+                {% for period in periods %}
+                    <option value="{{ period }}"{{ period == days ? ' selected' }}>{{ 'Last {count} days'|t('livehand-seo', { count: period }) }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <noscript><button type="submit" class="btn">{{ 'Show'|t('livehand-seo') }}</button></noscript>
+        <a class="btn icon download" data-lh-seo-ai-export href="{{ actionUrl('livehand-seo/ai-traffic/export', { forSite: site ? site.handle : '', days: days }) }}">{{ 'Export CSV'|t('livehand-seo') }}</a>
+        <a data-lh-seo-ai-export-all href="{{ actionUrl('livehand-seo/ai-traffic/export', { forSite: site ? site.handle : '', days: retentionDays }) }}">{{ 'Export all {days} days'|t('livehand-seo', { days: retentionDays }) }}</a>
+    </form>
+
+    {% set totals = report.totals %}
+    <div class="lh-seo-ai-tiles">
+        <div class="lh-seo-ai-tile">
+            <h2>{{ 'AI crawler requests'|t('livehand-seo') }}</h2>
+            <p class="lh-seo-ai-number">{{ totals.ai|number }} {{ _self.change(totals.ai, totals.aiPrevious, true) }}</p>
+            <p class="light">{{ 'Previous {days} days: {count}'|t('livehand-seo', { count: totals.aiPrevious|number, days: days }) }}</p>
+        </div>
+        <div class="lh-seo-ai-tile">
+            <h2>{{ 'Visits from AI assistants'|t('livehand-seo') }}</h2>
+            <p class="lh-seo-ai-number">{{ totals.referrals|number }} {{ _self.change(totals.referrals, totals.referralsPrevious) }}</p>
+            <p class="light">{{ 'Previous {days} days: {count}'|t('livehand-seo', { count: totals.referralsPrevious|number, days: days }) }}</p>
+        </div>
+        <div class="lh-seo-ai-tile">
+            <h2>{{ 'AI-ready files fetched'|t('livehand-seo') }}</h2>
+            <p class="lh-seo-ai-number">{{ (report.kinds.markdown + report.kinds.llms)|number }}</p>
+            <p class="light">{{ 'Markdown pages and llms.txt, by AI crawlers'|t('livehand-seo') }}</p>
+        </div>
+        <div class="lh-seo-ai-tile">
+            <h2>{{ 'Search engine requests'|t('livehand-seo') }}</h2>
+            <p class="lh-seo-ai-number">{{ totals.search|number }} {{ _self.change(totals.search, totals.searchPrevious, true) }}</p>
+            <p class="light">{{ 'Previous {days} days: {count}'|t('livehand-seo', { count: totals.searchPrevious|number, days: days }) }}</p>
+        </div>
+    </div>
+
+    <h2>{{ 'Visits from AI assistants'|t('livehand-seo') }}</h2>
+    {% if report.sources|length %}
+        <table class="data fullwidth lh-seo-ai-sources">
+            <thead>
+                <tr>
+                    <th scope="col">{{ 'Assistant'|t('livehand-seo') }}</th>
+                    <th scope="col">{{ 'Visits'|t('livehand-seo') }}</th>
+                    <th scope="col">{{ 'Previous {days} days'|t('livehand-seo', { days: days }) }}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in report.sources %}
+                    <tr>
+                        <th scope="row">{{ row.source }}</th>
+                        <td>{{ row.hits|number }} {{ _self.change(row.hits, row.previous) }}</td>
+                        <td>{{ row.previous|number }}</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    {% else %}
+        <p class="zilch small">{{ 'No visits from AI assistants yet.'|t('livehand-seo') }}</p>
+    {% endif %}
+
+    {% if report.pages|length %}
+        <h2>{{ 'Pages AI assistants send visitors to'|t('livehand-seo') }}</h2>
+        <div class="lh-seo-scroll"><table class="data fullwidth lh-seo-ai-pages">
+            <thead>
+                <tr>
+                    <th scope="col">{{ 'Page'|t('livehand-seo') }}</th>
+                    <th scope="col">{{ 'Visits'|t('livehand-seo') }}</th>
+                    <th scope="col">{{ 'From'|t('livehand-seo') }}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in report.pages %}
+                    <tr>
+                        <th scope="row">
+                            {% if row.title %}<div>{{ row.title }}</div>{% endif %}
+                            {% if row.url %}<a class="light smalltext" href="{{ row.url }}" target="_blank" rel="noopener"><code>{{ row.uri }}</code></a>{% else %}<code>{{ row.uri }}</code>{% endif %}
+                        </th>
+                        <td>{{ row.hits|number }}</td>
+                        <td>{{ row.sources|join(', ') }}</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table></div>
+    {% endif %}
+
+    {% for series in [
+        { key: 'ai', label: 'AI crawler requests per day'|t('livehand-seo') },
+        { key: 'referrals', label: 'Visits from AI assistants per day'|t('livehand-seo') },
+    ] %}
+        <h2>{{ series.label }}</h2>
+        <p class="light smalltext lh-seo-ai-ymax" aria-hidden="true">{{ 'Highest day: {max}'|t('livehand-seo', { max: report.dailyMax[series.key]|number }) }}</p>
+        <div class="lh-seo-ai-chart" role="img" aria-label="{{ '{label}: {total} from {from} to {to}, at most {max} in a day'|t('livehand-seo', { label: series.label, total: (report.daily|reduce((sum, d) => sum + attribute(d, series.key), 0))|number, from: report.from|date('short'), to: report.to|date('short'), max: report.dailyMax[series.key]|number }) }}">
+            {% for d in report.daily %}
+                {% set value = attribute(d, series.key) %}
+                <span class="lh-seo-ai-bar" title="{{ d.day|date('D, M j') }}: {{ value|number }}"><span style="height: {{ value ? max(2, (value / report.dailyMax[series.key] * 100)|round) : 0 }}%"></span></span>
+            {% endfor %}
+        </div>
+        <div class="flex lh-seo-ai-axis light" aria-hidden="true">
+            <span>{{ report.from|date('M j') }}</span>
+            <span>{{ report.to|date('M j') }}</span>
+        </div>
+        <details class="lh-seo-ai-table" data-lh-seo-ai-table="{{ series.key }}">
+            <summary>{{ 'Show as a table'|t('livehand-seo') }}</summary>
+            <table class="data">
+                <thead><tr><th scope="col">{{ 'Day'|t('livehand-seo') }}</th><th scope="col">{{ series.label }}</th></tr></thead>
+                <tbody>
+                    {% for d in report.daily %}
+                        <tr><th scope="row">{{ d.day|date('D, M j') }}</th><td>{{ attribute(d, series.key)|number }}</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </details>
+    {% endfor %}
+
+    <h2>{{ 'Crawlers'|t('livehand-seo') }}</h2>
+    {% if verifying %}
+        {% include 'livehand-seo/_evidence' with { feature: 'verifiedCrawlers' } only %}
+    {% endif %}
+    <p>{{ 'Known crawlers by what they do, with what they asked for and what your robots.txt tells them.'|t('livehand-seo') }}{% if canEditCrawlers %} <a href="{{ url('livehand/seo/crawlers') }}">{{ 'Choose which crawlers are allowed'|t('livehand-seo') }}</a>{% endif %}</p>
+    {% for purpose, label in purposes %}
+        {% set rows = report.bots[purpose] ?? [] %}
+        {% set showChecks = checks and rows|filter(r => r.checkable)|length %}
+        {% if rows|length %}
+            <details class="lh-seo-ai-group" open>
+            <summary>{{ label }}</summary>
+            <div class="lh-seo-scroll">
+            <table class="data fullwidth lh-seo-ai-bots">
+                <caption class="visually-hidden">{{ label }}</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">{{ 'Crawler'|t('livehand-seo') }}</th>
+                        <th scope="col">{{ 'Requests'|t('livehand-seo') }}</th>
+                        <th scope="col">{{ 'Asked for'|t('livehand-seo') }}</th>
+                        <th scope="col">{{ 'Errors'|t('livehand-seo') }}</th>
+                        {% if showChecks %}<th scope="col">{{ 'Checked'|t('livehand-seo') }}</th>{% endif %}
+                        <th scope="col">{{ 'robots.txt'|t('livehand-seo') }}</th>
+                        <th scope="col">{{ 'Last seen'|t('livehand-seo') }}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in rows %}
+                        <tr{{ not row.hits ? ' class="lh-seo-ai-quiet"' }}>
+                            <th scope="row">
+                                <code>{{ row.bot.token }}</code>
+                                <div class="light">{{ row.bot.operator }} · {{ row.bot.usedFor }}</div>
+                            </th>
+                            <td>
+                                {{ row.hits ? row.hits|number : '—' }} {{ _self.change(row.hits, row.previous, true) }}
+                            </td>
+                            <td>
+                                {% set asked = [] %}
+                                {% for kind, label in kindLabels %}
+                                    {% if row.kinds[kind] ?? 0 %}{% set asked = asked|merge([label ~ ' ' ~ row.kinds[kind]|number]) %}{% endif %}
+                                {% endfor %}
+                                {{ asked ? asked|join(' · ') : '—' }}
+                            </td>
+                            <td>{{ row.errors ? row.errors|number : '—' }}</td>
+                            {% if showChecks %}
+                                <td data-lh-seo-checked="{{ row.bot.token }}">
+                                    {% if not row.checkable %}
+                                        <span class="light">{{ 'Can’t be checked'|t('livehand-seo') }}</span>
+                                    {% elseif row.hits %}
+                                        {{ '{count} verified'|t('livehand-seo', { count: row.verified|number }) }}
+                                        {% if row.hits > row.verified %}<div class="light">{{ '{count} not checked'|t('livehand-seo', { count: (row.hits - row.verified)|number }) }}</div>{% endif %}
+                                    {% else %}
+                                        —
+                                    {% endif %}
+                                    {% if row.fake %}<div class="lh-seo-ai-fake">{{ '{count} fake'|t('livehand-seo', { count: row.fake|number }) }}</div>{% endif %}
+                                </td>
+                            {% endif %}
+                            <td>
+                                {% if row.allowed is same as(true) %}
+                                    {{ 'Allowed'|t('livehand-seo') }}
+                                {% elseif row.allowed is same as(false) %}
+                                    <span class="{{ (row.kinds.page ?? 0) ? 'lh-seo-ai-blocked' }}">{{ 'Blocked'|t('livehand-seo') }}</span>
+                                    {% if row.kinds.page ?? 0 %}
+                                        <div class="light">{{ row.bot.mayIgnoreRobotsTxt ? 'Still opens pages: it may ignore robots.txt when a user asks.'|t('livehand-seo') : 'Still asked for pages.'|t('livehand-seo') }}</div>
+                                    {% endif %}
+                                {% else %}
+                                    —
+                                {% endif %}
+                            </td>
+                            <td>
+                                {% if row.lastSeenAt %}
+                                    {{ row.lastSeenAt|datetime('short') }}
+                                    {% if row.lastPath %}<div class="light"><code>{{ row.lastPath }}</code></div>{% endif %}
+                                {% else %}
+                                    —
+                                {% endif %}
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            </div>
+            </details>
+        {% endif %}
+    {% endfor %}
+
+    {% if report.pending %}
+        <p class="light" data-lh-seo-pending>{{ '{count, plural, =1{1 search engine request is} other{# search engine requests are}} still being checked and will be added to the counts shortly.'|t('livehand-seo', { count: report.pending }) }}</p>
+    {% endif %}
+
+    {% if report.fakes|length %}
+        <h2>{{ 'Fake crawlers'|t('livehand-seo') }}</h2>
+        <p>{{ 'Requests that named a search engine’s crawler but didn’t come from its operator, by checking its address with the operator (a DNS lookup). They’re left out of the counts above. Fakes are usually scrapers or SEO tools hiding behind a trusted name.'|t('livehand-seo') }}</p>
+        <table class="data fullwidth lh-seo-ai-fakes" data-lh-seo-fakes>
+            <thead>
+                <tr>
+                    <th scope="col">{{ 'Claimed to be'|t('livehand-seo') }}</th>
+                    <th scope="col">{{ 'Fake requests'|t('livehand-seo') }}</th>
+                    <th scope="col">{{ 'Previous {days} days'|t('livehand-seo', { days: days }) }}</th>
+                    <th scope="col">{{ 'Last seen'|t('livehand-seo') }}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in report.fakes %}
+                    <tr>
+                        <th scope="row"><code>{{ row.bot.token }}</code><div class="light">{{ row.bot.operator }}</div></th>
+                        <td><span class="lh-seo-ai-fake">{{ row.fake|number }}</span></td>
+                        <td>{{ row.fakePrevious|number }}</td>
+                        <td>
+                            {% if row.fakeLastSeenAt %}
+                                {{ row.fakeLastSeenAt|datetime('short') }}
+                                {% if row.fakeLastPath %}<div class="light"><code>{{ row.fakeLastPath }}</code></div>{% endif %}
+                            {% else %}
+                                —
+                            {% endif %}
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    {% endif %}
+
+    <p class="light lh-seo-ai-note">{{ (verifying ? 'Googlebot, Bingbot and Applebot are checked by looking up their address with the operator (a DNS lookup). The address is cleared once checked, with leftovers cleaned up regularly. Other crawlers are recognized only by the name in their user agent, which can be faked.' : 'Crawlers are recognized by the name in their user agent, which can be faked, so treat these as trends.')|t('livehand-seo') }} {{ 'Visits count when an AI assistant’s address is the referrer or the link is tagged with it (utm_source); many assistant apps send neither, and ChatGPT no longer tags every link, so the real number is higher. Pages a static cache or CDN serves never reach Craft and aren’t counted. Counts are kept for {days} days.'|t('livehand-seo', { days: retentionDays }) }}</p>
+{% endblock %}
+
+{% css %}
+    .lh-seo-ai-filters { margin: 16px 0 24px; gap: 8px; }
+    .lh-seo-ai-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; margin-bottom: 24px; }
+    .lh-seo-ai-tile { border: 1px solid var(--hairline-color, #e3e5e8); border-radius: 6px; padding: 12px 16px; }
+    .lh-seo-ai-tile h2 { font-size: 13px; margin: 0 0 4px; font-weight: 600; }
+    .lh-seo-ai-tile p { margin: 0; }
+    .lh-seo-ai-number { font-size: 24px; font-weight: 600; line-height: 1.3; }
+    .lh-seo-ai-change { font-size: 12px; font-weight: 600; margin-left: 4px; color: var(--light-text-color, #606d7b); }
+    .lh-seo-ai-change.up { color: var(--success-color, #047857); }
+    .lh-seo-ai-change.down { color: var(--error-color, #b91c1c); }
+    .lh-seo-ai-chart { display: flex; align-items: flex-end; gap: 2px; height: 96px; border-bottom: 1px solid var(--hairline-color, #e3e5e8); }
+    .lh-seo-ai-bar { flex: 1; height: 100%; display: flex; align-items: flex-end; }
+    .lh-seo-ai-bar > span { display: block; width: 100%; background: var(--link-color, #2563eb); border-radius: 2px 2px 0 0; }
+    .lh-seo-ai-axis { justify-content: space-between; font-size: 12px; margin: 4px 0 24px; }
+    .lh-seo-ai-bots { margin-bottom: 24px; }
+    .lh-seo-ai-bots caption { text-align: left; font-weight: 600; padding: 8px 0; }
+    .lh-seo-ai-quiet { color: var(--light-text-color, #606d7b); }
+    .lh-seo-ai-blocked { color: var(--warning-color, #b45309); font-weight: 600; }
+    .lh-seo-ai-fake { color: var(--error-color, #b91c1c); font-weight: 600; }
+    .lh-seo-ai-fakes { margin-bottom: 24px; }
+    .lh-seo-ai-pages code { overflow-wrap: anywhere; }
+    .lh-seo-ai-note { margin-top: 24px; }
+    .lh-seo-scroll { overflow-x: auto; }
+    .lh-seo-ai-ymax { margin: -6px 0 4px; }
+    .lh-seo-ai-table { margin: -16px 0 24px; }
+    .lh-seo-ai-table > summary, .lh-seo-ai-group > summary { cursor: pointer; color: var(--link-color); }
+    .lh-seo-ai-group { margin-bottom: 16px; }
+    .lh-seo-ai-group > summary { font-weight: 600; padding: 8px 0; }
+{% endcss %}
+
+{% do include('livehand-seo/_autosubmit') %}

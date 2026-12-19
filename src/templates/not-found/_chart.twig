@@ -1,0 +1,33 @@
+{# 404s per day over the last {{ days }} days: a bar per day with its count on hover, and a table for screen readers. #}
+{% set max = max(1, max(daily|column('hits'))) %}
+{% set total = daily|column('hits')|reduce((carry, v) => carry + v, 0) %}
+<section class="lh-seo-404-chart" data-lh-seo-404-chart>
+    <div class="flex lh-seo-404-chart__head">
+        <h2 class="lh-seo-404-chart__title">{{ 'Requests answered “not found”, last {days} days'|t('livehand-seo', { days: days }) }}</h2>
+        <span class="light" data-lh-seo-404-chart-total>{{ '{count, plural, =1{1 request} other{# requests}}'|t('livehand-seo', { count: total }) }}</span>
+    </div>
+    {% if total == 0 %}
+        <p class="light">{{ 'None in this period.'|t('livehand-seo') }}</p>
+    {% else %}
+        <div class="lh-seo-404-chart__plot" aria-hidden="true">
+            {% for d in daily %}
+                {% set label = d.day|date('short') ~ ': ' ~ '{count, plural, =1{1 request} other{# requests}}'|t('livehand-seo', { count: d.hits }) ~ (d.botHits > 0 ? ' (' ~ '{count, number} from crawlers'|t('livehand-seo', { count: d.botHits }) ~ ')' : '') %}
+                <div class="lh-seo-404-chart__day" title="{{ label }}" data-hits="{{ d.hits }}">
+                    {% if d.hits > 0 %}<span class="lh-seo-404-chart__bar" style="height: {{ max(3, (d.hits / max * 100)|round(1)) }}%"></span>{% endif %}
+                </div>
+            {% endfor %}
+        </div>
+        <div class="flex lh-seo-404-chart__axis light" aria-hidden="true">
+            <span>{{ (daily|first).day|date('short') }}</span>
+            <span>{{ 'at most {max, number} a day'|t('livehand-seo', { max: max }) }}</span>
+            <span>{{ (daily|last).day|date('short') }}</span>
+        </div>
+        <table class="visually-hidden">
+            <caption>{{ 'Requests answered “not found” per day'|t('livehand-seo') }}</caption>
+            <thead><tr><th scope="col">{{ 'Day'|t('livehand-seo') }}</th><th scope="col">{{ 'Requests'|t('livehand-seo') }}</th><th scope="col">{{ 'From crawlers'|t('livehand-seo') }}</th></tr></thead>
+            <tbody>
+                {% for d in daily %}<tr><th scope="row">{{ d.day|date('short') }}</th><td>{{ d.hits }}</td><td>{{ d.botHits }}</td></tr>{% endfor %}
+            </tbody>
+        </table>
+    {% endif %}
+</section>

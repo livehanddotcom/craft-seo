@@ -1,0 +1,327 @@
+{#
+    LiveHand → Redirects: every redirect, newest first, with hits.
+#}
+{% extends '_layouts/cp.twig' %}
+
+{% do view.registerAssetBundle('livehand\\seo\\web\\assets\\findings\\FindingsAsset') %}
+{% set title = 'Redirects'|t('livehand-seo') %}
+{% set selectedSubnavItem = 'seo-redirects' %}
+{% set crumbs = [
+    { label: livehandSeoName, url: cpUrl('livehand') },
+] %}
+{% set siteCrumb = livehandSeoSiteCrumb(sites, site, { allSites: true }) %}
+{# Kept by the issue links and "Show all": the site and search being looked at. #}
+{% set keepFilters = { search: search ?: null, forSite: site ? site.handle : null }|filter(v => v is not null) %}
+{% if siteCrumb %}{% set crumbs = crumbs|unshift(siteCrumb) %}{% endif %}
+
+{% block actionButton %}
+    <div class="flex">
+        {% if canImport %}<a class="btn" href="{{ cpUrl('livehand/seo/redirects/import') }}">{{ 'Import'|t('livehand-seo') }}</a>{% endif %}
+        <a class="btn" href="{{ actionUrl('livehand-seo/redirects/export') }}">{{ 'Export CSV'|t('livehand-seo') }}</a>
+        <a class="btn submit add icon" href="{{ cpUrl('livehand/seo/redirects/new') }}">{{ 'New redirect'|t('livehand-seo') }}</a>
+    </div>
+{% endblock %}
+
+{% block content %}
+    <p>{{ 'Redirects send visitors and search engines from an old address to the right page. They only apply when no page answers at the old address, so a page always wins.'|t('livehand-seo') }}
+        {% if automatic %}{{ 'When a page’s URL changes, its old address is redirected here automatically.'|t('livehand-seo') }}{% endif %}</p>
+
+    {% if retourActive %}
+        <p class="warning has-icon">
+            <span class="icon" aria-hidden="true"></span>
+            <span>{{ 'Retour is also installed. Both plugins answer 404s. <a href="{url}">Import its redirects</a>, then uninstall it.'|t('livehand-seo', { url: cpUrl('livehand/seo/redirects/import') })|raw }}</span>
+        </p>
+    {% endif %}
+
+    {% if etherActive ?? false %}
+        <p class="warning has-icon">
+            <span class="icon" aria-hidden="true"></span>
+            <span>{{ 'SEO by Ether is also installed. Both plugins answer 404s. <a href="{url}">Import its redirects</a>, then uninstall it.'|t('livehand-seo', { url: cpUrl('livehand/seo/redirects/import') })|raw }}</span>
+        </p>
+    {% endif %}
+
+    {% for name in otherActive ?? [] %}
+        <p class="warning has-icon" data-lh-seo-other-redirects="{{ name }}">
+            <span class="icon" aria-hidden="true"></span>
+            <span>{{ '{name} is also installed. Both plugins answer 404s. <a href="{url}">Import its redirects</a>, then uninstall it.'|t('livehand-seo', { name: name, url: cpUrl('livehand/seo/redirects/import') })|raw }}</span>
+        </p>
+    {% endfor %}
+
+    {% if not serving %}
+        <p class="warning has-icon">
+            <span class="icon" aria-hidden="true"></span>
+            <span>{{ 'Redirects are turned off in the plugin settings, so these aren’t being used.'|t('livehand-seo') }}{% include 'livehand-seo/_settings-link' %}</span>
+        </p>
+    {% endif %}
+
+    {% if leadingTo %}
+        <p class="notice has-icon lh-seo-leading-to">
+            <span class="icon" aria-hidden="true"></span>
+            <span>{{ 'Showing the redirects that lead to “{title}”.'|t('livehand-seo', { title: leadingTo.title ?? leadingTo.id }) }}
+                <a href="{{ leadingTo.cpEditUrl }}">{{ 'Back to the page'|t('livehand-seo') }}</a> · <a href="{{ url('livehand/seo/redirects') }}">{{ 'Show all redirects'|t('livehand-seo') }}</a></span>
+        </p>
+    {% endif %}
+
+    {% if health %}
+        <section class="lh-seo-health" aria-labelledby="lh-seo-health-heading">
+            <div class="flex flex-nowrap lh-seo-health-head">
+                <h2 id="lh-seo-health-heading">{{ 'Redirect issues'|t('livehand-seo') }}</h2>
+                <span class="light smalltext">{{ 'Checked {date}'|t('livehand-seo', { date: health.checkedAt|timestamp('short') }) }}</span>
+                <form method="post" class="lh-seo-health-recheck">
+                    {{ csrfInput() }}
+                    {{ actionInput('livehand-seo/redirects/recheck') }}
+                    {{ redirectInput(craft.app.request.url) }}
+                    <button type="submit" class="btn small">{{ 'Check again'|t('livehand-seo') }}</button>
+                </form>
+            </div>
+            {% if health.items|length %}
+                <ul class="lh-seo-health-items">
+                    {% for item in health.items %}
+                        <li class="lh-seo-health-item">
+                            <span class="lh-seo-finding lh-seo-finding--{{ item.severity }}">{{ item.severityLabel }}</span>
+                            <a href="{{ url('livehand/seo/redirects', keepFilters|merge({ issue: item.code })) }}"{{ issue == item.code ? ' aria-current="true"' }}>{{ item.label }}</a>
+                            <span class="badge">{{ item.count|number }}</span>
+                            <span class="light smalltext">{{ item.description }}</span>
+                            {% if item.canFixAll %}
+                                <form method="post" class="lh-seo-confirm lh-seo-fix-all" data-confirm="{{ item.fixAllQuestion }}">
+                                    {{ csrfInput() }}
+                                    {{ actionInput('livehand-seo/redirects/fix-all') }}
+                                    {{ redirectInput(url('livehand/seo/redirects', keepFilters)) }}
+                                    {{ hiddenInput('code', item.code) }}
+                                    <button type="submit" class="btn small">{{ 'Fix all'|t('livehand-seo') }}</button>
+                                </form>
+                            {% endif %}
+                        </li>
+                    {% endfor %}
+                </ul>
+            {% else %}
+                <p class="lh-seo-health-ok">{{ '{count, plural, =0{No enabled redirects to check.} =1{The redirect passes every check.} other{All # enabled redirects pass every check.}}'|t('livehand-seo', { count: health.checked }) }}</p>
+            {% endif %}
+        </section>
+    {% endif %}
+
+    {% if issue %}
+        <p class="notice has-icon lh-seo-issue-filter">
+            <span class="icon" aria-hidden="true"></span>
+            <span>{{ 'Showing the redirects with “{label}”.'|t('livehand-seo', { label: issueLabel }) }}
+                <a href="{{ url('livehand/seo/redirects', keepFilters) }}">{{ 'Show all redirects'|t('livehand-seo') }}</a></span>
+        </p>
+    {% endif %}
+
+    <form method="get" class="flex lh-seo-redirect-filters" role="search">
+        {% if issue %}{{ hiddenInput('issue', issue) }}{% endif %}
+        <div class="texticon search icon flex-grow">
+            <label for="lh-seo-redirect-search" class="visually-hidden">{{ 'Search redirects'|t('livehand-seo') }}</label>
+            <input type="search" id="lh-seo-redirect-search" class="text fullwidth" name="search" value="{{ search }}" placeholder="{{ 'Search addresses'|t('livehand-seo') }}">
+        </div>
+        {% if site %}{{ hiddenInput('forSite', site.handle) }}{% endif %}
+        <noscript><button type="submit" class="btn">{{ 'Filter'|t('livehand-seo') }}</button></noscript>
+        {% if rows|length %}
+            {# Beside the search box, so ticking a row doesn't move the table. #}
+            <div class="flex lh-seo-redirects-bulkbar" data-lh-seo-redirects-bulkbar hidden>
+                <span data-lh-seo-redirects-selected aria-live="polite"></span>
+                <button type="submit" form="lh-seo-redirects-bulk" class="btn small" data-lh-seo-redirects-delete>{{ 'Delete'|t('app') }}</button>
+            </div>
+        {% endif %}
+    </form>
+
+    {% if rows|length %}
+        {# The rows have forms of their own: the checkboxes join this one by its ID. #}
+        <form method="post" id="lh-seo-redirects-bulk">
+            {{ csrfInput() }}
+            {{ actionInput('livehand-seo/redirects/delete-many') }}
+            {{ redirectInput(craft.app.request.url) }}
+        </form>
+        <table class="data fullwidth lh-seo-redirects">
+            <thead>
+                <tr>
+                    <th scope="col" class="thin checkbox-cell">
+                        <input type="checkbox" class="checkbox" id="lh-seo-redirects-all" data-lh-seo-redirects-all>
+                        <label for="lh-seo-redirects-all"><span class="visually-hidden">{{ 'Select all'|t('app') }}</span></label>
+                    </th>
+                    <th scope="col">{{ 'Old address'|t('livehand-seo') }}</th>
+                    <th scope="col">{{ 'New address'|t('livehand-seo') }}</th>
+                    <th scope="col">{{ 'Type'|t('livehand-seo') }}</th>
+                    {% if sites|length > 1 %}<th scope="col">{{ 'Site'|t('livehand-seo') }}</th>{% endif %}
+                    <th scope="col">{{ 'Requests'|t('livehand-seo') }}</th>
+                    <th scope="col">{{ 'Last request'|t('livehand-seo') }}</th>
+                    <th scope="col"><span class="visually-hidden">{{ 'Actions'|t('livehand-seo') }}</span></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in rows %}
+                    <tr{{ not row.enabled ? ' class="disabled"' }}>
+                        <td class="thin checkbox-cell">
+                            <input type="checkbox" class="checkbox" form="lh-seo-redirects-bulk" name="ids[]" value="{{ row.id }}" id="lh-seo-redirect-pick-{{ row.id }}" data-lh-seo-redirects-pick>
+                            <label for="lh-seo-redirect-pick-{{ row.id }}"><span class="visually-hidden">{{ 'Select {address}'|t('livehand-seo', { address: row.source }) }}</span></label>
+                        </td>
+                        <th scope="row">
+                            <a href="{{ cpUrl('livehand/seo/redirects/' ~ row.id) }}"><code>{{ row.source }}</code></a>
+                            {% if not row.enabled %}<span class="light">({{ 'disabled'|t('livehand-seo') }})</span>{% endif %}
+                            {% if row.hiddenBy %}
+                                <div class="lh-seo-row-issues" data-lh-seo-hidden-by-craft>
+                                    <span class="lh-seo-finding lh-seo-finding--warning">{{ 'Not used'|t('livehand-seo') }}</span>
+                                    {{ 'Craft’s config/redirects.php answers this address first (rule {rule}).'|t('livehand-seo', { rule: '<code>' ~ row.hiddenBy|e ~ '</code>' })|raw }}
+                                </div>
+                            {% endif %}
+                            {% if row.issues|length %}
+                                <ul class="lh-seo-row-issues">
+                                    {% for i in row.issues %}
+                                        <li>
+                                            {# The severity in words too, not only in colour. #}
+                                            <span class="lh-seo-finding lh-seo-finding--{{ i.severity }}" title="{{ i.description }}">{{ i.severityLabel }}</span> <span title="{{ i.description }}">{{ i.label }}</span>
+                                            {% if i.example ?? null %}<span class="light">{{ 'tested with'|t('livehand-seo') }} <code>{{ i.example }}</code></span>{% endif %}
+                                            {% if i.endedAt ?? null %}<span class="light" data-lh-seo-live-error>{{ 'ended at {url} with {result}'|t('livehand-seo', { url: i.endedAt, result: i.endedWith }) }}</span>{% endif %}
+                                            {% if i.fixLabel %}
+                                                <form method="post" class="lh-seo-fix{{ i.fix == 'delete' ? ' lh-seo-confirm' }}"{% if i.fix == 'delete' %} data-confirm="{{ 'Delete the redirect from {address}?'|t('livehand-seo', { address: row.source }) }}"{% endif %}>
+                                                    {{ csrfInput() }}
+                                                    {{ actionInput('livehand-seo/redirects/fix') }}
+                                                    {{ redirectInput(craft.app.request.url) }}
+                                                    {{ hiddenInput('id', row.id) }}
+                                                    {{ hiddenInput('code', i.code) }}
+                                                    <button type="submit" class="btn small" aria-label="{{ '{fix} (redirect from {address})'|t('livehand-seo', { fix: i.fixLabel, address: row.source }) }}">{{ i.fixLabel }}</button>
+                                                </form>
+                                            {% endif %}
+                                        </li>
+                                    {% endfor %}
+                                </ul>
+                            {% endif %}
+                        </th>
+                        <td>
+                            {% if row.statusCode == 410 %}
+                                <span class="light">{{ 'Removed (no page)'|t('livehand-seo') }}</span>
+                            {% elseif row.element %}
+                                <a href="{{ row.element.cpEditUrl }}">{{ row.element.title ?? row.element.id }}</a>
+                                <div class="light smalltext">{{ 'Automatic: follows the page'|t('livehand-seo') }}{% if row.destination %} · <code>{{ row.destination }}</code>{% endif %}</div>
+                            {% elseif row.automatic %}
+                                <span class="light">{{ 'The page is gone'|t('livehand-seo') }}</span>
+                            {% else %}
+                                <code>{{ row.destination }}</code>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {{ row.statusCode }}
+                            {% if row.matchLabel %}<div class="light smalltext lh-seo-match">{{ row.matchLabel }}{% if row.priority %} · {{ 'priority {n}'|t('livehand-seo', { n: row.priority }) }}{% endif %}</div>{% endif %}
+                        </td>
+                        {% if sites|length > 1 %}<td>{{ row.site ? row.site.name|t('site') : 'All sites'|t('livehand-seo') }}</td>{% endif %}
+                        <td>{{ row.hitCount|number }}</td>
+                        <td>{% if row.lastHitAt %}{{ row.lastHitAt|timestamp('short') }}{% else %}<span class="light">{{ 'Never'|t('livehand-seo') }}</span>{% endif %}</td>
+                        <td class="thin">
+                            <form method="post" class="lh-seo-confirm" data-confirm="{{ 'Delete the redirect from {address}?'|t('livehand-seo', { address: row.source }) }}">
+                                {{ csrfInput() }}
+                                {{ actionInput('livehand-seo/redirects/delete') }}
+                                {{ redirectInput(craft.app.request.url) }}
+                                {{ hiddenInput('id', row.id) }}
+                                <button type="submit" class="delete icon" title="{{ 'Delete'|t('app') }}" aria-label="{{ 'Delete the redirect from {address}'|t('livehand-seo', { address: row.source }) }}"></button>
+                            </form>
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+
+        {% if pageCount > 1 %}
+            {% set params = { search: search ?: null, forSite: site ? site.handle : null, element: leadingTo ? leadingTo.id : null, issue: issue } %}
+            <nav class="flex lh-seo-pagination" aria-label="{{ 'Pages'|t('livehand-seo') }}">
+                {% if page > 1 %}<a class="btn" href="{{ url('livehand/seo/redirects', params|merge({ page: page - 1 })|filter(v => v is not null)) }}">{{ 'Previous'|t('livehand-seo') }}</a>{% endif %}
+                {% include 'livehand-seo/_showing' with { page: page, pageCount: pageCount, total: total, shown: rows|length, message: 'Showing {from}–{to} of {total} redirects' } only %}
+                {% if page < pageCount %}<a class="btn" href="{{ url('livehand/seo/redirects', params|merge({ page: page + 1 })|filter(v => v is not null)) }}">{{ 'Next'|t('livehand-seo') }}</a>{% endif %}
+            </nav>
+        {% endif %}
+    {% else %}
+        <p class="light">
+            {% if search or site or leadingTo or issue %}
+                {{ 'No redirects match.'|t('livehand-seo') }}
+            {% else %}
+                {{ 'No redirects yet.'|t('livehand-seo') }}
+            {% endif %}
+        </p>
+    {% endif %}
+
+    {% if craftRules|length %}
+        <section class="lh-seo-craft-rules" data-lh-seo-craft-rules aria-labelledby="lh-seo-craft-rules-heading">
+            <h2 id="lh-seo-craft-rules-heading">{{ 'Craft’s own redirects'|t('livehand-seo') }}</h2>
+            <p class="light">{{ 'Set by a developer in config/redirects.php, so they’re managed in code, not here. Craft applies them before the redirects above.'|t('livehand-seo') }}</p>
+            <table class="data fullwidth">
+                <thead>
+                    <tr>
+                        <th scope="col">{{ 'Old address'|t('livehand-seo') }}</th>
+                        <th scope="col">{{ 'Sends to'|t('livehand-seo') }}</th>
+                        <th scope="col">{{ 'Type'|t('livehand-seo') }}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for rule in craftRules %}
+                        <tr>
+                            <th scope="row"><code>{{ rule.from }}</code></th>
+                            <td>{% if rule.custom %}<span class="light">{{ 'Decided in code'|t('livehand-seo') }}</span>{% else %}<code>{{ rule.to }}</code>{% endif %}</td>
+                            <td>{{ rule.statusCode }}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </section>
+    {% endif %}
+{% endblock %}
+
+{% css %}
+    .lh-seo-redirect-filters { margin: 24px 0 16px; gap: 8px; }
+    .lh-seo-redirects-bulkbar { gap: 8px; align-items: center; padding: 4px 8px; background: var(--gray-050, #f3f7fc); border-radius: 6px; }
+    .lh-seo-redirects-bulkbar[hidden] { display: none; }
+    .lh-seo-redirects .checkbox-cell { width: 24px; }
+    .lh-seo-redirects .checkbox-cell label { padding-left: 0; }
+    .lh-seo-redirects code { overflow-wrap: anywhere; }
+    .lh-seo-redirects tr.disabled th, .lh-seo-redirects tr.disabled td { opacity: 0.6; }
+    .lh-seo-pagination { margin-top: 16px; gap: 12px; align-items: center; }
+    .lh-seo-health { margin: 24px 0 8px; padding: 14px 16px; border: 1px solid var(--hairline-color, #e3e5e8); border-radius: var(--large-border-radius, 8px); }
+    .lh-seo-health-head { gap: 12px; align-items: baseline; flex-wrap: wrap; }
+    .lh-seo-health-head h2 { margin: 0; font-size: 1.1em; }
+    .lh-seo-health-items { margin: 10px 0 0; padding: 0; list-style: none; }
+    .lh-seo-health-item { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; padding: 6px 0; border-top: 1px solid var(--hairline-color, #e3e5e8); }
+    .lh-seo-health-item:first-child { border-top: 0; }
+    .lh-seo-health-item a[aria-current] { font-weight: 600; }
+    .lh-seo-health-ok { margin: 8px 0 0; }
+    .lh-seo-row-issues { margin: 6px 0 0; padding: 0; list-style: none; font-weight: normal; }
+    .lh-seo-row-issues li { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; }
+{% endcss %}
+
+{% js %}
+    (() => {
+        const form = document.getElementById('lh-seo-redirects-bulk');
+        if (!form) return;
+        const picks = [...document.querySelectorAll('[data-lh-seo-redirects-pick]')];
+        const all = document.querySelector('[data-lh-seo-redirects-all]');
+        const bar = document.querySelector('[data-lh-seo-redirects-bulkbar]');
+        const label = document.querySelector('[data-lh-seo-redirects-selected]');
+        const text = {{ {
+            one: '1 selected'|t('livehand-seo'),
+            many: '{count} selected'|t('livehand-seo'),
+            confirmOne: 'Delete 1 redirect? Its old address answers “not found” again.'|t('livehand-seo'),
+            confirmMany: 'Delete {count} redirects? Their old addresses answer “not found” again.'|t('livehand-seo'),
+        }|json_encode|raw }};
+        const count = () => picks.filter((p) => p.checked).length;
+        const update = () => {
+            const n = count();
+            bar.hidden = n === 0;
+            label.textContent = n === 1 ? text.one : text.many.replace('{count}', n);
+            all.checked = n > 0 && n === picks.length;
+            all.indeterminate = n > 0 && n < picks.length;
+        };
+        picks.forEach((p) => p.addEventListener('change', update));
+        all.addEventListener('change', () => { picks.forEach((p) => { p.checked = all.checked; }); update(); });
+        form.addEventListener('submit', (event) => {
+            const n = count();
+            if (n === 0 || !confirm(n === 1 ? text.confirmOne : text.confirmMany.replace('{count}', n))) {
+                event.preventDefault();
+            }
+        });
+    })();
+    document.querySelectorAll('.lh-seo-confirm').forEach((form) => {
+        form.addEventListener('submit', (event) => {
+            if (!confirm(form.dataset.confirm)) {
+                event.preventDefault();
+            }
+        });
+    });
+{% endjs %}
+

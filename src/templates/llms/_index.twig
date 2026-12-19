@@ -1,0 +1,216 @@
+{#
+    llms.txt: per site, what the file says and which pages it lists, or
+    the file written by hand, with a preview.
+#}
+{% extends '_layouts/cp.twig' %}
+{% import '_includes/forms.twig' as forms %}
+
+{% set title = 'llms.txt'|t('livehand-seo') %}
+{% set selectedSubnavItem = 'seo-llms' %}
+{% set crumbs = [
+    { label: livehandSeoName, url: cpUrl('livehand') },
+] %}
+{% set siteCrumb = livehandSeoSiteCrumb(craft.app.sites.getAllSites(), site, { param: 'site' }) %}
+{% if siteCrumb %}{% set crumbs = crumbs|unshift(siteCrumb) %}{% endif %}
+{% set fullPageForm = not readOnly %}
+
+{% block content %}
+    {% if not readOnly %}
+        {{ actionInput('livehand-seo/llms/save') }}
+        {{ redirectInput('livehand/seo/llms-txt?site=' ~ site.handle) }}
+        {{ hiddenInput('siteId', site.id) }}
+    {% endif %}
+
+    <p>{{ 'llms.txt is a Markdown file that tells AI tools what the site is and points them to its main pages. Few AI tools read it so far, and search engines don’t use it, so it’s a small extra, not a ranking factor.'|t('livehand-seo') }}</p>
+    {% include 'livehand-seo/_evidence' with { feature: 'llmsTxt', requests: llmsRequests } only %}
+
+    <p>{{ 'It lists pages by title and description only. Publishing their full text is a separate choice, off by default.'|t('livehand-seo') }} <a href="{{ cpUrl('livehand/seo/full-text') }}">{{ 'Full text for AI tools'|t('livehand-seo') }}</a></p>
+
+    {% if readOnly %}
+        <p class="notice has-icon">
+            <span class="icon" aria-hidden="true"></span>
+            <span>{{ 'llms.txt is stored in project config. Change it where admin changes are allowed, then deploy.'|t('livehand-seo') }}</span>
+        </p>
+    {% endif %}
+    {% if not enabled %}
+        <p class="warning has-icon">
+            <span class="icon" aria-hidden="true"></span>
+            <span>{{ 'llms.txt is turned off in the plugin settings, so this file isn’t served.'|t('livehand-seo') }}{% include 'livehand-seo/_settings-link' %}</span>
+        </p>
+    {% endif %}
+    {% if not site.hasUrls %}
+        <p class="warning has-icon">
+            <span class="icon" aria-hidden="true"></span>
+            <span>{{ 'This site has no URLs, so it has no llms.txt.'|t('livehand-seo') }}</span>
+        </p>
+    {% endif %}
+    {% if physicalFile %}
+        <p class="warning has-icon">
+            <span class="icon" aria-hidden="true"></span>
+            <span>{{ 'There’s an llms.txt file in the web root ({path}), and the web server serves it instead of this one. Delete the file to use this one.'|t('livehand-seo', { path: physicalFile }) }}</span>
+        </p>
+    {% elseif hasTemplate and enabled %}
+        <p class="notice has-icon">
+            <span class="icon" aria-hidden="true"></span>
+            <span>{{ 'Your templates include llms.txt. This file replaces it while llms.txt is turned on in the plugin settings.'|t('livehand-seo') }}{% include 'livehand-seo/_settings-link' %}</span>
+        </p>
+    {% endif %}
+
+    {{ forms.lightswitchField({
+        label: 'Write the file by hand'|t('livehand-seo'),
+        instructions: 'Off: the file is built from your settings below and updates as pages change. On: the file is exactly what you write.'|t('livehand-seo'),
+        id: 'custom',
+        name: 'custom',
+        on: settings.isCustom(),
+        toggle: 'livehand-seo-llms-custom',
+        reverseToggle: 'livehand-seo-llms-built',
+        disabled: readOnly,
+    }) }}
+
+    <div id="livehand-seo-llms-built"{{ settings.isCustom() ? ' class="hidden"' }}>
+        {{ forms.textareaField({
+            label: 'Summary'|t('livehand-seo'),
+            instructions: 'One or two sentences about the site, shown under its name. If it’s empty, the home page’s description is used.'|t('livehand-seo'),
+            id: 'summary',
+            name: 'summary',
+            value: settings.summary,
+            placeholder: homeDescription,
+            rows: 2,
+            disabled: readOnly,
+            errors: errors.summary is defined ? [errors.summary] : null,
+        }) }}
+
+        {# Its id isn't "details": the control panel styles #details as its sidebar. #}
+        {{ forms.textareaField({
+            label: 'More about the site'|t('livehand-seo'),
+            instructions: 'Anything else AI tools should know: who the site is for, what it offers, how its content is organized. Markdown. Headings start at `###`.'|t('livehand-seo'),
+            id: 'llmsDetails',
+            name: 'details',
+            value: settings.details,
+            rows: 4,
+            disabled: readOnly,
+            errors: errors.details is defined ? [errors.details] : null,
+        }) }}
+
+        {% if sectionRows|length %}
+            {{ forms.editableTableField({
+                label: 'Sections'|t('livehand-seo'),
+                instructions: 'Each section lists pages your sitemap lists, with their titles and descriptions. Drag rows to change the order. Automatic order follows the structure where there is one, and puts the newest pages first elsewhere.'|t('livehand-seo'),
+                id: 'sections',
+                name: 'sections',
+                cols: {
+                    name: { type: 'heading', heading: 'Section'|t('livehand-seo') },
+                    include: { type: 'lightswitch', heading: 'Include'|t('livehand-seo') },
+                    title: { type: 'singleline', heading: 'Heading'|t('livehand-seo'), placeholder: 'Its name'|t('livehand-seo') },
+                    description: { type: 'singleline', heading: 'Summary'|t('livehand-seo') },
+                    limit: { type: 'number', heading: 'Max pages'|t('livehand-seo'), width: 90 },
+                    order: { type: 'select', heading: 'Order'|t('livehand-seo'), options: orderOptions },
+                },
+                rows: sectionRows,
+                allowReorder: true,
+                static: readOnly,
+                errors: errors.sections is defined ? [errors.sections] : null,
+            }) }}
+            {# An empty heading uses the section's name: show that name, row by row, instead of a generic hint. #}
+            {% js %}
+                document.querySelectorAll('#sections tbody tr').forEach((tr) => {
+                    // The cell's own text: its name, without the page count below it
+                    // (innerText would join them while the table is hidden).
+                    const th = tr.querySelector('th');
+                    const name = th ? [...th.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join('').trim() : '';
+                    const input = tr.querySelector('[name$="[title]"]');
+                    if (name && input) {
+                        input.placeholder = name;
+                    }
+                });
+            {% endjs %}
+        {% else %}
+            <p class="light">{{ 'No pages are listed in this site’s sitemap yet, so there are no sections to list.'|t('livehand-seo') }}</p>
+        {% endif %}
+
+        {{ forms.textField({
+            label: 'More links'|t('livehand-seo'),
+            instructions: 'Heading of a last section with links you add yourself, such as documentation, an API reference or pages on other sites.'|t('livehand-seo'),
+            id: 'linksTitle',
+            name: 'linksTitle',
+            value: settings.linksTitle,
+            placeholder: 'More'|t('livehand-seo', [], site.language),
+            disabled: readOnly,
+            errors: errors.linksTitle is defined ? [errors.linksTitle] : null,
+        }) }}
+
+        {{ forms.editableTable({
+            id: 'links',
+            name: 'links',
+            cols: {
+                title: { type: 'singleline', heading: 'Title'|t('livehand-seo') },
+                url: { type: 'singleline', heading: 'Address'|t('livehand-seo'), placeholder: 'https://… or /…', code: true },
+                notes: { type: 'singleline', heading: 'Notes'|t('livehand-seo') },
+            },
+            rows: linkRows,
+            allowAdd: not readOnly,
+            allowDelete: not readOnly,
+            allowReorder: not readOnly,
+            static: readOnly,
+            addRowLabel: 'Add a link'|t('livehand-seo'),
+        }) }}
+        {% if errors.links is defined %}
+            <ul class="errors"><li>{{ errors.links }}</li></ul>
+        {% endif %}
+    </div>
+
+    <div id="livehand-seo-llms-custom"{{ not settings.isCustom() ? ' class="hidden"' }}>
+        <p class="notice">{{ 'Writing llms.txt by hand turns off llms-full.txt for this site. Switch back to the built file to use your full-text setting again. Markdown pages are unaffected.'|t('livehand-seo') }}</p>
+        {{ forms.textareaField({
+            label: 'llms.txt'|t('livehand-seo'),
+            instructions: 'Start with the site’s name as a title (`# Name`), then a summary (`> …`), then sections (`## …`) that list pages as `- [Title](https://…): notes`.'|t('livehand-seo'),
+            id: 'customText',
+            name: 'customText',
+            value: settings.custom,
+            class: ['code'],
+            rows: 20,
+            disabled: readOnly,
+            errors: errors.custom is defined ? [errors.custom] : null,
+            inputAttributes: { data: { built: built } },
+        }) }}
+        {% if customIssues|length %}
+            <ul class="livehand-seo-issues">
+                {% for issue in customIssues %}
+                    <li class="{{ issue.severity.value == 'critical' ? 'error' : (issue.severity.value == 'info' ? 'light' : 'warning') }}">
+                        {{ 'Line {line}:'|t('livehand-seo', { line: issue.line }) }} {{ issue.message|t('livehand-seo') }}
+                    </li>
+                {% endfor %}
+            </ul>
+        {% endif %}
+    </div>
+
+    <hr>
+
+    <h2>{{ 'What AI tools get'|t('livehand-seo') }}</h2>
+    {% if url %}
+        <p><a href="{{ url }}" target="_blank" rel="noopener">{{ url }}</a></p>
+    {% endif %}
+    <pre class="livehand-seo-llms" data-lh-seo-llms-preview><code>{{ served }}</code></pre>
+    {% if errors|length %}
+        <p class="light">{{ 'This preview shows your changes, which aren’t saved yet.'|t('livehand-seo') }}</p>
+    {% endif %}
+{% endblock %}
+
+{% css %}
+    .livehand-seo-llms { background: var(--gray-050); border-radius: var(--small-border-radius); padding: 12px; overflow-x: auto; white-space: pre-wrap; }
+    .livehand-seo-issues { margin: 6px 0 16px; padding-left: 0; list-style: none; }
+{% endcss %}
+
+{% if not readOnly %}
+    {% js %}
+        (() => {
+            // Writing by hand starts from the built file.
+            const text = document.getElementById('customText');
+            $('#custom').on('change', function() {
+                if ($(this).data('lightswitch').on && text && text.value.trim() === '') {
+                    text.value = text.dataset.built;
+                }
+            });
+        })();
+    {% endjs %}
+{% endif %}

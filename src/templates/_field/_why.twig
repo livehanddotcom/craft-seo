@@ -1,0 +1,38 @@
+{#
+    "Why this value?" for one setting: the layers that set it, in order,
+    the last one used. Rendered in the field and by PreviewController when
+    the preview refreshes after an autosave.
+
+    Variables: entries (trace entries), canEditDefaults (bool), key (the
+    setting, named for screen readers: there's one of these per setting).
+#}
+{% set settingNames = {
+    title: 'SEO title'|t('livehand-seo'),
+    description: 'SEO description'|t('livehand-seo'),
+    ogTitle: 'Social title'|t('livehand-seo'),
+    ogDescription: 'Social description'|t('livehand-seo'),
+    ogImage: 'Social image'|t('livehand-seo'),
+    canonical: 'Canonical URL'|t('livehand-seo'),
+    robots: 'Robots'|t('livehand-seo'),
+} %}
+{% set settingName = settingNames[key ?? ''] ?? null %}
+{% if entries|length %}
+    <details class="lh-seo-why">
+        <summary>{{ 'Why this value?'|t('livehand-seo') }}{% if settingName %}<span class="visually-hidden"> ({{ settingName }})</span>{% endif %}</summary>
+        <ol>
+            {% for entry in entries %}
+                <li{% if loop.last %} aria-current="true"{% endif %}>
+                    {{ entry.layer|t('livehand-seo') }}:
+                    <span class="lh-seo-why__value">{{ entry.display }}</span>
+                    {% if loop.last %}<span class="light">({{ 'used'|t('livehand-seo') }})</span>{% endif %}
+                    {% if entry.editUrl ?? false and canEditDefaults %}
+                        <a class="lh-seo-why__edit" href="{{ cpUrl(entry.editUrl) }}">{{ 'Change this default'|t('livehand-seo') }}</a>
+                    {% endif %}
+                    {% if entry.source and entry.source != entry.display and entry.source != 'set on this page' %}
+                        <br><code>{{ entry.source }}</code>
+                    {% endif %}
+                </li>
+            {% endfor %}
+        </ol>
+    </details>
+{% endif %}

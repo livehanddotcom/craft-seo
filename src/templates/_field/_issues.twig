@@ -1,0 +1,39 @@
+{#
+    What the SEO checks find on this page as it is now (the draft included):
+    each finding with why it matters, how strong the evidence is, and its
+    source. Re-rendered after each autosave. Variables: findings (presented
+    by FindingText), or null when checks are off.
+#}
+{% if findings is not null %}
+    <section class="lh-seo-issues" aria-label="{{ 'SEO issues'|t('livehand-seo') }}">
+        {% if findings|length %}
+            <p class="lh-seo-issues__heading">{{ '{count, plural, =1{1 thing to look at} other{# things to look at}}'|t('livehand-seo', { count: findings|length }) }}</p>
+            <ul class="lh-seo-issues__list">
+                {% set meterFor = { 'title.too-long': 'Shown by the meter under the SEO title.'|t('livehand-seo'), 'description.too-long': 'Shown by the meter under the SEO description.'|t('livehand-seo') } %}
+                {% for f in findings %}
+                    {# A length issue: the meter under its input already shows it, so one folded line points there. #}
+                    {% set meter = meterFor[f.id] ?? null %}
+                    <li class="lh-seo-issues__item{{ meter ? ' lh-seo-issues__item--meter' }}" data-finding="{{ f.id }}">
+                        <details>
+                            <summary>
+                                <span class="lh-seo-finding lh-seo-finding--{{ f.severity }}">{{ f.severityLabel }}</span>
+                                <span class="lh-seo-issues__label">{{ f.label }}</span>
+                                {% if meter %}<span class="light">{{ meter }}</span>{% elseif f.detail %}<span class="lh-seo-issues__detail">{{ f.detail }}</span>{% endif %}
+                            </summary>
+                            {% if meter and f.detail %}<p class="lh-seo-issues__detail">{{ f.detail }}</p>{% endif %}
+                            <p class="lh-seo-issues__why">{{ f.why }}</p>
+                            {% if f.toFix ?? false %}<p class="lh-seo-issues__fix"><strong>{{ 'To fix:'|t('livehand-seo') }}</strong> {{ f.toFix }}</p>{% endif %}
+                            <p class="lh-seo-issues__evidence">
+                                <span class="lh-seo-evidence" title="{{ f.evidenceHelp }}">{{ f.evidenceLabel }}</span>
+                                <span class="light">{{ f.evidenceHelp }}</span>
+                                {% if f.sourceUrl %}<a href="{{ f.sourceUrl }}" target="_blank" rel="noopener">{{ 'Source'|t('livehand-seo') }}</a>{% endif %}
+                            </p>
+                        </details>
+                    </li>
+                {% endfor %}
+            </ul>
+        {% else %}
+            <p class="lh-seo-issues__ok">{{ 'No SEO issues on this page.'|t('livehand-seo') }}</p>
+        {% endif %}
+    </section>
+{% endif %}

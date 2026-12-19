@@ -1,0 +1,128 @@
+{#
+    Sitemap viewer: each site's sitemap, grouped as in /sitemap.xml.
+#}
+{% extends '_layouts/cp.twig' %}
+
+{% set title = 'Sitemaps'|t('livehand-seo') %}
+{% set selectedSubnavItem = 'seo-sitemaps' %}
+{% set crumbs = [
+    { label: livehandSeoName, url: cpUrl('livehand') },
+] %}
+
+{% block content %}
+    <p>{{ 'Each site serves its sitemap at /sitemap.xml. It lists every live page with a URL, except pages hidden from search engines, pages whose canonical URL points elsewhere, and pages set to be left out.'|t('livehand-seo') }}</p>
+
+    {% if not enabled %}
+        <p class="warning has-icon">
+            <span class="icon" aria-hidden="true"></span>
+            <span>{{ 'Sitemaps are turned off in the plugin settings, so these files aren’t being served.'|t('livehand-seo') }}{% include 'livehand-seo/_settings-link' %}</span>
+        </p>
+    {% endif %}
+
+    {% if physicalFile %}
+        <p class="warning has-icon" data-lh-seo-sitemap-file>
+            <span class="icon" aria-hidden="true"></span>
+            <span>{{ 'The web root has a sitemap.xml file, and the web server serves it instead of these sitemaps. Delete the file to use them.'|t('livehand-seo') }}</span>
+        </p>
+    {% elseif hasTemplate and enabled %}
+        <p class="notice has-icon" data-lh-seo-sitemap-template>
+            <span class="icon" aria-hidden="true"></span>
+            <span>{{ 'Your templates include sitemap.xml. These sitemaps replace it while XML sitemaps are turned on in the plugin settings.'|t('livehand-seo') }}{% include 'livehand-seo/_settings-link' %}</span>
+        </p>
+    {% endif %}
+
+    {% for item in sites %}
+        {% set site = item.site %}
+        <h2>{{ site.name|t('site') }}</h2>
+        {% set indexUrl = siteUrl('sitemap.xml', null, null, site.id) %}
+        <p><a href="{{ indexUrl }}" target="_blank" rel="noopener">{{ indexUrl }}</a></p>
+        {% set custom = craft.app.plugins.getPlugin('livehand-seo').sitemaps.custom(site.uid) %}
+        <p data-lh-seo-custom-sitemap="{{ site.handle }}">
+            {{ '{urls, plural, =0{No custom URLs} =1{1 custom URL} other{# custom URLs}}, {sitemaps, plural, =0{no other sitemaps} =1{1 other sitemap} other{# other sitemaps}}.'|t('livehand-seo', { urls: custom.urls|length, sitemaps: custom.sitemaps|length }) }}
+            <a href="{{ cpUrl('livehand/seo/sitemaps/' ~ site.handle ~ '/custom') }}">{{ 'Edit'|t('app') }}</a>
+        </p>
+
+        {% if newsAvailable %}
+            <p data-lh-seo-news-sitemap="{{ site.handle }}">
+                {% if item.news %}
+                    {{ 'Google News:'|t('livehand-seo') }}
+                    <a href="{{ item.news.url }}" target="_blank" rel="noopener">{{ item.news.url|split('/')|last }}</a>,
+                    {{ '{count, plural, =0{no articles from the last two days} =1{# article from the last two days} other{# articles from the last two days}}.'|t('livehand-seo', { count: item.news.count }) }}
+                {% else %}
+                    {{ 'No Google News sitemap.'|t('livehand-seo') }}
+                {% endif %}
+                <a href="{{ cpUrl('livehand/seo/sitemaps/news') }}">{{ item.news ? 'Edit'|t('app') : 'Set up'|t('livehand-seo') }}</a>
+            </p>
+        {% endif %}
+
+        {% if item.groups|length %}
+            <table class="data fullwidth">
+                <thead>
+                    <tr>
+                        <th scope="col">{{ 'Group'|t('livehand-seo') }}</th>
+                        <th scope="col">{{ 'URLs'|t('livehand-seo') }}</th>
+                        <th scope="col">{{ 'Last changed'|t('livehand-seo') }}</th>
+                        <th scope="col">{{ 'Files'|t('livehand-seo') }}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for group in item.groups %}
+                        <tr>
+                            <th scope="row">
+                                <a href="{{ cpUrl('livehand/seo/sitemaps/' ~ site.handle ~ '/' ~ group.name) }}">{{ group.label }}</a>
+                            </th>
+                            <td>{{ group.count|number }}</td>
+                            <td>{{ group.lastModified ? group.lastModified|datetime('short') : '' }}</td>
+                            <td>
+                                {% for url in group.urls %}
+                                    <a href="{{ url }}" target="_blank" rel="noopener">{{ url|split('/')|last }}</a>{% if not loop.last %}, {% endif %}
+                                {% endfor %}
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        {% else %}
+            <p class="light">{{ 'No pages are listed for this site yet.'|t('livehand-seo') }}</p>
+        {% endif %}
+    {% endfor %}
+
+    {% if indexNow %}
+        <h2 id="indexnow">IndexNow</h2>
+        <p>{{ 'Tells Bing, Yandex and other search engines when pages are added, changed or deleted.'|t('livehand-seo') }}</p>
+        {% if indexNow.off %}
+            <p class="light" data-lh-seo-indexnow-status="off">{{ indexNow.off }}</p>
+        {% else %}
+            <p data-lh-seo-indexnow-status="on"><span class="status green" aria-hidden="true"></span>{{ 'On. Changed pages are sent after each save.'|t('livehand-seo') }}</p>
+        {% endif %}
+        {% if indexNow.key %}
+            {% set keyUrl = siteUrl(indexNow.key ~ '.txt') %}
+            <p>{{ 'Key file:'|t('livehand-seo') }} <a href="{{ keyUrl }}" target="_blank" rel="noopener">{{ keyUrl }}</a></p>
+        {% endif %}
+        {% if indexNow.recent %}
+            <table class="data fullwidth" data-lh-seo-indexnow-log>
+                <thead>
+                    <tr>
+                        <th scope="col">{{ 'Sent'|t('livehand-seo') }}</th>
+                        <th scope="col">{{ 'Site'|t('app') }}</th>
+                        <th scope="col">{{ 'Pages'|t('livehand-seo') }}</th>
+                        <th scope="col">{{ 'Result'|t('livehand-seo') }}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in indexNow.recent %}
+                        {% set rowSite = row.siteId ? craft.app.sites.getSiteById(row.siteId, true) : null %}
+                        <tr>
+                            <td>{{ row.dateCreated|datetime('short') }}</td>
+                            <td>{{ rowSite ? rowSite.name|t('site') : '–' }}</td>
+                            <td>{{ row.urlCount|number }}{% if row.firstUrl %}<br><span class="light">{{ row.firstUrl }}{{ row.urlCount > 1 ? ', …' }}</span>{% endif %}</td>
+                            <td><span class="status {{ row.ok ? 'green' : 'red' }}" aria-hidden="true"></span>{{ row.message|t('livehand-seo') }}{% if row.statusCode %} <span class="light">({{ row.statusCode }})</span>{% endif %}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        {% elseif not indexNow.off %}
+            <p class="light">{{ 'Nothing sent yet.'|t('livehand-seo') }}</p>
+        {% endif %}
+    {% endif %}
+{% endblock %}

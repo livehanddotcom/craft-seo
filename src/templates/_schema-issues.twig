@@ -1,0 +1,31 @@
+{#
+    Structured data findings, measured against Google's rich-result rules.
+    `issues`: list of { type, path, severity (critical|warning|opportunity|info), message }
+#}
+{% if issues|length %}
+    {% do view.registerAssetBundle('livehand\\seo\\web\\assets\\findings\\FindingsAsset') %}
+    <ul class="lh-seo-schema-issues">
+        {% for issue in issues %}
+            {% set severity = issue.severity.value ?? issue.severity %}
+            {# The same scale and badge as every other finding. #}
+            <li class="lh-seo-schema-issues__{{ severity }}">
+                <span class="lh-seo-finding lh-seo-finding--{{ severity }}">{{ {
+                    critical: 'Broken'|t('livehand-seo'),
+                    warning: 'Problem'|t('livehand-seo'),
+                    opportunity: 'Could be better'|t('livehand-seo'),
+                    info: 'Note'|t('livehand-seo'),
+                }[severity] ?? severity }}</span>
+                <code>{{ issue.type }}{{ issue.path ? '.' ~ issue.path }}</code>
+                {{ issue.message }}
+            </li>
+        {% endfor %}
+    </ul>
+{% else %}
+    <p class="lh-seo-schema-ok"><span class="status green" aria-hidden="true"></span>{{ 'Meets Google’s requirements for these types.'|t('livehand-seo') }}</p>
+{% endif %}
+
+{% css %}
+.lh-seo-schema-issues { list-style: none; padding: 0; margin: 0 0 12px; }
+.lh-seo-schema-issues li { margin: 4px 0; }
+.lh-seo-schema-ok { margin: 0 0 12px; }
+{% endcss %}

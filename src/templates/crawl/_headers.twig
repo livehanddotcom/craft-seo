@@ -1,0 +1,74 @@
+{#
+    Per-path X-Robots-Tag rules: added to every response Craft sends for
+    a matching address, and to matching pages' robots directives. Files
+    the web server serves itself need the server lines below.
+#}
+{% extends '_layouts/cp.twig' %}
+{% import '_includes/forms.twig' as forms %}
+
+{% set title = 'Robots headers'|t('livehand-seo') %}
+{% set selectedSubnavItem = 'seo-crawl' %}
+{% set crumbs = [
+    { label: livehandSeoName, url: cpUrl('livehand') },
+    { label: 'Crawlers & AI'|t('livehand-seo'), url: cpUrl('livehand/seo/crawlers') },
+] %}
+{% set fullPageForm = not readOnly %}
+
+{% set columnLabels = {
+    pattern: 'Path'|t('livehand-seo'),
+    directives: 'Directives'|t('livehand-seo'),
+    crawler: 'Crawler'|t('livehand-seo'),
+} %}
+{% set errorList = [] %}
+{% for index, rowErrors in errors %}
+    {% for column, message in rowErrors %}
+        {% set errorList = errorList|merge(['Rule {n}, {column}: {message}'|t('livehand-seo', { n: index + 1, column: columnLabels[column] ?? column, message: message })]) %}
+    {% endfor %}
+{% endfor %}
+
+{% block content %}
+    {% if not readOnly %}
+        {{ actionInput('livehand-seo/crawl/save-headers') }}
+        {{ redirectInput('livehand/seo/crawlers/headers') }}
+    {% endif %}
+
+    <p>{{ 'Send an X-Robots-Tag header for addresses that match a path, such as search results, tag archives or PDFs. Pages Craft builds also get the directives in their robots meta tag, and noindex pages leave the sitemap.'|t('livehand-seo') }}</p>
+
+    {{ forms.editableTableField({
+        label: 'Rules'|t('livehand-seo'),
+        instructions: 'Paths match from the start, like in robots.txt: {examples}. {star} matches anything and a final {dollar} ends the match. Every matching rule sends its header.'|t('livehand-seo', {
+            examples: '`/search`, `/tag/*`, `/*.pdf$`',
+            star: '`*`',
+            dollar: '`$`',
+        }) ~ ' ' ~ 'Directives: {list}.'|t('livehand-seo', { list: directives|map(d => '`' ~ d ~ '`')|join(', ') }) ~ ' ' ~ 'Leave the crawler empty for every crawler, or give one, like {example}; rules for one crawler only set the header.'|t('livehand-seo', { example: '`googlebot`' }),
+        id: 'rules',
+        name: 'rules',
+        cols: {
+            pattern: { type: 'singleline', heading: columnLabels.pattern, placeholder: '/search', code: true },
+            directives: { type: 'singleline', heading: columnLabels.directives, placeholder: 'noindex, nofollow', code: true },
+            crawler: { type: 'singleline', heading: columnLabels.crawler, placeholder: 'All crawlers'|t('livehand-seo'), width: 160 },
+        },
+        rows: rows,
+        allowAdd: true,
+        allowDelete: true,
+        allowReorder: true,
+        addRowLabel: 'Add a rule'|t('livehand-seo'),
+        static: readOnly,
+        errors: errorList,
+    }) }}
+
+    {% if nginx %}
+        <hr>
+        <h2>{{ 'Files the web server serves'|t('livehand-seo') }}</h2>
+        <p>{{ 'PDFs, images and other files in the web root or on a CDN are sent by the web server without Craft, so Craft can’t add headers to them. To cover them, add these lines to your server’s configuration. Ask your host if you’re not sure where.'|t('livehand-seo') }}</p>
+        <h3>nginx</h3>
+        <pre class="code lh-seo-snippet" data-lh-seo-nginx>{{ nginx }}</pre>
+        <p class="light">{{ 'nginx ignores a server block’s headers in locations that set their own: add the line there too.'|t('livehand-seo') }}</p>
+        <h3>Apache</h3>
+        <pre class="code lh-seo-snippet" data-lh-seo-apache>{{ apache }}</pre>
+    {% endif %}
+{% endblock %}
+
+{% css %}
+.lh-seo-snippet { padding: 12px; background: var(--gray-050); border-radius: 4px; overflow-x: auto; white-space: pre; }
+{% endcss %}

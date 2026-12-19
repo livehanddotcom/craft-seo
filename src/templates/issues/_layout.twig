@@ -1,0 +1,26 @@
+{#
+    Shared frame for LiveHand → SEO issues: crumbs with the site menu, and
+    the badge styles. Pages extend it and fill the "issues" block.
+#}
+{% extends '_layouts/cp.twig' %}
+
+{% do view.registerAssetBundle('livehand\\seo\\web\\assets\\findings\\FindingsAsset') %}
+
+{% set selectedSubnavItem = 'seo-issues' %}
+{# The site menu in the breadcrumbs, as on Craft's own screens; "All sites" first where the screen allows it. #}
+{% set siteCrumb = livehandSeoSiteCrumb(sites, site, { allSites: allSites ?? true }) %}
+{% if siteCrumb %}{% set crumbs = (crumbs ?? [])|unshift(siteCrumb) %}{% endif %}
+
+{% block content %}
+
+    {% block issues %}{% endblock %}
+{% endblock %}
+
+{% css %}
+    .lh-seo-issues-filters { margin: 0 0 16px; gap: 8px; }
+    .lh-seo-issues-table td, .lh-seo-issues-table th { vertical-align: top; }
+    .lh-seo-issues-table .lh-seo-issues-why { margin-top: 2px; font-weight: normal; }
+    .lh-seo-issues-table code { overflow-wrap: anywhere; }
+    .lh-seo-pagination { margin-top: 16px; gap: 12px; align-items: center; }
+{% endcss %}
+

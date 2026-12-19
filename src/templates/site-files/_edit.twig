@@ -1,0 +1,139 @@
+{#
+    One site's files. Variables: site, values (ads, appAds, humans),
+    security (form values), securityErrors, securityStatus, adsIssues,
+    appAdsIssues, files {name: {file, url, served, physical, template}}.
+#}
+{% import '_includes/forms.twig' as forms %}
+
+{% macro fileNote(info) %}
+    {% if info.physical %}
+        <p class="warning has-icon" data-lh-seo-site-file-physical="{{ info.file.value }}"><span class="icon" aria-hidden="true"></span><span>{{ 'There’s a {file} file in the web root. The web server serves it instead of this one.'|t('livehand-seo', { file: info.file.label }) }}</span></p>
+    {% elseif info.template %}
+        <p class="notice has-icon"><span class="icon" aria-hidden="true"></span><span>{{ 'Your templates have a {file}. Once this one has content, it’s served instead.'|t('livehand-seo', { file: info.file.label }) }}</span></p>
+    {% endif %}
+    <p class="light">
+        {% if info.served %}
+            {{ 'Served at'|t('livehand-seo') }} <a href="{{ info.url }}" target="_blank" rel="noopener" data-lh-seo-site-file-url="{{ info.file.value }}">{{ info.url }}</a>
+        {% else %}
+            {{ 'Not published yet. Add lines below to serve it.'|t('livehand-seo') }}
+        {% endif %}
+    </p>
+{% endmacro %}
+
+{% macro lint(issues, key) %}
+    {% if issues|length %}
+        <div class="warning has-icon" data-lh-seo-ads-issues="{{ key }}">
+            <span class="icon" aria-hidden="true"></span>
+            <div>
+                <p>{{ 'Ad buyers skip lines they can’t read:'|t('livehand-seo') }}</p>
+                <ul>
+                    {% for issue in issues|slice(0, 20) %}
+                        <li>{{ 'Line {line}: {message}'|t('livehand-seo', { line: issue.line, message: issue.message|t('livehand-seo') }) }}</li>
+                    {% endfor %}
+                    {% if issues|length > 20 %}
+                        <li>{{ '…and {count} more.'|t('livehand-seo', { count: issues|length - 20 }) }}</li>
+                    {% endif %}
+                </ul>
+            </div>
+        </div>
+    {% endif %}
+{% endmacro %}
+
+{{ hiddenInput('siteId', site.id) }}
+
+<h2 id="ads-txt">ads.txt</h2>
+<p>{{ 'Lists the ad systems allowed to sell ad space on this site, one per line: domain, your account ID, DIRECT or RESELLER. Your ad network gives you the lines.'|t('livehand-seo') }}</p>
+{{ _self.fileNote(files.ads) }}
+{{ forms.textareaField({
+    label: 'Lines'|t('livehand-seo'),
+    instructions: 'One ad system per line, for example: `google.com, pub-0000000000000000, DIRECT, f08c47fec0942fa0`. Leave empty to serve no ads.txt.'|t('livehand-seo'),
+    id: 'ads',
+    name: 'ads',
+    value: values.ads,
+    rows: 8,
+    class: 'code',
+}) }}
+{{ _self.lint(adsIssues, 'ads') }}
+
+<h2 id="app-ads-txt">app-ads.txt</h2>
+<p>{{ 'The same, for ads in your mobile apps. App stores link to it from your developer website.'|t('livehand-seo') }}</p>
+{{ _self.fileNote(files['app-ads']) }}
+{{ forms.textareaField({
+    label: 'Lines'|t('livehand-seo'),
+    instructions: 'In the same form as ads.txt. Leave empty to serve no app-ads.txt.'|t('livehand-seo'),
+    id: 'appAds',
+    name: 'appAds',
+    value: values.appAds,
+    rows: 4,
+    class: 'code',
+}) }}
+{{ _self.lint(appAdsIssues, 'appAds') }}
+
+<h2 id="security-txt">security.txt</h2>
+<p>{{ 'Tells people who find a security problem how to report it (RFC 9116). Served at /.well-known/security.txt, with /security.txt redirecting there.'|t('livehand-seo') }}</p>
+{% if securityStatus == 'expired' %}
+    <p class="error has-icon" data-lh-seo-security-status="expired"><span class="icon" aria-hidden="true"></span><span>{{ 'It has expired, so scanners treat it as out of date. Choose a new date.'|t('livehand-seo') }}</span></p>
+{% elseif securityStatus == 'expiring' %}
+    <p class="warning has-icon" data-lh-seo-security-status="expiring"><span class="icon" aria-hidden="true"></span><span>{{ 'It expires within 30 days. Check the details, then choose a new date.'|t('livehand-seo') }}</span></p>
+{% elseif securityStatus == 'tooLong' %}
+    <p class="notice has-icon" data-lh-seo-security-status="tooLong"><span class="icon" aria-hidden="true"></span><span>{{ 'It expires more than a year from now. The standard advises less, so the details get checked at least yearly.'|t('livehand-seo') }}</span></p>
+{% endif %}
+{{ _self.fileNote(files.security) }}
+<div data-lh-seo-security-form>
+    {{ forms.textareaField({
+        label: 'Contact'|t('livehand-seo'),
+        instructions: 'One per line, most preferred first: an email address, a https:// page with a form, or a tel: number.'|t('livehand-seo'),
+        id: 'security-contacts',
+        name: 'security[contacts]',
+        value: security.contacts,
+        rows: 2,
+        errors: securityErrors.contacts is defined ? [securityErrors.contacts] : [],
+    }) }}
+    {# A date typed wrong can't be shown in the field; the error names it. #}
+    {{ forms.dateField({
+        label: 'Expires'|t('livehand-seo'),
+        instructions: 'Required. Less than a year away is best: renew it after checking the details. The CP warns 30 days before.'|t('livehand-seo'),
+        id: 'security-expires',
+        name: 'security[expires]',
+        value: (security.expires ?? '') matches '/^\\d{4}-\\d{2}-\\d{2}$/' ? security.expires : null,
+        errors: securityErrors.expires is defined ? [securityErrors.expires] : [],
+    }) }}
+    {% for key, info in {
+        policy: { label: 'Policy'|t('livehand-seo'), instructions: 'Your vulnerability disclosure policy.'|t('livehand-seo') },
+        encryption: { label: 'Encryption'|t('livehand-seo'), instructions: 'Your OpenPGP key, for encrypted reports.'|t('livehand-seo') },
+        acknowledgments: { label: 'Acknowledgments'|t('livehand-seo'), instructions: 'A page thanking people who reported problems.'|t('livehand-seo') },
+        hiring: { label: 'Hiring'|t('livehand-seo'), instructions: 'Security jobs.'|t('livehand-seo') },
+    } %}
+        {{ forms.textField({
+            label: info.label,
+            instructions: info.instructions,
+            id: 'security-' ~ key,
+            name: 'security[' ~ key ~ ']',
+            value: security[key],
+            type: 'url',
+            placeholder: 'https://',
+            errors: securityErrors[key] is defined ? [securityErrors[key]] : [],
+        }) }}
+    {% endfor %}
+    {{ forms.textField({
+        label: 'Preferred languages'|t('livehand-seo'),
+        instructions: 'For reports, like en, de.'|t('livehand-seo'),
+        id: 'security-preferredLanguages',
+        name: 'security[preferredLanguages]',
+        value: security.preferredLanguages,
+        errors: securityErrors.preferredLanguages is defined ? [securityErrors.preferredLanguages] : [],
+    }) }}
+</div>
+
+<h2 id="humans-txt">humans.txt</h2>
+<p>{{ 'Credits for the people who made the site, in any form you like (see humanstxt.org).'|t('livehand-seo') }}</p>
+{{ _self.fileNote(files.humans) }}
+{{ forms.textareaField({
+    label: 'Text'|t('livehand-seo'),
+    instructions: 'Leave empty to serve no humans.txt.'|t('livehand-seo'),
+    id: 'humans',
+    name: 'humans',
+    value: values.humans,
+    rows: 8,
+    class: 'code',
+}) }}

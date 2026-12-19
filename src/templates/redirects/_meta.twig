@@ -1,0 +1,13 @@
+{#
+    The redirect's side panel: whether it's on.
+#}
+{% import '_includes/forms.twig' as forms %}
+
+<div class="meta">
+    {{ forms.lightswitchField({
+        label: 'Enabled'|t('livehand-seo'),
+        id: 'enabled',
+        name: 'enabled',
+        on: values.enabled ?? true,
+    }) }}
+</div>
