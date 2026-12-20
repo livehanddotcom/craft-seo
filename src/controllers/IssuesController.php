@@ -13,6 +13,7 @@ use livehand\seo\Feature;
 use livehand\seo\helpers\FindingText;
 use livehand\seo\Plugin;
 use livehand\seo\services\BulkEditor;
+use livehand\seo\services\CategoryConversion;
 use yii\web\ForbiddenHttpException;
 use yii\web\Response;
 
@@ -35,6 +36,26 @@ class IssuesController extends Controller
         }
 
         return true;
+    }
+
+    public function actionAssignDefaults(): Response
+    {
+        $this->requirePostRequest();
+        $this->requireAdmin(true);
+        $this->requirePermission(Plugin::PERMISSION_DEFAULTS);
+        $uid = Input::text($this->request->getRequiredBodyParam('groupUid'));
+        $target = Input::text($this->request->getRequiredBodyParam('entryTypeUid'));
+        $type = Craft::$app->getEntries()->getEntryTypeByUid($target);
+        if (!isset(CategoryConversion::issues()[$uid]) || !$type || !CategoryConversion::writable()) {
+            throw new ForbiddenHttpException('Choose a listed category group and entry type where admin changes are allowed.');
+        }
+        if (CategoryConversion::assign($uid, $type)) {
+            Craft::$app->getSession()->setNotice(Craft::t('livehand-seo', 'SEO defaults assigned.'));
+        } else {
+            Craft::$app->getSession()->setError(Craft::t('livehand-seo', 'This entry type has different defaults. Review them before assigning these settings.'));
+        }
+
+        return $this->redirect(UrlHelper::cpUrl('livehand/seo/issues'));
     }
 
     public function actionIndex(): Response
@@ -68,7 +89,12 @@ class IssuesController extends Controller
                 $rows[] = FindingText::presentCheck($id) + ['count' => $count];
             }
 
-            return $this->renderTemplate('livehand-seo/issues/_index', $variables + ['rows' => $rows]);
+            $groups = Craft::$app->getUser()->getIsAdmin() ? CategoryConversion::issues() : [];
+            return $this->renderTemplate('livehand-seo/issues/_index', $variables + [
+                'rows' => $rows,
+                'categoryDefaults' => $groups,
+                'targets' => $groups && CategoryConversion::writable() ? Craft::$app->getEntries()->getAllEntryTypes() : [],
+            ]);
         }
 
         $total = $findings->pages($checkId, $site?->id, 0, 0)['total'];
@@ -134,7 +160,6 @@ class IssuesController extends Controller
         $out = [];
         foreach ($idsBySite as $siteId => $ids) {
             foreach ($service->getElementTypesByIds($ids) as $type) {
-                /** @var class-string<ElementInterface> $type */
                 foreach ($type::find()->id($ids)->siteId($siteId)->status(null)->all() as $element) {
                     // Pages the person can't view are listed without their title, address or edit link.
                     if ($user !== null && $service->canView($element, $user)) {

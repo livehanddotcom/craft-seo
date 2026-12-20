@@ -47,6 +47,7 @@ use livehand\seo\models\Settings;
 use livehand\seo\services\AiTraffic;
 use livehand\seo\services\BotVerification;
 use livehand\seo\services\BulkEditor;
+use livehand\seo\services\CategoryConversion;
 use livehand\seo\services\Crawl;
 use livehand\seo\services\Defaults;
 use livehand\seo\services\Dependencies;
@@ -203,6 +204,9 @@ class Plugin extends BasePlugin
         // Request-dependent setup waits until Craft is fully initialized.
         Craft::$app->onInit(function(): void {
             $request = Craft::$app->getRequest();
+            if ($request->getIsConsoleRequest()) {
+                CategoryConversion::register();
+            }
             if ($request->getIsSiteRequest()) {
                 $this->registerFrontend();
             } elseif ($request->getIsCpRequest()) {

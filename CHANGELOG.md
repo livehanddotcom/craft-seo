@@ -1,5 +1,10 @@
 # Release Notes for LiveHand SEO
 
+## 1.0.1 - 2026-12-19
+
+- Converting categories to entries with Craft's `entrify/categories` command now carries each category group's SEO defaults, including per-site overrides, to the new entry type. If that entry type already has different defaults, they're kept and the command warns you.
+- Converted categories on 1.0.0? Admins can now find the leftover category defaults under SEO → Issues and assign them to the right entry type.
+
 ## 1.0.0 - 2026-12-19
 
 The first release.

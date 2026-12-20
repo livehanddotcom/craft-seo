@@ -11,6 +11,38 @@
 ] %}
 
 {% block issues %}
+    {% for uid, settings in categoryDefaults %}
+        <section class="pane">
+            <h2>{{ 'Category SEO defaults need an entry type'|t('livehand-seo') }}</h2>
+            <p>{{ 'These settings were left behind when a category group was removed or converted. Check which entry type now owns those pages. Existing defaults will be kept.'|t('livehand-seo') }}</p>
+            <details>
+                <summary>{{ 'Review settings'|t('livehand-seo') }} · {{ uid }}</summary>
+                {% for scope, values in settings %}
+                    <p>{{ scope }}</p>
+                    <pre>{{ values|json_encode(constant('JSON_PRETTY_PRINT'))|e }}</pre>
+                {% endfor %}
+            </details>
+            {% if targets %}
+                <form method="post">
+                    {{ csrfInput() }}
+                    {{ actionInput('livehand-seo/issues/assign-defaults') }}
+                    {{ hiddenInput('groupUid', uid) }}
+                    <label for="target-{{ uid }}">{{ 'Entry type'|t('livehand-seo') }}</label>
+                    <div class="select">
+                        <select required id="target-{{ uid }}" name="entryTypeUid">
+                            <option value="">{{ 'Choose an entry type'|t('livehand-seo') }}</option>
+                            {% for type in targets %}
+                                <option value="{{ type.uid }}">{{ type.name }} ({{ type.handle }})</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <button type="submit" class="btn submit">{{ 'Assign defaults'|t('livehand-seo') }}</button>
+                </form>
+            {% else %}
+                <p>{{ 'Assign these settings where admin changes are allowed, then deploy the project config.'|t('livehand-seo') }}</p>
+            {% endif %}
+        </section>
+    {% endfor %}
     <p>{{ 'Issues found on your pages, most serious first. Pages are checked when they’re saved, when their defaults change, and after plugin updates.'|t('livehand-seo') }}</p>
 
     {% if rows|length %}
@@ -35,9 +67,9 @@
             </tbody>
         </table>
         <p class="light smalltext">{{ '{count, plural, =1{1 page checked.} other{# pages checked.}}'|t('livehand-seo', { count: checkedCount }) }}</p>
-    {% elseif checkedCount %}
+    {% elseif checkedCount and not categoryDefaults %}
         <p class="lh-seo-issues-none">{{ '{count, plural, =1{The SEO checks found nothing to fix on the 1 page checked.} other{The SEO checks found nothing to fix on the # pages checked.}}'|t('livehand-seo', { count: checkedCount }) }}</p>
-    {% else %}
+    {% elseif not checkedCount %}
         <p class="light lh-seo-issues-none">{{ 'No pages have been checked yet. They’re checked as they’re saved, or when the queue runs after an update.'|t('livehand-seo') }}</p>
     {% endif %}
 {% endblock %}
