@@ -11,6 +11,7 @@ use craft\models\FieldLayoutTab;
 use livehand\seo\fields\SeoField;
 use craft\models\SiteGroup;
 use livehand\seo\Feature;
+use livehand\seo\helpers\FieldPath;
 use livehand\seo\Plugin;
 
 /**
@@ -221,13 +222,7 @@ class Setup extends Component
 
     private static function layoutHasSeoField(EntryType $entryType): bool
     {
-        foreach ($entryType->getFieldLayout()->getCustomFields() as $field) {
-            if ($field instanceof SeoField) {
-                return true;
-            }
-        }
-
-        return false;
+        return FieldPath::seo($entryType->getFieldLayout()->getCustomFields()) !== null;
     }
 
     /** The first SEO field on the site, if there is one. */

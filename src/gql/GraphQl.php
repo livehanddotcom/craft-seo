@@ -18,6 +18,7 @@ use GraphQL\Type\Definition\Type;
 use livehand\seo\engine\Document\SeoDocument;
 use livehand\seo\engine\Redirect\RedirectUrl;
 use livehand\seo\Feature;
+use livehand\seo\helpers\FieldPath;
 use livehand\seo\services\RedirectChecks;
 use livehand\seo\Plugin;
 use livehand\seo\sources\PageSource;
@@ -129,7 +130,11 @@ final class GraphQl
             'name' => $name,
             'type' => Types::document(),
             'description' => 'The page’s SEO tags (LiveHand SEO); null for elements without a URL.',
-            'resolve' => static fn(mixed $source): ?Deferred => $source instanceof ElementInterface ? DocumentLoader::load($source) : null,
+            'resolve' => static function(mixed $source): ?Deferred {
+                $page = $source instanceof ElementInterface ? FieldPath::page($source) : null;
+
+                return $page !== null ? DocumentLoader::load($page) : null;
+            },
         ];
     }
 

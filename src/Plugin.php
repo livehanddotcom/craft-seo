@@ -22,6 +22,7 @@ use craft\events\RegisterUrlRulesEvent;
 use craft\events\RegisterUserPermissionsEvent;
 use craft\events\TemplateEvent;
 use craft\helpers\ElementHelper;
+use craft\queue\jobs\FindAndReplace;
 use craft\services\Categories;
 use craft\services\Dashboard;
 use craft\services\Elements;
@@ -86,6 +87,9 @@ use yii\base\Application;
 use yii\base\Controller;
 use yii\base\Event;
 use yii\caching\TagDependency;
+use yii\queue\ExecEvent;
+use yii\queue\PushEvent;
+use yii\queue\Queue;
 
 /**
  * LiveHand SEO for Craft CMS 5.
@@ -188,8 +192,9 @@ class Plugin extends BasePlugin
         $this->registerWidgetTypes();
         $this->registerPermissions();
         $this->registerElementListeners();
+        $this->registerFindAndReplace();
         // Our own jobs that fail for good show on the overview.
-        Event::on(\yii\queue\Queue::class, \yii\queue\Queue::EVENT_AFTER_ERROR, [Overview::class, 'recordJobFailure']);
+        Event::on(Queue::class, Queue::EVENT_AFTER_ERROR, [Overview::class, 'recordJobFailure']);
         $this->getDefaults()->registerProjectConfigHandlers();
         $this->getIdentity()->registerProjectConfigHandlers();
         $this->getSitemaps()->registerProjectConfigHandlers();
@@ -645,10 +650,14 @@ class Plugin extends BasePlugin
         // before the delete, written after); restoring it takes them out.
         Event::on(Elements::class, Elements::EVENT_BEFORE_DELETE_ELEMENT, fn(DeleteElementEvent $event) => $this->getNotFoundLog()->beforeElementDelete($event->element));
         Event::on(Elements::class, Elements::EVENT_AFTER_DELETE_ELEMENT, fn(ElementEvent $event) => $this->getNotFoundLog()->afterElementDelete($event->element));
+        // The same for one which is only taken off one site.
+        Event::on(Elements::class, Elements::EVENT_BEFORE_DELETE_FOR_SITE, fn(ElementEvent $event) => $this->getNotFoundLog()->beforeElementDelete($event->element, (int)$event->element->siteId));
+        Event::on(Elements::class, Elements::EVENT_AFTER_DELETE_FOR_SITE, fn(ElementEvent $event) => $this->getNotFoundLog()->afterElementDelete($event->element));
         Event::on(Elements::class, Elements::EVENT_AFTER_RESTORE_ELEMENT, fn(ElementEvent $event) => $this->getNotFoundLog()->afterElementRestore($event->element));
 
         // Old 404s are forgotten with Craft's garbage collection.
         Event::on(Gc::class, Gc::EVENT_RUN, fn() => $this->getNotFoundLog()->prune());
+        Event::on(Gc::class, Gc::EVENT_RUN, fn() => $this->getRedirects()->markAutomatic());
         // So are AI traffic counts.
         Event::on(Gc::class, Gc::EVENT_RUN, fn() => $this->getAiTraffic()->prune());
         // Pages trashed some other way than one at a time.
@@ -694,6 +703,35 @@ class Plugin extends BasePlugin
 
         // Site changes (name, URL, language…): see Defaults::handleChangedCraftSite().
         Event::on(\craft\services\Sites::class, \craft\services\Sites::EVENT_AFTER_DELETE_SITE, fn(\craft\events\DeleteSiteEvent $event) => $this->getDefaults()->handleDeletedCraftSite($event->site));
+    }
+
+    /**
+     * Craft's Find and Replace rewrites titles and content in the database
+     * without saving the elements, so nothing says which pages it changed:
+     * once its last job is done, every page is looked at again. Merging two
+     * elements queues such jobs too, which mostly find nothing.
+     */
+    private function registerFindAndReplace(): void
+    {
+        $isContinued = false;
+        Event::on(Queue::class, Queue::EVENT_BEFORE_EXEC, static function() use (&$isContinued): void {
+            $isContinued = false;
+        });
+        Event::on(Queue::class, Queue::EVENT_AFTER_PUSH, static function(PushEvent $event) use (&$isContinued): void {
+            // The running job hands what's left to a job of its own.
+            if ($event->job instanceof FindAndReplace && $event->job->batchIndex > 0) {
+                $isContinued = true;
+            }
+        });
+        // One that fails halfway has changed pages too.
+        $done = function(ExecEvent $event) use (&$isContinued): void {
+            $job = $event->job;
+            if ($job instanceof FindAndReplace && !$isContinued && ($job->itemOffset > 0 || $job->batchIndex > 0)) {
+                FailSafe::run('refreshing pages after Find and Replace', fn() => $this->getSiteState()->recover());
+            }
+        };
+        Event::on(Queue::class, Queue::EVENT_AFTER_EXEC, $done);
+        Event::on(Queue::class, Queue::EVENT_AFTER_ERROR, $done);
     }
 
     /**

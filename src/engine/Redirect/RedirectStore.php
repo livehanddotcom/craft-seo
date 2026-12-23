@@ -26,4 +26,14 @@ interface RedirectStore
 
     /** Whether a live page answers at this normalized address. */
     public function hasPage(string $path, ?string $siteId): bool;
+
+    /** Whether it does, and has no date on which it expires. Only the report asks. */
+    public function pageStays(string $path, ?string $siteId): bool;
+
+    /**
+     * The path of a full URL on this same site (see RedirectUrl::locate()), or null if
+     * it leads elsewhere. Without a site, for a redirect for all of them, only if
+     * there's just one: a full URL from one site to another is on purpose.
+     */
+    public function pathOf(string $url, ?string $siteId): ?string;
 }

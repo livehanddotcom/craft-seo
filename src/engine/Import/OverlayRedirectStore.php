@@ -46,4 +46,14 @@ final class OverlayRedirectStore implements RedirectStore
     {
         return $this->inner->hasPage($path, $siteId);
     }
+
+    public function pageStays(string $path, ?string $siteId): bool
+    {
+        return $this->inner->pageStays($path, $siteId);
+    }
+
+    public function pathOf(string $url, ?string $siteId): ?string
+    {
+        return $this->inner->pathOf($url, $siteId);
+    }
 }

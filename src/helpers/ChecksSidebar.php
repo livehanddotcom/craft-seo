@@ -6,7 +6,6 @@ use Craft;
 use craft\base\Element;
 use craft\base\ElementInterface;
 use craft\web\View;
-use livehand\seo\fields\SeoField;
 use livehand\seo\Plugin;
 use Throwable;
 
@@ -61,16 +60,10 @@ final class ChecksSidebar
     /** Whether the edit screen shows an SEO field (one hidden by a condition doesn't count). */
     public static function hasSeoField(ElementInterface $element): bool
     {
-        foreach ($element->getFieldLayout()?->getVisibleCustomFields($element) ?? [] as $field) {
-            if ($field instanceof SeoField) {
-                return true;
-            }
-        }
-
-        return false;
+        return FieldPath::seo($element->getFieldLayout()?->getVisibleCustomFields($element)) !== null;
     }
 
-    /** Pages only (elements with a URL), and not revisions; drafts are checked as they are. */
+    /** Elements with a page of their own, and not revisions; drafts are checked as they are. */
     private static function applies(ElementInterface $element): bool
     {
         return $element instanceof Element
@@ -78,6 +71,6 @@ final class ChecksSidebar
             && $element->siteId !== null
             && $element::hasUris()
             && !$element->getIsRevision()
-            && $element->uri !== null && $element->uri !== '';
+            && $element->uri !== '' && ElementUrls::isPage($element);
     }
 }

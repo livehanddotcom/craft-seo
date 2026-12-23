@@ -34,8 +34,8 @@ interface Subject
     public function contextKeys(): array;
 
     /**
-     * Reads a value for the token engine, e.g. "title", "summary",
-     * "author.name". Returns a scalar, a Stringable, or null.
+     * Reads a value for the token engine, e.g. "title", "summary", or
+     * "hero.heading" for a field in a group. Returns a scalar, a Stringable, or null.
      *
      * Implementations MUST expose only content values. Never return objects
      * with behaviour, and never evaluate templates or code here: this is the

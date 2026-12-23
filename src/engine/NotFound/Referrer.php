@@ -32,6 +32,10 @@ final class Referrer
         }
         $port = isset($parts['port']) ? ':' . $parts['port'] : '';
         $clean = strtolower($parts['scheme']) . '://' . $host . $port . ($parts['path'] ?? '/');
+        if (!mb_check_encoding($clean, 'UTF-8')) {
+            // An address in an old encoding. As text it can be stored, and it still leads to the same page.
+            $clean = (string)preg_replace_callback('/[\x80-\xFF]/', static fn(array $byte): string => rawurlencode($byte[0]), $clean);
+        }
 
         return mb_strlen($clean) > self::MAX_LENGTH ? mb_substr($clean, 0, self::MAX_LENGTH) : $clean;
     }

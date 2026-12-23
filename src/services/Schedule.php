@@ -11,6 +11,7 @@ use DateTime;
 use DateTimeInterface;
 use livehand\seo\db\Table;
 use livehand\seo\jobs\RefreshScheduled;
+use livehand\seo\Plugin;
 
 /**
  * Pages that change later without anyone saving them: a Commerce sale that
@@ -222,9 +223,9 @@ class Schedule extends Component
     }
 
     /**
-     * Queues a run for refreshes whose job never came (a cleared queue, a
-     * job that died). Called at the end of control panel requests and on
-     * garbage collection; looks at most every ten minutes.
+     * Queues a run for refreshes and IndexNow notices whose job never came
+     * (a cleared queue, a job that died). Called at the end of control panel
+     * requests and on garbage collection; looks at most every ten minutes.
      */
     public function catchUp(): void
     {
@@ -240,6 +241,7 @@ class Schedule extends Component
         if ($overdue) {
             Queue::push(new RefreshScheduled());
         }
+        Plugin::getInstance()->getIndexNow()->catchUp();
     }
 
     /**

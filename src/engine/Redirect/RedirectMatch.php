@@ -9,11 +9,11 @@ namespace livehand\seo\engine\Redirect;
 final readonly class RedirectMatch
 {
     /**
-     * @param Redirect $redirect the first redirect matched (the one whose hits count)
+     * @param Redirect $redirect the first redirect matched
      * @param string|null $destination the final destination, a full URL or a path on the
      *     site; null for 410 Gone
      * @param int $statusCode for the whole chain: permanent only if every step is
-     * @param list<Redirect> $chain every redirect followed, in order
+     * @param list<Redirect> $chain every redirect followed, in order: all of them are in use
      */
     public function __construct(
         public Redirect $redirect,

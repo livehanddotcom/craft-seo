@@ -32,17 +32,18 @@ final class CanonicalTarget
     /**
      * @param array<int|string, string> $sites base URL (full, http or https) by site ID
      * @param callable(string, string): bool $answers whether something other than a page or a
-     *     redirect serves a normalized path in a site (a route, a template, a file); when in
-     *     doubt, it should say yes
+     *     redirect serves a path in a site (a route, a template, a file, which all see
+     *     capitals); when in doubt, it should say yes
      */
     public static function check(string $canonical, array $sites, RedirectStore $store, callable $answers): ?Finding
     {
-        $located = self::locate($canonical, $sites);
+        $located = RedirectUrl::locate($canonical, $sites);
         if ($located === null) {
             return null;
         }
         [$siteId, $path, $baseUrl] = $located;
-        if ($store->hasPage($path, $siteId)) {
+        $path = RedirectPath::normalizeKeepCase($path);
+        if ($store->hasPage(mb_strtolower($path), $siteId)) {
             return null;
         }
 
@@ -67,30 +68,6 @@ final class CanonicalTarget
         }
 
         return Finding::of('canonical.redirects', ['canonical' => $canonical, 'destination' => $destination]);
-    }
-
-    /**
-     * The site a URL belongs to (the longest matching base URL, so /de/
-     * beats the root), and its path there, normalized.
-     *
-     * @param array<int|string, string> $sites
-     * @return array{0: string, 1: string, 2: string}|null
-     */
-    public static function locate(string $url, array $sites): ?array
-    {
-        $best = null;
-        foreach ($sites as $siteId => $baseUrl) {
-            $relative = RedirectUrl::relativeTo($url, $baseUrl);
-            if ($relative === null) {
-                continue;
-            }
-            $length = strlen(trim((string)parse_url($baseUrl, PHP_URL_PATH), '/'));
-            if ($best === null || $length > $best[3]) {
-                $best = [(string)$siteId, RedirectPath::normalize($relative), $baseUrl, $length];
-            }
-        }
-
-        return $best !== null ? [$best[0], $best[1], $best[2]] : null;
     }
 
     private static function broken(string $canonical, string $reason): Finding

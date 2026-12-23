@@ -28,7 +28,9 @@ use livehand\seo\engine\Template\SafeTokenEngine;
 use livehand\seo\engine\Template\TemplateSyntaxError;
 use livehand\seo\fields\SeoField;
 use livehand\seo\helpers\Commerce;
+use livehand\seo\helpers\FieldPath;
 use livehand\seo\helpers\SiteContexts;
+use livehand\seo\helpers\Visitor;
 use livehand\seo\subjects\ElementSubject;
 use livehand\seo\helpers\Batches;
 
@@ -215,20 +217,14 @@ class SeomaticImport extends PluginImport
                 }
                 $result['checked']++;
 
-                $target = null;
-                foreach ($layout->getCustomFields() as $field) {
-                    if ($field instanceof SeoField) {
-                        $target = $field;
-                        break;
-                    }
-                }
+                $target = FieldPath::seo($layout->getCustomFields());
 
                 $site = $element->getSite();
                 $where = trim(($element->title ?? '') . ' (' . $site->getName() . ')');
                 $context = new ResolveContext(new ElementSubject($element), SiteContexts::fromSite($site));
-                $render = static function (string $template) use ($engine, $context): string {
+                $render = static function (string $template) use ($engine, $context, $site): string {
                     try {
-                        return $engine->compile($template)->render($context);
+                        return Visitor::of($site, static fn(): string => $engine->compile($template)->render($context));
                     } catch (TemplateSyntaxError) {
                         return '';
                     }
@@ -277,12 +273,12 @@ class SeomaticImport extends PluginImport
                     continue;
                 }
 
-                $current = $element->getFieldValue((string)$target->handle);
-                $merged = self::fill($current instanceof Overrides ? $current : new Overrides(), $imported);
-                if ($current instanceof Overrides && $merged->toArray() === $current->toArray()) {
+                $current = FieldPath::overrides($element) ?? new Overrides();
+                $merged = self::fill($current, $imported);
+                if ($merged->toArray() === $current->toArray()) {
                     continue;
                 }
-                $element->setFieldValue((string)$target->handle, $merged);
+                FieldPath::set($element, $target, $merged);
                 $element->resaving = true;
                 if ($elements->saveElement($element, false, false, false)) {
                     $result['saved']++;

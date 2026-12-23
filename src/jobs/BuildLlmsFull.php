@@ -19,8 +19,9 @@ class BuildLlmsFull extends BaseJob implements RetryableJobInterface
 
     public function execute($queue): void
     {
-        $site = Craft::$app->getSites()->getSiteById($this->siteId);
-        Plugin::getInstance()->getLlms()->rebuildFull($this->siteId, $site);
+        $plugin = Plugin::getInstance();
+        $plugin->getDocuments()->forgetResolvers(); // a long-running worker may hold what an earlier job looked up
+        $plugin->getLlms()->rebuildFull($this->siteId, Craft::$app->getSites()->getSiteById($this->siteId));
     }
 
     public function getTtr(): int

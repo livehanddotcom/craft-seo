@@ -15,7 +15,7 @@ use livehand\seo\db\Table;
 use livehand\seo\engine\Bulk\SeoValuesCsv;
 use livehand\seo\engine\Subject\Overrides;
 use livehand\seo\Feature;
-use livehand\seo\fields\SeoField;
+use livehand\seo\helpers\FieldPath;
 use livehand\seo\helpers\FindingText;
 use livehand\seo\jobs\SaveSeoValues;
 use livehand\seo\Plugin;
@@ -73,7 +73,7 @@ class BulkEditor extends Component
             }
             $hasField = false;
             foreach ($section->getEntryTypes() as $type) {
-                $hasField = $hasField || self::layoutHasField($type->getFieldLayout());
+                $hasField = $hasField || FieldPath::seo($type->getFieldLayout()->getCustomFields()) !== null;
             }
             $sources[] = ['key' => 'section:' . $section->handle, 'label' => $section->name, 'kind' => Craft::t('livehand-seo', 'Section'), 'hasField' => $hasField];
         }
@@ -82,11 +82,11 @@ class BulkEditor extends Component
             if ($settings === null || !$settings->hasUrls) {
                 continue;
             }
-            $sources[] = ['key' => 'group:' . $group->handle, 'label' => $group->name, 'kind' => Craft::t('livehand-seo', 'Category group'), 'hasField' => self::layoutHasField($group->getFieldLayout())];
+            $sources[] = ['key' => 'group:' . $group->handle, 'label' => $group->name, 'kind' => Craft::t('livehand-seo', 'Category group'), 'hasField' => FieldPath::seo($group->getFieldLayout()->getCustomFields()) !== null];
         }
         foreach (PageSources::active() as $source) {
             foreach ($source->groups() as $group) {
-                $sources[] = ['key' => $source->kind() . ':' . $group->handle, 'label' => $group->name, 'kind' => Craft::t('livehand-seo', $source->groupLabel()), 'hasField' => self::layoutHasField($source->fieldLayout($group))];
+                $sources[] = ['key' => $source->kind() . ':' . $group->handle, 'label' => $group->name, 'kind' => Craft::t('livehand-seo', $source->groupLabel()), 'hasField' => FieldPath::seo($source->fieldLayout($group)?->getCustomFields()) !== null];
             }
         }
 
@@ -121,7 +121,7 @@ class BulkEditor extends Component
                 $elements = $this->viewable($this->elements($chunk, (int)$site->id), $user);
                 $stored = $documents->documents(array_values($elements));
                 foreach ($elements as $element) {
-                    $overrides = $this->overrides($element);
+                    $overrides = FieldPath::overrides($element);
                     $document = $stored["{$element->id}:{$element->siteId}"] ?? null;
                     yield [
                         'id' => (int)$element->id,
@@ -177,7 +177,7 @@ class BulkEditor extends Component
                     continue;
                 }
                 /** @var Element $element */
-                $before = $this->overrides($element) ?? new Overrides();
+                $before = FieldPath::overrides($element) ?? new Overrides();
                 $after = self::changed($before, $row->title, $row->description);
                 if ($after === null) {
                     $unchanged++;
@@ -226,13 +226,12 @@ class BulkEditor extends Component
                     continue;
                 }
                 /** @var Element $element */
-                $handle = (string)$this->fieldHandle($element);
-                $after = self::changed($this->overrides($element) ?? new Overrides(), $title, $description);
+                $after = self::changed(FieldPath::overrides($element) ?? new Overrides(), $title, $description);
                 if ($after === null) {
                     $result['unchanged']++;
                     continue;
                 }
-                $element->setFieldValue($handle, $after);
+                FieldPath::set($element, (string)self::seoField($element), $after);
                 if ($element instanceof Entry) {
                     $element->setRevisionNotes(Craft::t('livehand-seo', 'SEO title and description changed in the bulk SEO editor.'));
                 }
@@ -375,7 +374,7 @@ class BulkEditor extends Component
         // defaults, resolved: only those are eager-loaded for it.
         $toResolve = [];
         foreach ($elements as $element) {
-            $overrides = $this->overrides($element);
+            $overrides = FieldPath::overrides($element);
             if ($element instanceof Element && $overrides !== null && ($overrides->title !== null || $overrides->description !== null)) {
                 $toResolve[$element::class][] = $element;
             }
@@ -389,7 +388,7 @@ class BulkEditor extends Component
         }
         $rows = [];
         foreach ($elements as $id => $element) {
-            $overrides = $this->overrides($element);
+            $overrides = FieldPath::overrides($element);
             $served = $stored["{$element->id}:{$element->siteId}"] ?? null;
             // Without an SEO title or description, what's served is the default.
             $defaults = $served;
@@ -449,7 +448,7 @@ class BulkEditor extends Component
         if ($user === null || !Craft::$app->getElements()->canView($element, $user)) {
             return Craft::t('livehand-seo', 'You can’t edit this page.');
         }
-        if ($this->fieldHandle($element) === null) {
+        if (self::seoField($element) === null) {
             return Craft::t('livehand-seo', 'Its field layout has no SEO field. Add one to set a title or description for this page.');
         }
         if ($user === null || !Craft::$app->getElements()->canSave($element, $user)) {
@@ -466,23 +465,10 @@ class BulkEditor extends Component
             : null;
     }
 
-    private function fieldHandle(ElementInterface $element): ?string
+    /** Where its SEO field is (see FieldPath). */
+    private static function seoField(ElementInterface $element): ?string
     {
-        foreach ($element->getFieldLayout()?->getCustomFields() ?? [] as $field) {
-            if ($field instanceof SeoField) {
-                return $field->handle;
-            }
-        }
-
-        return null;
-    }
-
-    private function overrides(ElementInterface $element): ?Overrides
-    {
-        $handle = $this->fieldHandle($element);
-        $value = $handle !== null ? $element->getFieldValue($handle) : null;
-
-        return $value instanceof Overrides ? $value : ($handle !== null ? new Overrides() : null);
+        return FieldPath::seo($element->getFieldLayout()?->getCustomFields());
     }
 
     /**
@@ -507,17 +493,6 @@ class BulkEditor extends Component
     private static function blankToNull(string $value): ?string
     {
         return $value === '' ? null : $value;
-    }
-
-    private static function layoutHasField(?\craft\models\FieldLayout $layout): bool
-    {
-        foreach ($layout?->getCustomFields() ?? [] as $field) {
-            if ($field instanceof SeoField) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private static function kindLabel(ElementInterface $element): string

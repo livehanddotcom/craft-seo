@@ -16,12 +16,15 @@ use livehand\seo\engine\Checks\Severity;
  *
  *  - Critical: the visitor gets a 404 (loop, chain too long).
  *  - Warning: it doesn't do what it says (leads nowhere, its page isn't
- *    live, a page answers at its old address so it's never used).
+ *    live, a page answers at its old address for good so it's never used).
  *  - Opportunity: it works, but could be sturdier (a chain, a full URL to
  *    this site, a temporary redirect left for months).
- *  - Info: not used for a year.
+ *  - Info: not used for a year, if every use is counted.
  *
  * Patterns are followed from one address they match (see checkPattern()).
+ *
+ * A redirect for every site is followed on each of them, since a site can
+ * have its own page or redirect at any address along the way.
  *
  * "Leads nowhere" depends on $answers, the adapter's view of whether a
  * path on the site is served at all (pages, routes, files), since the
@@ -37,7 +40,7 @@ final class RedirectHealth
 
     /**
      * @param callable(string $path, ?string $siteId): bool $answers whether something on the site serves this path
-     * @param string|null $siteBaseUrl the redirect's site URL, to spot full URLs to the site itself
+     * @param list<string> $siteIds every site, to check a redirect for all of them; without these it's checked on the main one
      * @return list<RedirectIssue>
      */
     public static function check(
@@ -45,29 +48,18 @@ final class RedirectHealth
         RedirectStore $store,
         callable $answers,
         ?RedirectUsage $usage = null,
-        ?string $siteBaseUrl = null,
+        array $siteIds = [],
     ): array {
         $issues = [];
-        $siteId = $redirect->siteId;
-
-        if ($redirect->matchType !== MatchType::Exact) {
-            $issue = self::checkPattern($redirect, $store, $answers);
-            if ($issue !== null) {
-                $issues[] = $issue;
-            }
-        } elseif ($redirect->elementId === null && $store->hasPage($redirect->source, $siteId)) {
-            // A live page at the old address wins, so nothing else about the redirect matters to visitors.
-            $issues[] = new RedirectIssue(RedirectIssue::SHADOWED, Severity::Warning, Effort::OneClick, RedirectIssue::FIX_DELETE);
-        } else {
-            $trace = RedirectResolver::trace($redirect->source, $siteId, $store);
-            $issue = self::fromTrace($redirect, $trace, $answers, $siteId);
-            if ($issue !== null) {
-                $issues[] = $issue;
-            }
+        $issue = $redirect->siteId === null && $siteIds !== []
+            ? self::onEverySite($redirect, $store, $answers, $siteIds)
+            : self::onSite($redirect, $redirect->siteId, $store, $answers);
+        if ($issue !== null) {
+            $issues[] = $issue;
         }
 
-        $relative = $siteBaseUrl !== null && $redirect->elementId === null && $redirect->destination !== null
-            ? RedirectUrl::relativeTo($redirect->destination, $siteBaseUrl)
+        $relative = $redirect->elementId === null && RedirectPath::isAbsolute((string)$redirect->destination)
+            ? $store->pathOf((string)$redirect->destination, $redirect->siteId)
             : null;
         if ($relative !== null) {
             $issues[] = new RedirectIssue(RedirectIssue::OWN_SITE_URL, Severity::Opportunity, Effort::OneClick, RedirectIssue::FIX_DESTINATION, $relative);
@@ -77,12 +69,62 @@ final class RedirectHealth
             if (!$redirect->isPermanent() && !$redirect->isGone() && $usage->ageDays >= self::TEMPORARY_DAYS && $usage->hitCount > 0) {
                 $issues[] = new RedirectIssue(RedirectIssue::TEMPORARY, Severity::Opportunity, Effort::OneClick, RedirectIssue::FIX_PERMANENT);
             }
-            if ($usage->ageDays >= self::UNUSED_DAYS && ($usage->daysSinceLastHit === null || $usage->daysSinceLastHit >= self::UNUSED_DAYS)) {
+            if ($usage->isComplete && $usage->ageDays >= self::UNUSED_DAYS && ($usage->daysSinceLastHit === null || $usage->daysSinceLastHit >= self::UNUSED_DAYS)) {
                 $issues[] = new RedirectIssue(RedirectIssue::UNUSED, Severity::Info, Effort::OneClick, RedirectIssue::FIX_DELETE);
             }
         }
 
         return $issues;
+    }
+
+    /**
+     * The issue a redirect has on every site which uses it. Going around in
+     * circles is always one. The others could be fine elsewhere, or need another
+     * fix there, and applying one fix for all sites would break those.
+     *
+     * @param callable(string, ?string): bool $answers
+     * @param non-empty-list<string> $siteIds
+     */
+    private static function onEverySite(Redirect $redirect, RedirectStore $store, callable $answers, array $siteIds): ?RedirectIssue
+    {
+        $used = $hidden = [];
+        $isFine = false;
+        foreach ($siteIds as $siteId) {
+            if ($redirect->matchType === MatchType::Exact && $store->find($redirect->source, $siteId)?->id !== $redirect->id) {
+                continue; // this site has its own
+            }
+            // Once it works on one site, only circles matter, and those need no more questions.
+            $issue = self::onSite($redirect, $siteId, $store, $isFine ? static fn(): bool => true : $answers);
+            if ($issue?->severity === Severity::Critical) {
+                return $issue;
+            }
+            if ($issue?->code === RedirectIssue::SHADOWED) {
+                $hidden[] = $issue;
+            } else {
+                $used[] = $issue;
+                $isFine = $isFine || $issue === null;
+            }
+        }
+        if ($used === []) {
+            return count($hidden) === count($siteIds) ? $hidden[0] : null;
+        }
+
+        return array_filter($used, static fn(?RedirectIssue $issue): bool => $issue != $used[0]) === [] ? $used[0] : null;
+    }
+
+    /** @param callable(string, ?string): bool $answers */
+    private static function onSite(Redirect $redirect, ?string $siteId, RedirectStore $store, callable $answers): ?RedirectIssue
+    {
+        if ($redirect->matchType !== MatchType::Exact) {
+            return self::checkPattern($redirect, $siteId, $store, $answers);
+        }
+        if ($redirect->elementId === null && $store->pageStays($redirect->source, $siteId)) {
+            // A live page at the old address wins, so nothing else about the redirect matters to visitors.
+            // One which expires is no problem: the redirect is there for afterwards.
+            return new RedirectIssue(RedirectIssue::SHADOWED, Severity::Warning, Effort::OneClick, RedirectIssue::FIX_DELETE);
+        }
+
+        return self::fromTrace($redirect, RedirectResolver::trace($redirect->source, $siteId, $store), $store, $answers, $siteId);
     }
 
     /**
@@ -97,13 +139,13 @@ final class RedirectHealth
      *
      * @param callable(string, ?string): bool $answers
      */
-    private static function checkPattern(Redirect $redirect, RedirectStore $store, callable $answers): ?RedirectIssue
+    private static function checkPattern(Redirect $redirect, ?string $siteId, RedirectStore $store, callable $answers): ?RedirectIssue
     {
         $sample = PatternSample::address($redirect);
         if ($sample === null) {
             return null;
         }
-        $trace = RedirectResolver::trace($sample, $redirect->siteId, $store);
+        $trace = RedirectResolver::trace($sample, $siteId, $store);
         $first = $trace->chain[0] ?? null;
         if ($first === null) {
             return null;
@@ -115,12 +157,12 @@ final class RedirectHealth
         }
 
         if (!RedirectPattern::usesCaptures((string)$redirect->destination, $redirect->matchType)) {
-            $issue = self::fromTrace($redirect, $trace, $answers, $redirect->siteId);
+            $issue = self::fromTrace($redirect, $trace, $store, $answers, $siteId);
         } else {
             $issue = match ($trace->outcome) {
                 RedirectTrace::LOOP => new RedirectIssue(RedirectIssue::LOOP, Severity::Critical, Effort::QuickEdit),
                 RedirectTrace::TOO_LONG => new RedirectIssue(RedirectIssue::TOO_LONG, Severity::Critical, Effort::QuickEdit),
-                RedirectTrace::SERVED => count($trace->chain) > 1 && !self::throughAutomatic($trace)
+                RedirectTrace::SERVED => count($trace->chain) > 1 && !self::canChange($trace)
                     ? new RedirectIssue(RedirectIssue::CHAIN, Severity::Opportunity, Effort::QuickEdit)
                     : null,
                 default => null,
@@ -133,11 +175,14 @@ final class RedirectHealth
         return new RedirectIssue($issue->code, $issue->severity, $issue->effort, $issue->fix, $issue->fixDestination, '/' . $sample);
     }
 
-    /** Whether a chain goes through an automatic redirect, which follows its page on purpose. */
-    private static function throughAutomatic(RedirectTrace $trace): bool
+    /**
+     * Whether a chain can lead somewhere else later, so pointing its start at the end would
+     * be wrong: an automatic redirect follows its page, and a temporary one ends some day.
+     */
+    private static function canChange(RedirectTrace $trace): bool
     {
         foreach (array_slice($trace->chain, 1) as $step) {
-            if ($step->elementId !== null) {
+            if ($step->elementId !== null || (!$step->isPermanent() && !$step->isGone())) {
                 return true;
             }
         }
@@ -146,7 +191,7 @@ final class RedirectHealth
     }
 
     /** @param callable(string, ?string): bool $answers */
-    private static function fromTrace(Redirect $redirect, RedirectTrace $trace, callable $answers, ?string $siteId): ?RedirectIssue
+    private static function fromTrace(Redirect $redirect, RedirectTrace $trace, RedirectStore $store, callable $answers, ?string $siteId): ?RedirectIssue
     {
         switch ($trace->outcome) {
             case RedirectTrace::LOOP:
@@ -166,11 +211,11 @@ final class RedirectHealth
             return new RedirectIssue(RedirectIssue::BROKEN, Severity::Warning, Effort::QuickEdit);
         }
 
-        // A chain through fixed redirects: point this one at the end. Chains through
-        // an automatic redirect follow its page on purpose and are left alone, as is
-        // an automatic redirect itself (it follows its page whatever happens).
+        // A chain through fixed redirects: point this one at the end. One which can still
+        // change is left alone, as is an automatic redirect itself (it follows its page
+        // whatever happens).
         if (count($trace->chain) > 1 && $redirect->elementId === null) {
-            if (self::throughAutomatic($trace)) {
+            if (self::canChange($trace)) {
                 return null;
             }
             $match = $trace->match;
@@ -181,7 +226,10 @@ final class RedirectHealth
                 return new RedirectIssue(RedirectIssue::CHAIN, Severity::Opportunity, Effort::QuickEdit);
             }
 
-            return new RedirectIssue(RedirectIssue::CHAIN, Severity::Opportunity, Effort::OneClick, RedirectIssue::FIX_DESTINATION, (string)$match->destination);
+            $end = (string)$match->destination;
+            $end = (RedirectPath::isAbsolute($end) ? $store->pathOf($end, $redirect->siteId) : null) ?? $end;
+
+            return new RedirectIssue(RedirectIssue::CHAIN, Severity::Opportunity, Effort::OneClick, RedirectIssue::FIX_DESTINATION, $end);
         }
 
         return null;

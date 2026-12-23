@@ -13,7 +13,6 @@ use craft\fields\MissingField;
 use craft\helpers\ProjectConfig as ProjectConfigHelper;
 use craft\models\FieldLayout;
 use craft\models\Site;
-use craft\web\View;
 use livehand\seo\engine\Import\Ether\EtherField;
 use livehand\seo\engine\Import\Ether\EtherImporter;
 use livehand\seo\engine\Import\Ether\EtherSettings;
@@ -29,7 +28,9 @@ use livehand\seo\engine\Template\TemplateSyntaxError;
 use livehand\seo\fields\SeoField;
 use livehand\seo\helpers\Batches;
 use livehand\seo\helpers\Commerce;
+use livehand\seo\helpers\FieldPath;
 use livehand\seo\helpers\SiteContexts;
+use livehand\seo\helpers\Visitor;
 use livehand\seo\subjects\ElementSubject;
 use Throwable;
 
@@ -207,20 +208,14 @@ class EtherImport extends PluginImport
                 }
                 $result['checked']++;
 
-                $target = null;
-                foreach ($layout->getCustomFields() as $field) {
-                    if ($field instanceof SeoField) {
-                        $target = $field;
-                        break;
-                    }
-                }
+                $target = FieldPath::seo($layout->getCustomFields());
 
                 $site = $element->getSite();
                 $where = trim(($element->title ?? '') . ' (' . $site->getName() . ')');
                 $context = new ResolveContext(new ElementSubject($element), SiteContexts::fromSite($site));
-                $render = static function (string $template) use ($engine, $context): string {
+                $render = static function (string $template) use ($engine, $context, $site): string {
                     try {
-                        return $engine->compile($template)->render($context);
+                        return Visitor::of($site, static fn(): string => $engine->compile($template)->render($context));
                     } catch (TemplateSyntaxError) {
                         return '';
                     }
@@ -256,12 +251,12 @@ class EtherImport extends PluginImport
                     continue;
                 }
 
-                $current = $element->getFieldValue((string)$target->handle);
-                $merged = self::fill($current instanceof Overrides ? $current : new Overrides(), $imported);
-                if ($current instanceof Overrides && $merged->toArray() === $current->toArray()) {
+                $current = FieldPath::overrides($element) ?? new Overrides();
+                $merged = self::fill($current, $imported);
+                if ($merged->toArray() === $current->toArray()) {
                     continue;
                 }
-                $element->setFieldValue((string)$target->handle, $merged);
+                FieldPath::set($element, $target, $merged);
                 $element->resaving = true;
                 if ($elements->saveElement($element, false, false, false)) {
                     $result['saved']++;
@@ -299,29 +294,12 @@ class EtherImport extends PluginImport
             }
         }
 
-        $sitesService = Craft::$app->getSites();
-        $view = Craft::$app->getView();
-        $currentSite = $sitesService->getCurrentSite();
-        $mode = $view->getTemplateMode();
         try {
-            $site = $element->getSite();
-            $sitesService->setCurrentSite($site);
-            $view->setTemplateMode(View::TEMPLATE_MODE_SITE);
-
-            // Twig's globals were set for the site Craft started in, so the
-            // page's own site goes in as variables (as a request to it had).
-            return $view->renderObjectTemplate($template, $variables, [
-                'currentSite' => $site,
-                'siteName' => $site->getName(),
-                'siteUrl' => $site->getBaseUrl(),
-            ]);
+            return Visitor::of($element->getSite(), static fn(): string => Craft::$app->getView()->renderObjectTemplate($template, $variables));
         } catch (Throwable $e) {
             Craft::warning("Couldn’t render SEO by Ether’s template for element {$element->id}: " . $e->getMessage(), __METHOD__);
 
             return null;
-        } finally {
-            $sitesService->setCurrentSite($currentSite);
-            $view->setTemplateMode($mode);
         }
     }
 

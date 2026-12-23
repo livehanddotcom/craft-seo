@@ -5,10 +5,11 @@ namespace livehand\seo\helpers;
 use Craft;
 use craft\helpers\DateTimeHelper;
 use DateTime;
+use DateTimeImmutable;
 use DateTimeInterface;
 use DateTimeZone;
 
-/** Dates ready to show in the control panel. */
+/** Dates ready to show in the control panel, or to publish. */
 final class Dates
 {
     /**
@@ -25,5 +26,17 @@ final class Dates
         }
 
         return is_string($value) && $value !== '' ? (DateTimeHelper::toDateTime($value) ?: null) : null;
+    }
+
+    /**
+     * A date to publish, in the site's time zone. Craft gives the dates of
+     * elements the time zone of whoever loads them (newer versions let people
+     * choose one for the control panel), and a queue job can run there.
+     *
+     * @return ($date is null ? null : DateTimeImmutable)
+     */
+    public static function system(?DateTimeInterface $date): ?DateTimeImmutable
+    {
+        return $date !== null ? DateTimeImmutable::createFromInterface($date)->setTimezone(new DateTimeZone(Visitor::systemTimeZone())) : null;
     }
 }

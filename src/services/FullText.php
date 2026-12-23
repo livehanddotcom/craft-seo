@@ -6,13 +6,16 @@ use Craft;
 use craft\base\Element;
 use craft\base\FieldInterface;
 use craft\elements\Category;
+use craft\elements\ContentBlock as Block;
 use craft\elements\Entry;
 use craft\fields\Addresses;
+use craft\fields\ContentBlock;
 use craft\fields\Matrix;
 use craft\fields\Users;
 use craft\helpers\Json;
 use craft\models\FieldLayout;
 use livehand\seo\fields\SeoField;
+use livehand\seo\helpers\Names;
 use livehand\seo\sources\PageSource;
 use livehand\seo\sources\PageSources;
 use yii\base\Component;
@@ -25,7 +28,8 @@ use yii\base\Component;
  * is published until someone chooses it, type by type: a field nobody
  * chose (including one reusing an old name) stays out, and a type of page with
  * none chosen has no full text at all. Blocks (Matrix entry types, Neo
- * block types) are chosen the same way, as types of their own.
+ * block types, Content Block fields) are chosen the same way, as types of
+ * their own.
  *
  * Stored in Project Config by type UID, so it deploys with code:
  *
@@ -112,6 +116,10 @@ class FullText extends Component
         } else {
             $layout = Craft::$app->getEntries()->getEntryTypeByUid($uid)?->getFieldLayout()
                 ?? Craft::$app->getCategories()->getGroupByUid($uid)?->getFieldLayout();
+        }
+        if (!$element && !$layout) {
+            $field = Craft::$app->getFields()->getFieldByUid($uid);
+            $layout = $field instanceof ContentBlock ? $field->getFieldLayout() : null;
         }
         if (!$element && !$layout) {
             foreach (PageSources::active() as $source) {
@@ -304,7 +312,7 @@ class FullText extends Component
             }
             $found = [];
             $blockTypes[$uid] = ['isBlock' => true] + $this->type($uid, $block['key'], $block['name'], $block['kind'], $block['layout'], [], $found);
-            $blockTypes[$uid]['usedIn'] = [$block['field']];
+            $blockTypes[$uid]['usedIn'] = [$block['in']];
             $blocks += $found;
         }
         $blockTypes = array_filter($blockTypes, static fn(array $type): bool => $type['fields'] !== []);
@@ -316,7 +324,7 @@ class FullText extends Component
     /**
      * @param string $key its handle, with what it is: the same in other projects (see toHandles())
      * @param list<array{handle: string, name: string, type: string}> $extra fields that aren't in the layout
-     * @param array<string, array{key: string, name: string, kind: string, layout: ?FieldLayout, field: string}> $blocks the types its blocks have are added
+     * @param array<string, array{key: string, name: string, kind: string, layout: ?FieldLayout, in: string}> $blocks the types its blocks have are added
      * @return array{uid: string, key: string, name: string, kind: string, usedIn: list<string>, isBlock: bool, fields: list<array{id: string, handle: string, name: string, type: string, chosen: bool}>}
      */
     private function type(string $uid, string $key, string $name, string $kind, ?FieldLayout $layout, array $extra, array &$blocks): array
@@ -326,15 +334,19 @@ class FullText extends Component
             if (!self::hasText($field) || empty($field->layoutElement->uid)) {
                 continue;
             }
-            $fields[] = ['id' => $field->layoutElement->uid, 'handle' => (string)$field->handle, 'name' => (string)$field->name, 'type' => $field::displayName()];
+            $fieldName = Names::field($field);
+            $fields[] = ['id' => $field->layoutElement->uid, 'handle' => (string)$field->handle, 'name' => $fieldName, 'type' => $field::displayName()];
             if ($field instanceof Matrix) {
                 foreach ($field->getEntryTypes() as $entryType) {
-                    $blocks[(string)$entryType->uid] ??= ['key' => "entryTypes:{$entryType->handle}", 'name' => (string)$entryType->name, 'kind' => Craft::t('livehand-seo', 'Block'), 'layout' => $entryType->getFieldLayout(), 'field' => (string)$field->name];
+                    $blocks[(string)$entryType->uid] ??= ['key' => "entryTypes:{$entryType->handle}", 'name' => (string)$entryType->name, 'kind' => Craft::t('livehand-seo', 'Block'), 'layout' => $entryType->getFieldLayout(), 'in' => $fieldName];
                 }
             } elseif ($field instanceof \benf\neo\Field) {
                 foreach ($field->getBlockTypes() as $blockType) {
-                    $blocks[(string)$blockType->uid] ??= ['key' => "neo:{$field->handle}/{$blockType->handle}", 'name' => (string)$blockType->name, 'kind' => Craft::t('livehand-seo', 'Block'), 'layout' => $blockType->getFieldLayout(), 'field' => (string)$field->name];
+                    $blocks[(string)$blockType->uid] ??= ['key' => "neo:{$field->handle}/{$blockType->handle}", 'name' => (string)$blockType->name, 'kind' => Craft::t('livehand-seo', 'Block'), 'layout' => $blockType->getFieldLayout(), 'in' => $fieldName];
                 }
+            } elseif ($field instanceof ContentBlock) {
+                // A layout can give the field another handle, but the choices are the same everywhere.
+                $blocks[(string)$field->uid] ??= ['key' => 'contentBlocks:' . $field->layoutElement->getOriginalHandle(), 'name' => $fieldName, 'kind' => ContentBlock::displayName(), 'layout' => $field->getFieldLayout(), 'in' => $name];
             }
         }
         $chosen = $this->choices()[$uid] ?? [];
@@ -370,13 +382,14 @@ class FullText extends Component
         return !$field instanceof SeoField && !$field instanceof Users && !$field instanceof Addresses;
     }
 
-    /** What an element's fields are chosen by: its entry type, category group, block type or other plugin's group. */
+    /** What an element's fields are chosen by: its entry type, category group, block type, Content Block field or other plugin's group. */
     public static function typeUid(Element $element): string
     {
         return (string)match (true) {
             $element instanceof Entry => $element->getType()->uid,
             $element instanceof Category => $element->getGroup()->uid,
             $element instanceof \benf\neo\elements\Block => $element->getType()->uid,
+            $element instanceof Block => $element->getField()?->uid,
             default => PageSources::groupOf($element)?->uid,
         };
     }

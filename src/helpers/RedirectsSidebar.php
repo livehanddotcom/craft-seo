@@ -10,6 +10,7 @@ use craft\helpers\UrlHelper;
 use craft\web\View;
 use livehand\seo\Feature;
 use livehand\seo\Plugin;
+use livehand\seo\services\Redirects;
 use Throwable;
 
 /**
@@ -37,7 +38,7 @@ final class RedirectsSidebar
                     'id' => (int)$row['id'],
                     'source' => '/' . $row['source'],
                     'statusCode' => (int)$row['statusCode'],
-                    'automatic' => $row['elementId'] !== null,
+                    'automatic' => Redirects::isAutomatic($row),
                     'enabled' => (bool)$row['enabled'],
                     'hitCount' => (int)$row['hitCount'],
                     'allSites' => $row['siteId'] === null,

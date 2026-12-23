@@ -106,7 +106,7 @@ Each step saves through the same settings as its full screen, so a site set up b
 Then:
 
 1. If you skipped the field step, create an **SEO** field (Settings → Fields → New field → type "SEO"). New SEO fields are translated per site, so each language version of a page gets its own title and description; change **Translation Method** if your sites share them.
-2. Add it to your entry types. We recommend a tab of its own named **SEO**: it keeps the content tab focused and gives the search and social previews room.
+2. Add it to your entry types. We recommend a tab of its own named **SEO**: it keeps the content tab focused and gives the search and social previews room. It also works inside a Content Block (Craft 5.8 and later). If an entry type has more than one SEO field, the first in its field layout counts.
 3. Fine-tune the defaults under **LiveHand SEO → SEO defaults** (see [SEO defaults](#seo-defaults)). Blank fields in the SEO field use these defaults.
 
 ## Overview
@@ -129,7 +129,7 @@ Each person sees only the cards for what they're allowed to see. Everything come
 
 **LiveHand SEO → SEO defaults** fills in every page's tags, in layers: the **site** defaults first, then the page's **entry type**, **category group**, (with Craft Commerce) **product type** or **digital product type**, (with Calendar) **calendar** or (with Shopify) **Shopify products**, then the page's own SEO field. Blank settings inherit from the layer below. Defaults are project config, so they deploy with your code.
 
-- **Templates** for the title, description and social title and description, with tokens: `{entry.title}`, any field by handle (`{entry.summary}`), `{site.name}`, filters like `|truncate(155)` and fallbacks like `{entry.summary ?? entry.title}`. On a category group, `entry` is the category; on a product type, the product. Each field shows an example rendered for a real page.
+- **Templates** for the title, description and social title and description, with tokens: `{entry.title}`, any field by handle (`{entry.summary}`), a field in a Content Block (`{entry.hero.heading}`), `{site.name}`, filters like `|truncate(155)` and fallbacks like `{entry.summary ?? entry.title}`. On a category group, `entry` is the category; on a product type, the product. Each field shows an example rendered for a real page.
 - **Site name in titles** (per site): what `{site.name}` gives, and the site name in social shares and structured data. Leave it blank to use the site's name from Settings → Sites, so a site called "English" can still appear as "Acme" in titles.
 - **Social image**: a default image per site, and per entry type, category group or product type an image too, or **Image from a field**: the first image in one of its assets fields. When that field is empty, the entry type's (category group's, product type's) image is used, then the site's. A page's SEO field can always set its own. Images are cropped to 1200 × 630 around their focal point.
 - **Open Graph type**, **X card**, **noindex**, **nofollow** and **Leave out of the sitemap**.
@@ -140,7 +140,7 @@ Each person sees only the cards for what they're allowed to see. Everything come
 
 ## Sitemaps
 
-Each site serves `/sitemap.xml`, an index of files grouped by section, category group, product type, digital product type, calendar or Shopify products (`/sitemaps/entries-blog-1.xml`, 2,000 URLs per file). It lists live pages with a URL, and leaves out pages that are hidden from search engines, whose canonical URL points elsewhere, or that are set to be left out (in the SEO field, or for a whole site, entry type, category group, product type or calendar in the defaults). Translations are listed as hreflang alternates. `lastmod` changes only when a page's content does, not when it's resaved. Each page lists its social image and every image in its content (assets fields, images in rich text, Matrix and Neo blocks), each once, up to 1,000.
+Each site serves `/sitemap.xml`, an index of files grouped by section, category group, product type, digital product type, calendar or Shopify products (`/sitemaps/entries-blog-1.xml`, 2,000 URLs per file). It lists live pages with a URL, and leaves out pages that are hidden from search engines, whose canonical URL points elsewhere, or that are set to be left out (in the SEO field, or for a whole site, entry type, category group, product type or calendar in the defaults). Translations are listed as hreflang alternates. `lastmod` changes only when a page's content does, not when it's resaved. Each page lists its social image and every image in its content (assets fields and images in rich text, also in Matrix, Neo and Content Blocks), each once, up to 1,000.
 
 **hreflang x-default**: by default, the primary site of each site group is the `x-default` version. Under **Sitemaps and indexing** in the plugin settings you can choose another site of the group, or no `x-default` link.
 
@@ -150,7 +150,7 @@ See what each site lists under **LiveHand SEO → Sitemaps**. If your site alrea
 
 A page whose structured data describes a video (an entry type with the **Video** content type, or a `VideoObject` in custom JSON-LD, including one nested in a recipe or article) lists it in its sitemap entry with Google's video tags: thumbnail, title, description, the video file or player URL, length and upload date. Google's optional tags come from the matching structured data: **Available until** (`expires`), **Only in countries** (`regionsAllowed`, or `ineligibleRegion` for countries it's blocked in), and from custom JSON-LD `isFamilyFriendly`, `requiresSubscription`, a live `BroadcastEvent` and a `WatchAction` view count. The sitemap and the structured data always describe the same video. To use a video from an asset field, map its URL to **Video file URL** with a token, like `{entry.video.one().url}`. A video without a thumbnail, title, description, or a file or player URL is left out, since Google rejects it; the SEO checks point out what's missing. The URL list under **LiveHand SEO → Sitemaps** has a Videos column.
 
-Videos in a page's content are described without any setup: YouTube, Vimeo, Wistia and Loom videos embedded in rich text (CKEditor's media embeds, player iframes, Wistia's own embed codes), linked, or pasted as a URL in a text or link field, and video files in asset fields, Matrix and Neo blocks included. Each gets a `VideoObject` in the page's structured data (so it's in the sitemap too), at most ten per page. Each video site is asked for its video's title and thumbnail (Wistia also gives the length, Loom the length and description, Vimeo the length, description and upload date) in a background job after the page is saved, never while a page is viewed. Their answers are kept, asked again monthly, and shared by every page showing the video; the page updates when they arrive. What a provider doesn't give comes from the page: the description and the post date. A private or deleted video is left out; if the video site can't be reached, the last answer stands. A video file uses its title, alt text and the file itself, with the page's social image as its thumbnail: a page with a video file and no social image gets an SEO check saying so. Pages that describe a video themselves (the **Video** content type, or a `VideoObject` in custom JSON-LD) are left as they are. Turn this off with **Videos in content** in the plugin settings.
+Videos in a page's content are described without any setup: YouTube, Vimeo, Wistia and Loom videos embedded in rich text (CKEditor's media embeds, player iframes, Wistia's own embed codes), linked, or pasted as a URL in a text or link field, and video files in asset fields, also in Matrix, Neo and Content Blocks. Each gets a `VideoObject` in the page's structured data (so it's in the sitemap too), at most ten per page. Each video site is asked for its video's title and thumbnail (Wistia also gives the length, Loom the length and description, Vimeo the length, description and upload date) in a background job after the page is saved, never while a page is viewed. Their answers are kept, asked again monthly, and shared by every page showing the video; the page updates when they arrive. What a provider doesn't give comes from the page: the description and the post date. A private or deleted video is left out; if the video site can't be reached, the last answer stands. A video file uses its title, alt text and the file itself, with the page's social image as its thumbnail: a page with a video file and no social image gets an SEO check saying so. Pages that describe a video themselves (the **Video** content type, or a `VideoObject` in custom JSON-LD) are left as they are. Turn this off with **Videos in content** in the plugin settings.
 
 ### Google News
 
@@ -181,7 +181,7 @@ What's sent, in production only:
 - pages that are new in the sitemap, or whose own content changed, when they're saved;
 - pages that left the sitemap when they were saved (disabled, noindex, canonical elsewhere) or deleted.
 
-Not sent: saves that change nothing, and every page whose tags change after a defaults change, a plugin update or the first build after installing. Pages are sent in the background, one request per site (up to 10,000 URLs each), so a slow endpoint never holds up saving. **LiveHand SEO → Sitemaps** shows whether IndexNow is on and the last submissions with what the search engines answered. A page with a future post date is sent when it goes live (it's refreshed then, if the queue is running), not when it's saved, and so is a page moved to a later date. The held submission and the refresh are kept in the database, so clearing caches doesn't lose them; if the refresh job itself is lost (a cleared queue), the next control panel visit queues it again.
+Not sent: saves that change nothing, and every page whose tags change after a defaults change, a plugin update or the first build after installing. Pages are sent in the background, one request per site (up to 10,000 URLs each), so a slow endpoint never holds up saving. If the service is busy or can't be reached, the plugin sends them again after 5 minutes, and then less often, for up to a day. **LiveHand SEO → Sitemaps** shows whether IndexNow is on and the last submissions with what the search engines answered. A page with a future post date is sent when it goes live (it's refreshed then, if the queue is running), not when it's saved, and so is a page moved to a later date. The held submission and the refresh are kept in the database, so clearing caches doesn't lose them; if the refresh job itself is lost (a cleared queue), the next control panel visit queues it again.
 
 To send through your own HTTP client, or hold submissions back, listen for `IndexNow::EVENT_BEFORE_SUBMIT` and set the event's `statusCode`.
 
@@ -202,7 +202,7 @@ Every page gets JSON-LD that describes it, the site, and who is behind the site,
   - **Dataset**: for Google Dataset Search, with its license, download and coverage. The creator is the identity unless mapped.
   - **Service**: has no rich result, but tells search engines and AI assistants what you offer, where. The provider is the identity unless mapped.
   - **Profile page (a person)**: for team and author pages. The page becomes a `ProfilePage` about a `Person`, with the person's job title, photo and profiles elsewhere (one URL per line).
-- **Lists from rows**: some details are lists, built from a Matrix, Neo or table field with a row per item: choose the field, then which of its blocks' fields (or the table's columns) gives each part of an item. Disabled blocks are left out, and rows without the item's main part are skipped.
+- **Lists from rows**: some details are lists, built from a Matrix, Neo or table field with a row per item, which can also be in a Content Block: choose the field, then which of its blocks' fields (or the table's columns) gives each part of an item. Fields in a Content Block of those blocks count too. Disabled blocks are left out, and rows without the item's main part are skipped.
   - **FAQ page**: the page becomes an `FAQPage`, with a question per row (the question and its answer). Google stopped showing FAQ rich results in May 2026, but the markup does no harm, and AI assistants and other search engines can still read the questions and answers.
   - **Recipe steps**: a step per row, with a short name and an image if you like. Used instead of the one-step-per-line steps when the field has rows.
   - **Dataset downloads**: a file per row, with its format.
@@ -223,7 +223,7 @@ Every page is checked whenever its SEO is worked out (on save, and in the backgr
 - **Canonical URLs**: a canonical URL on the site's own addresses that leads nowhere (no page, gone, or redirects that go nowhere), or that redirects, so it should name the address it ends at. It's followed the way the redirect checks follow addresses, so routes, templates and files count. Canonical URLs on other domains aren't checked.
 - **Structured data**: properties Google requires for a rich result, and values in the wrong format.
 - **Social image**: missing, too small for a large share card, or a shape that will be cropped.
-- **Alt text**: images in the page's fields (assets in Assets, Matrix and Neo fields, and images in rich text) with no alt text. In rich text an empty `alt=""` counts as missing too, because Craft's HTML cleanup adds it to every image that has none. When an image's volume has no **Alternative Text** field in its layout, the issue says so, so you know to add it.
+- **Alt text**: images in the page's fields (assets in Assets, Matrix, Neo and Content Block fields, and images in rich text) with no alt text. In rich text an empty `alt=""` counts as missing too, because Craft's HTML cleanup adds it to every image that has none. When an image's volume has no **Alternative Text** field in its layout, the issue says so, so you know to add it.
 
 Search checks skip pages that aren't meant to be found (hidden, or canonical to another URL); the social image is checked on every page. Same-title and same-description checks only compare indexable pages in the same site, ignoring case and spacing. Checks that depend on other pages (same titles and descriptions, canonical URLs) follow those pages: on the SEO issues screen they're refreshed as soon as a page or a redirect changes.
 
@@ -282,9 +282,9 @@ When checking pages, the Doctor only requests the sites' own addresses (their sc
 
 ## Redirects
 
-When a page's URL changes, because of a new slug, a move in a structure or a parent page's new slug, its old address redirects to it. These automatic redirects follow the page, so moving it again doesn't create a chain. While the page is disabled or in the trash, its old addresses return 404, unless you redirect the page's own address (for example from the 404 log after deleting it): then the old addresses follow that redirect too, in one hop. Restoring the page sends them back to it.
+When a page's URL changes, because of a new slug, a move in a structure or a parent page's new slug, its old address redirects to it. These automatic redirects follow the page, so moving it again doesn't create a chain. Renaming a page that isn't published yet makes no redirect, since nobody knows its old address. While the page is disabled, expired or in the trash, and after it's gone for good, its old addresses return 404, unless you redirect the page's own address (for example from the 404 log after deleting it): then the old addresses follow that redirect too, in one hop. Restoring the page sends them back to it.
 
-Under **LiveHand SEO → Redirects** you can add redirects by hand (301, 302, 307, 308, or 410 for removed pages), for one site or all sites, and see how often each is used. Tick several to delete them at once. A destination can be a path on the site or a full URL. Loops are rejected. Redirects are content, not project config, so editors with the **Manage redirects** permission can change them on the live site.
+Under **LiveHand SEO → Redirects** you can add redirects by hand (301, 302, 307, 308, or 410 for removed pages), for one site or all sites, and see how often each is used. In a chain, every redirect counts as used. Tick several to delete them at once. A destination can be a path on the site or a full URL. A full URL of the site itself is followed like a path. Loops are rejected. Redirects are content, not project config, so editors with the **Manage redirects** permission can change them on the live site.
 
 Redirects only apply to addresses no page answers. They're looked up when Craft is about to show a 404, so pages that exist never pay for them, and a page always wins over a redirect. Chains are served as a single redirect to the final address, and the visitor's query string is kept. To use another redirect plugin instead, turn off **Redirects** in the plugin settings.
 
@@ -317,7 +317,7 @@ Things to know:
 
 Each page's edit screen has a **Redirects to this page** box in the sidebar. It lists the old addresses that lead to the page (automatic redirects and redirects to its address or full URL), links to all of them, and has **Add a redirect to this page**, which comes back to the page after saving. If a redirect exists *from* the page's own address, the box says so: it's never used while the page is live there.
 
-When a page is deleted, its addresses go into the 404 log straight away, labelled with the page's title, so you can redirect them before anyone follows an old link. Restoring the page removes them again.
+When a page is deleted, on every site or only on one, its addresses there go into the 404 log straight away, labelled with the page's title, so you can redirect them before anyone follows an old link. Addresses that a redirect already answers are left out. Restoring the page removes them again.
 
 ### 404 log
 
@@ -365,9 +365,11 @@ php craft livehand-seo/redirects/check                     # exits 1 on broken r
 The Redirects screen checks every enabled redirect by following it the way a visitor would, and sums up what it finds, most serious first:
 
 - **Broken:** a **loop**, or **too many steps** (more than 10): visitors get "Page not found".
-- **Problem:** it **leads nowhere** (an address on the site that no page, route, template or file answers), its **page isn't live** (an automatic redirect to a disabled or deleted page), it's **hidden by a page** at its old address and never used, or (for a pattern) it's **overlapped by another pattern** that's tried first.
-- **Could be better:** a **chain** (it leads to another redirect), a **full URL to this site** (breaks if the domain changes), or a redirect that's been **temporary for months**.
-- **Note:** **unused for a year**.
+- **Problem:** it **leads nowhere** (an address on the site that no page, route, template or file answers), its **page isn't live** (an automatic redirect to a disabled, expired or deleted page), it's **hidden by a page** at its old address and never used (unless that page has an expiry date), or (for a pattern) it's **overlapped by another pattern** that's tried first.
+- **Could be better:** a **chain** (it leads to another redirect, unless a later one is automatic or temporary and can still change), a **full URL to this site** (breaks if the domain changes), or a redirect that's been **temporary for months**.
+- **Note:** **unused for a year**. In headless mode, or while a GraphQL schema can query redirects, the plugin can't count every use, so it leaves this out.
+
+**Redirects for all sites** are followed on each site, because each has its own pages. An issue is listed only if every site that uses the redirect has it, except a loop or too many steps, where one site is enough. A redirect is hidden by a page only if a page answers its old address on every site.
 
 **Pattern redirects** are checked from one address they match, made up from the pattern (`/old-blog/*` is tested with `/old-blog/example`), and the list shows that address next to the issue. A pattern with a fixed new address (`/old-shop/*` → `/shop`) gets every check an exact redirect gets. One that builds the new address from the old one (`/blog/*`) is checked for loops and chains, but not for leading nowhere, since the made-up address has no real page. **Overlapped by another pattern** means a pattern tried first answers that address: typically an older, more general one (`/blog/*` before `/blog/2019/*`). Give the more specific one a higher priority.
 
@@ -391,7 +393,7 @@ Outside production, robots.txt blocks every crawler and every page is `noindex` 
 
 ### How well the AI features are backed
 
-AI search is new and changes fast, and some of what the plugin offers for it is a bet on where it's going. Each AI feature's screen says how well it's backed, and this table is reviewed before each release (last reviewed 2026-12-10). Features move between levels, or are removed, as the evidence changes.
+AI search is new and changes fast, and some of what the plugin offers for it is a bet on where it's going. Each AI feature's screen says how well it's backed, and this table is reviewed before each release (last reviewed 2026-12-23). Features move between levels, or are removed, as the evidence changes.
 
 | Feature | Evidence | Why |
 |---|---|---|
@@ -399,7 +401,7 @@ AI search is new and changes fast, and some of what the plugin offers for it is 
 | Real and fake search engine crawlers | Documented | Google, Bing and Apple document checking their crawlers by reverse DNS. |
 | Markdown versions of pages (off by default) | Emerging | Some AI coding agents ask for them; AI search and assistants haven't said they use them. |
 | llms.txt, and llms-full.txt (off by default) | Experimental | A proposed standard. No major AI product has said it reads it, and most sites see few or no requests for it. |
-| Content-Signal line | Experimental | A proposed robots.txt line. Following it is voluntary, and few AI companies have said they do. |
+| Content-Signal line | Experimental | A proposed robots.txt line. Following it is voluntary, and no major AI company has said it does. |
 
 - **Documented:** the companies say they use it.
 - **Emerging:** some tools use it; the big AI products haven't said so.
@@ -453,10 +455,10 @@ Under **LiveHand SEO → llms.txt → Full text for AI tools** (`livehand/seo/fu
 
 - A choice follows that copy of the field in the layout, even when you rename it. A second copy, or a new field with the old handle, needs its own tick. Removing the last chosen field stops publication for that type.
 - A type of page with nothing ticked isn't published.
-- Blocks (Matrix entry types, Neo block types) have their own lists, used where the field that holds them is ticked too. A block with nothing ticked is left out, its title included.
+- Blocks (Matrix entry types, Neo block types and Content Blocks) have their own lists, used where the field that holds them is ticked too. A block with nothing ticked is left out, its title included.
 - Price, stock and SKU, event dates, and Shopify's product description are choices of their own.
 - User, address and SEO fields are never published, so they aren't listed.
-- The page's title and SEO description always go with its text. If a description is built from a field (`{entry.summary}`), that text is in it. A chosen field that links to other entries can also include their titles.
+- The page's title and SEO description always go with its text. If a description is built from a field (`{entry.summary}`), that text is in it. A chosen field that links to other entries can also include their titles, if those entries are live.
 
 **Preview** shows exactly what a page would publish with the fields ticked on the screen, before you save: the newest page of a type, or any page by its address. Look through it for members-only text and internal notes before turning an output on.
 
@@ -483,11 +485,11 @@ With **Markdown versions of pages** on, each page is also served as Markdown at 
 
 - the title, then the SEO description (unless the content already starts with it);
 - the price, stock and SKU, event dates and Shopify description, where you ticked them;
-- each ticked field in the field layout's order: rich text (CKEditor) as Markdown with headings, links, lists, quotes, code and tables; plain text as paragraphs; Matrix and Neo blocks in order (nested Neo blocks in their place), each with its own ticked fields; images with their alt text; related entries, categories and files as links; dropdowns, dates, numbers, links and tables with the field's name.
+- each ticked field in the field layout's order: rich text (CKEditor) as Markdown with headings, links, lists, quotes, code and tables; plain text as paragraphs; Matrix, Neo and Content Blocks in order (nested Neo blocks in their place), each with its own ticked fields; images with their alt text; related entries, categories and files as links; dropdowns, dates, numbers, links and tables with the field's name.
 
-Pages link to their version with `<link rel="alternate" type="text/markdown">`. The Markdown is sent with `X-Robots-Tag: noindex` and a `Link: <…>; rel="canonical"` header pointing at the page, so it doesn't compete with the page in search results. `.md` addresses are answered only where Craft would otherwise show a 404, so a page, route or template of the site's own is never hidden. Markdown versions are cached until the page changes, and answer a repeat request for an unchanged page with a 304; text the page shows from other entries (a related entry's title) can take up to an hour to follow.
+Pages link to their version with `<link rel="alternate" type="text/markdown">`. At a `.md` address, the Markdown is sent with `X-Robots-Tag: noindex` and a `Link: <…>; rel="canonical"` header pointing at the page, so it doesn't compete with the page in search results. `.md` addresses are answered only where Craft would otherwise show a 404, so a page, route or template of the site's own is never hidden. Markdown versions are cached until the page changes, and answer a repeat request for an unchanged page with a 304; text the page shows from other entries (a related entry's title) can take up to an hour to follow.
 
-Turn on **Also at the page's own address** in the plugin settings to answer requests for the page itself that prefer Markdown (`Accept: text/markdown`) with its Markdown version. Pages are then sent with `Vary: Accept`. Only do this if your static cache and CDN keep responses apart by that header: one that doesn't could cache the Markdown and show it to visitors. Caches that do keep them apart store each page twice (and once more for every other Accept value browsers send), so expect a lower cache hit rate. Blitz serves its cached HTML whatever the request asks for, so with Blitz this only works for pages it hasn't cached; the `.md` addresses always work.
+Turn on **Also at the page's own address** in the plugin settings to answer requests for the page itself that prefer Markdown (`Accept: text/markdown`) with its Markdown version, without the `noindex` header. Pages are then sent with `Vary: Accept`. Only do this if your static cache and CDN keep responses apart by that header: one that doesn't could cache the Markdown and show it to visitors. Caches that do keep them apart store each page twice (and once more for every other Accept value browsers send), so expect a lower cache hit rate. Blitz serves its cached HTML whatever the request asks for, so with Blitz this only works for pages it hasn't cached; the `.md` addresses always work.
 
 ## AI traffic
 
@@ -804,7 +806,7 @@ Craft only offers an agent the tools its user's permissions allow, and because e
 
 ## Background work
 
-Saving content queues one job that updates the SEO tags, sitemap rows and SEO checks of every page the request changed, in each of its sites. Changing defaults queues a refresh of the pages they apply to. Renaming a site refreshes that site's pages; changing its URL, language or status refreshes every site in its group (their hreflang links point at it); reordering sites refreshes nothing. Page views never wait on any of it.
+Saving content queues one job that updates the SEO tags, sitemap rows and SEO checks of every page the request changed, in each of its sites. Whoever saves it, each page's tags are made as a visitor who isn't logged in gets it. Changing defaults queues a refresh of the pages they apply to. Craft's **Find and Replace** changes content without saving the pages, so every page is refreshed once it's done. Renaming a site refreshes that site's pages; changing its URL, language or status refreshes every site in its group (their hreflang links point at it); reordering sites refreshes nothing. Page views never wait on any of it.
 
 A site's address or language can also change without being saved in Craft: an environment variable (`$PRIMARY_SITE_URL`) with a new value, `config/` files, or a production database copied to another domain. The plugin notices at the next control panel or console request (a deploy's `craft up` counts) and refreshes the affected pages in the background. It can't do this for a site whose base URL comes from the request (`@web`), so use a full URL or an environment variable, as Craft recommends.
 

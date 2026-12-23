@@ -13,7 +13,6 @@ use craft\mcp\attributes\RequiresPermission;
 use craft\models\Site;
 use DateTimeInterface;
 use livehand\seo\db\Table;
-use livehand\seo\engine\Checks\CanonicalTarget;
 use livehand\seo\engine\Checks\Catalog;
 use livehand\seo\engine\Document\SeoDocument;
 use livehand\seo\engine\NotFound\Suggestion;
@@ -24,6 +23,7 @@ use livehand\seo\engine\Redirect\RedirectTrace;
 use livehand\seo\engine\Redirect\RedirectUrl;
 use livehand\seo\engine\Render\HtmlHeadRenderer;
 use livehand\seo\Feature;
+use livehand\seo\helpers\ElementUrls;
 use livehand\seo\helpers\FindingText;
 use livehand\seo\Plugin;
 use livehand\seo\services\AiTraffic;
@@ -89,8 +89,8 @@ class SeoTools
             if (!$element instanceof Element || !$user instanceof User || !Craft::$app->getElements()->canView($element, $user)) {
                 throw new ToolCallException('Element not found.');
             }
-            if ($element->uri === null) {
-                throw new ToolCallException('That element has no page (no URL), so it has no SEO tags.');
+            if (!ElementUrls::isPage($element)) {
+                throw new ToolCallException('That element has no page of its own, so it has no SEO tags.');
             }
             $siteModel = $element->getSite();
             $path = (string)$element->uri;
@@ -547,13 +547,13 @@ class SeoTools
         if (!RedirectPath::isAbsolute($url)) {
             return [$this->site($site), RedirectPath::normalizeKeepCase($url)];
         }
-        $located = CanonicalTarget::locate($url, Findings::siteUrls());
+        $located = RedirectUrl::locate($url, Findings::siteUrls());
         $siteModel = $located !== null ? Craft::$app->getSites()->getSiteById((int)$located[0]) : null;
         if ($located === null || $siteModel === null) {
             throw new ToolCallException('That URL isn’t on any of this Craft install’s sites.');
         }
 
-        return [$siteModel, RedirectPath::normalizeKeepCase((string)RedirectUrl::relativeTo($url, $located[2]))];
+        return [$siteModel, RedirectPath::normalizeKeepCase($located[1])];
     }
 
     /** @return callable(array{elementId: int, siteId: int, data: array<string, mixed>}): bool */

@@ -12,10 +12,11 @@ namespace livehand\seo\engine\Redirect;
  *
  * Runs only for addresses no page answers (the adapter calls it on a 404),
  * so a normal page view never pays for it. A step stops the chain when:
- * it leads to a full URL, to a page that exists (a page always beats a
+ * it leads to another site, to a page that exists (a page always beats a
  * redirect), to an automatic redirect's page, or to an address with no
  * redirect. A loop, or more than MAX_HOPS steps, means no redirect: the
- * 404 stands rather than sending anyone around in circles.
+ * 404 stands rather than sending anyone around in circles. A full URL to
+ * the site itself is followed like a path, and served as it was entered.
  *
  * When an automatic redirect's page isn't live (disabled, or in the
  * trash), the chain carries on from the page's last address, which the
@@ -48,7 +49,7 @@ final class RedirectResolver
         for ($hop = 0; ; $hop++) {
             $redirect = $store->find($current, $siteId);
             if ($chain !== [] && $store->hasPage(mb_strtolower($current), $siteId)) {
-                return self::served($chain, $destination, mb_strtolower($current), true);
+                return self::served($chain, $destination, $current, true);
             }
             if ($redirect === null) {
                 if ($chain === []) {
@@ -58,7 +59,8 @@ final class RedirectResolver
                     return new RedirectTrace(RedirectTrace::UNAVAILABLE, null, $chain);
                 }
 
-                return self::served($chain, $destination, mb_strtolower($current), false);
+                // Somebody who enters a full URL may mean another app on the domain, so don't judge that.
+                return self::served($chain, $destination, RedirectPath::isAbsolute((string)$destination) ? null : $current, false);
             }
             if ($hop === self::MAX_HOPS) {
                 return new RedirectTrace(RedirectTrace::TOO_LONG, null, $chain);
@@ -85,11 +87,15 @@ final class RedirectResolver
 
             $destination = trim((string)$redirect->destination);
             if (RedirectPath::isAbsolute($destination)) {
-                return self::served($chain, $destination, null, false);
+                $path = $store->pathOf($destination, $siteId);
+                if ($path === null) {
+                    return self::served($chain, $destination, null, false);
+                }
+            } else {
+                $path = $destination = ltrim($destination, '/');
             }
-            $destination = ltrim($destination, '/');
 
-            $next = RedirectPath::normalizeKeepCase($destination);
+            $next = RedirectPath::normalizeKeepCase($path);
             if (isset($visited[mb_strtolower($next)])) {
                 return new RedirectTrace(RedirectTrace::LOOP, null, $chain);
             }

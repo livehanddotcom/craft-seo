@@ -27,6 +27,7 @@ use livehand\seo\helpers\Inserts;
 use livehand\seo\helpers\FindingText;
 use livehand\seo\helpers\SiteContexts;
 use livehand\seo\helpers\StaticCaches;
+use livehand\seo\helpers\Visitor;
 use livehand\seo\jobs\ResolveDocuments;
 use livehand\seo\jobs\RefreshDocuments;
 use livehand\seo\engine\Checks\Finding;
@@ -107,7 +108,7 @@ class Documents extends Component
      *
      * The test suite fails when the output changes and this wasn't bumped.
      */
-    public const RULES_REVISION = 19;
+    public const RULES_REVISION = 20;
 
     /** Pages queued (see push()) before they're written to Craft's queue, mid-request. */
     private const FLUSH_EVERY = 1000;
@@ -194,6 +195,30 @@ class Documents extends Component
         $key = $element->siteId . ':' . ($type->uid ?? '-');
 
         return $this->resolvers[$key] ??= new LayeredResolver($this->layers($element, $type));
+    }
+
+    /**
+     * Works out a page's tags the way a logged-out visitor of its site gets
+     * them, whoever they're worked out by: see Visitor.
+     */
+    private function resolve(Element $element, ?ElementSubject $subject = null): Resolution
+    {
+        return Visitor::of($element->getSite(), fn(): Resolution => $this->getResolver($element)
+            ->resolve($subject ?? new ElementSubject($element), $this->siteContext($element->getSite())));
+    }
+
+    /**
+     * As resolve(), with the defaults as they are now and never stored, for
+     * the control panel. It can leave out the page's SEO field.
+     */
+    private function resolveNow(Element $element, bool $withOverrides = true, ?ElementSubject $subject = null): Resolution
+    {
+        $site = $element->getSite();
+        // The layers' names are for whoever is looking.
+        $resolver = new LayeredResolver($this->layers($element, self::typeOf($element), $withOverrides));
+
+        return Visitor::of($site, static fn(): Resolution => $resolver
+            ->resolve($subject ?? new ElementSubject($element), SiteContexts::fromSite($site)));
     }
 
     /** The site as the resolver sees it (its name for titles, base URL), built once per site. */
@@ -347,6 +372,11 @@ class Documents extends Component
         foreach ($layouts as $layout) {
             foreach ($layout->getCustomFields() as $field) {
                 $handle = (string)$field->handle;
+                if ($field instanceof \craft\fields\ContentBlock) {
+                    // Craft loads these for all pages at once by itself. Asked
+                    // for here, their value would be a collection.
+                    continue;
+                }
                 // Assets, Matrix and Neo fields: read for sitemap images
                 // (every listed page) and videos, else one query per block.
                 $holdsVideos = self::holdsVideos($field);
@@ -413,7 +443,9 @@ class Documents extends Component
     /**
      * Whether this version of a page may be an hreflang target: it has a
      * URL, isn't noindex and is canonical to itself. Resolved without its
-     * own translations, so it never recurses.
+     * own translations, so it never recurses, and without its texts: another
+     * page asks, and a template in them would run for nothing (see
+     * Visitor::withPage() for what else it could do).
      */
     public function isIndexable(Element $element): bool
     {
@@ -421,8 +453,14 @@ class Documents extends Component
         if (isset($this->indexable[$key])) {
             return $this->indexable[$key];
         }
+        if (!ElementUrls::isPage($element)) {
+            return $this->indexable[$key] = false;
+        }
 
-        $document = $this->getResolver($element)->resolve(
+        $type = self::typeOf($element);
+        $resolver = $this->resolver ?? ($this->resolvers["indexing:{$element->siteId}:" . ($type->uid ?? '-')]
+            ??= new LayeredResolver($this->layers($element, $type, indexingOnly: true)));
+        $document = $resolver->resolve(
             new ElementSubject($element, indexabilityOnly: true),
             $this->siteContext($element->getSite()),
         )->document;
@@ -449,15 +487,16 @@ class Documents extends Component
     }
 
     /**
-     * Canonical, non-draft elements with a URI get a document. Elements
-     * without a URI (assets, users, nested entries) don't have pages.
+     * Canonical, non-draft elements with a page of their own get a document.
+     * Those without a URI (assets, users, nested entries) don't have one,
+     * nor do those which are a place on another page.
      */
     public function shouldHaveDocument(ElementInterface $element): bool
     {
         return $element instanceof Element
             && $element->id !== null
             && $element->siteId !== null
-            && $element->uri !== null
+            && ElementUrls::isPage($element)
             && !ElementHelper::isDraftOrRevision($element);
     }
 
@@ -790,13 +829,17 @@ class Documents extends Component
      */
     public function resolveAndStoreMany(array $elements, bool $contentMayHaveChanged = true): void
     {
-        $unique = [];
+        $unique = $places = [];
         foreach ($elements as $element) {
             if ($element instanceof Element && $this->shouldHaveDocument($element)) {
                 // Once each: a page's new rows are inserted once at the end.
                 $unique["{$element->id}:{$element->siteId}"] = $element;
+            } elseif ($element instanceof Element && !ElementUrls::isPage($element)) {
+                $places[(int)$element->id] = true;
             }
         }
+        // Versions before 1.0.2 stored these as pages.
+        $this->forgetWithoutUrl(array_keys($places));
         $elements = array_values($unique);
         if ($elements === []) {
             return;
@@ -927,7 +970,7 @@ class Documents extends Component
         [$pageContentHash, $contentChangedAt] = $this->contentState($element, $existing, $contentMayHaveChanged, $stored['content'] ?? null);
 
         $subject = new ElementSubject($element, contentChangedAt: $contentChangedAt);
-        $resolution = $this->getResolver($element)->resolve($subject, $this->siteContext($element->getSite()));
+        $resolution = $this->resolve($element, $subject);
         $document = $resolution->document;
         $hash = $document->hash();
         $url = ElementUrls::of($element);
@@ -939,7 +982,7 @@ class Documents extends Component
         // Rows are kept while sitemaps are off too, so turning them on
         // needs no rebuild.
         if ($this->indexable["{$element->id}:{$element->siteId}"]) {
-            $subject->contentImages();
+            Visitor::of($element->getSite(), $subject->contentImages(...));
         }
         // Parent pages and images this document shows: changes there refresh it.
         Plugin::getInstance()->getDependencies()->store((int)$element->id, (int)$element->siteId, $subject->dependencies(), $stored['dependencies'] ?? null);
@@ -1227,7 +1270,8 @@ class Documents extends Component
     /**
      * Removes what's stored for these elements in sites where they no longer
      * have a page: their URL is gone (the section stopped having URLs
-     * there), or they are (the section left the site).
+     * there) or only a place on another page now, or they are gone (the
+     * section left the site).
      *
      * @param list<int>|null $elementIds null checks all elements after a gap in saves
      * @param list<int>|null $siteIds
@@ -1241,7 +1285,8 @@ class Documents extends Component
             ->select(['d.elementId', 'd.siteId'])
             ->from(['d' => Table::DOCUMENTS])
             ->leftJoin(['es' => CraftTable::ELEMENTS_SITES], '[[es.elementId]] = [[d.elementId]] AND [[es.siteId]] = [[d.siteId]]')
-            ->where(['or', ['es.uri' => null], ['es.uri' => '']])
+            // See ElementUrls::isPage().
+            ->where(['or', ['es.uri' => null], ['es.uri' => ''], ['like', 'es.uri', '#']])
             ->andFilterWhere(['d.elementId' => $elementIds, 'd.siteId' => $siteIds])
             ->all();
         foreach ($gone as $row) {
@@ -1365,7 +1410,7 @@ class Documents extends Component
      */
     public function headHtml(ElementInterface $element): ?string
     {
-        if (!$element instanceof Element || $element->id === null || $element->siteId === null || $element->uri === null) {
+        if (!$element instanceof Element || $element->id === null || $element->siteId === null || !ElementUrls::isPage($element)) {
             return null;
         }
         // Live Preview, preview links and drafts show the page as it is now, so
@@ -1375,7 +1420,9 @@ class Documents extends Component
         $stored = $preview
             ? FailSafe::run(
                 "resolving the SEO tags of a preview of element {$element->id}",
-                fn() => $this->getResolver($element)->resolve(new ElementSubject($element), $this->siteContext($element->getSite()))->document,
+                fn() => self::isShown($element)
+                    ? Visitor::withPage($element->getSite(), fn() => $this->resolve($element)->document)
+                    : $this->resolve($element)->document,
             )
             : $this->storedForView($element);
         if ($stored === null) {
@@ -1383,7 +1430,7 @@ class Documents extends Component
         }
         // Page 2 onwards of a paginated listing is a page of its own.
         $pageNum = $request instanceof Request && !$request->getIsConsoleRequest() ? $request->getPageNum() : 1;
-        if ($pageNum > 1 && ($ownUrl = $element->getUrl()) !== null) {
+        if ($pageNum > 1 && ($ownUrl = ElementUrls::of($element)) !== null) {
             $stored = $stored->forPage($pageNum, $ownUrl, self::pageUrl($pageNum));
         }
         // What the page's template set (seo.set(), …): never stored.
@@ -1433,10 +1480,54 @@ class Documents extends Component
         if ($this->viewed !== null && $this->viewed[0] === $key) {
             return $this->viewed[1];
         }
-        $document = $this->documents([$element], false)[$key] ?? null;
+        $document = $this->documents([$element], false, false)[$key] ?? $this->makeForView($element);
         $this->viewed = [$key, $document];
 
         return $document;
+    }
+
+    /**
+     * The tags of a page that's viewed before anything is stored for it,
+     * made with the page itself (see Visitor::withPage()). A visitor's are
+     * stored. Someone who's logged in can see things that others don't, so
+     * theirs are only for this view, and a job makes those for everyone.
+     */
+    private function makeForView(Element $element): ?SeoDocument
+    {
+        $key = "{$element->id}:{$element->siteId}";
+        $site = $element->getSite();
+        $store = fn(): ?SeoDocument => $this->documents([$element], false)[$key] ?? null;
+        if (!self::isShown($element)) {
+            return $store();
+        }
+        if (!$this->shouldHaveDocument($element) || Visitor::hasToken()) {
+            // Made with the page, its tags would have the token in every address.
+            $document = $store();
+        } elseif (Visitor::isHere($site)) {
+            $document = Visitor::withPage($site, $store);
+        } else {
+            // Its save has queued one already, as a rule. Once an hour is enough, however many look at it.
+            if (Craft::$app->getCache()->add("livehand-seo:viewed:{$key}", true, 3600)) {
+                $this->queueOne((int)$element->id, (int)$element->siteId);
+            }
+            $document = FailSafe::run(
+                "resolving the SEO tags of element {$element->id} in site {$element->siteId}",
+                fn() => Visitor::withPage($site, fn() => $this->resolve($element)->document),
+            );
+        }
+        // Craft shows a page after EVENT_AFTER_REQUEST, which does this for everything else.
+        FailSafe::run('queueing what a page view left to do', function(): void {
+            Plugin::getInstance()->getIndexNow()->flush();
+            $this->flushQueued();
+        });
+
+        return $document;
+    }
+
+    /** Whether this request shows this very page. */
+    private static function isShown(Element $element): bool
+    {
+        return Craft::$app->getUrlManager()->getMatchedElement() === $element;
     }
 
     /** A page's document as it's served (see documents()), or null if the element has no page. */
@@ -1450,7 +1541,7 @@ class Documents extends Component
      * the lot. A page with nothing stored yet (or not since an update) is
      * resolved now and stored; one viewed before its save's job ran counts
      * as that save. Drafts and revisions are resolved as they are and never
-     * stored. Elements without a page (no URI) are left out.
+     * stored. Elements without a page of their own are left out.
      *
      * @param list<ElementInterface> $elements
      * @param bool $asServed false for the documents as stored, without
@@ -1462,14 +1553,14 @@ class Documents extends Component
         $documents = [];
         $stored = [];
         foreach ($elements as $element) {
-            if (!$element instanceof Element || $element->id === null || $element->siteId === null || $element->uri === null) {
+            if (!$element instanceof Element || $element->id === null || $element->siteId === null || !ElementUrls::isPage($element)) {
                 continue;
             }
             $key = "{$element->id}:{$element->siteId}";
             if (ElementHelper::isDraftOrRevision($element)) {
                 $draft = FailSafe::run(
                     "resolving the SEO tags of draft {$element->id}",
-                    fn() => $this->getResolver($element)->resolve(new ElementSubject($element), $this->siteContext($element->getSite()))->document,
+                    fn() => $this->resolve($element)->document,
                 );
                 if ($draft !== null) {
                     $documents[$key] ??= $draft;
@@ -1533,7 +1624,7 @@ class Documents extends Component
 
         return FailSafe::run(
             "resolving the SEO tags of {$page}",
-            fn() => $this->getResolver($element)->resolve(new ElementSubject($element), $this->siteContext($element->getSite()))->document,
+            fn() => $this->resolve($element)->document,
         );
     }
 
@@ -1600,8 +1691,8 @@ class Documents extends Component
         $subject = new ElementSubject($element);
         $site = SiteContexts::fromSite($element->getSite());
 
-        $full = (new LayeredResolver($this->layers($element, $type)))->resolve($subject, $site);
-        $base = (new LayeredResolver($this->layers($element, $type, withOverrides: false)))->resolve($subject, $site);
+        $full = $this->resolveNow($element, subject: $subject);
+        $base = $this->resolveNow($element, withOverrides: false, subject: $subject);
         $defaults = $base->document;
 
         // Where each defaults layer is edited, for "Change this default" links.
@@ -1659,9 +1750,7 @@ class Documents extends Component
      */
     public function defaultsDocument(Element $element): SeoDocument
     {
-        $layers = $this->layers($element, self::typeOf($element), withOverrides: false);
-
-        return (new LayeredResolver($layers))->resolve(new ElementSubject($element), SiteContexts::fromSite($element->getSite()))->document;
+        return $this->resolveNow($element, withOverrides: false)->document;
     }
 
     /**
@@ -1676,10 +1765,7 @@ class Documents extends Component
         if (!Plugin::getInstance()->getFindings()->isChecking()) {
             return null;
         }
-        $full = (new LayeredResolver($this->layers($element, self::typeOf($element))))
-            ->resolve(new ElementSubject($element), SiteContexts::fromSite($element->getSite()));
-
-        return $this->presentFindings($full, $element);
+        return $this->presentFindings($this->resolveNow($element), $element);
     }
 
     /**
@@ -1696,7 +1782,7 @@ class Documents extends Component
 
         return array_map(
             static fn(Finding $finding): array => FindingText::present($finding->toArray()),
-            $findings->forPage($full, $element->getUrl(), (int)$element->siteId, $element->getCanonicalId()),
+            $findings->forPage($full, ElementUrls::of($element), (int)$element->siteId, $element->getCanonicalId()),
         );
     }
 
@@ -1740,11 +1826,7 @@ class Documents extends Component
     /** The structured data an element would get now (nothing is stored). */
     public function schemaSummaryFor(Element $element): ?array
     {
-        $document = (new LayeredResolver($this->layers($element, self::typeOf($element))))
-            ->resolve(new ElementSubject($element), SiteContexts::fromSite($element->getSite()))
-            ->document;
-
-        return $this->schemaSummary($document);
+        return $this->schemaSummary($this->resolveNow($element)->document);
     }
 
     /** Inserts the current page's head HTML (see currentHeadHtml()) before `</head>`, unless the template already output it. */
@@ -1911,26 +1993,36 @@ class Documents extends Component
      *   5. structured data (identity, WebSite, WebPage, breadcrumbs,
      *      article, custom JSON-LD), from the final values
      *
+     * With $indexingOnly, only what decides whether the page is indexable
+     * (its URL, robots and canonical): see isIndexable().
+     *
      * @return list<Layer>
      */
-    private function layers(Element $element, EntryType|CategoryGroup|PageGroup|null $type, bool $withOverrides = true): array
-    {
+    private function layers(
+        Element $element,
+        EntryType|CategoryGroup|PageGroup|null $type,
+        bool $withOverrides = true,
+        bool $indexingOnly = false,
+    ): array {
         $defaults = Plugin::getInstance()->getDefaults();
         $site = $element->getSite();
+        $wanted = static fn(array $config): array => $indexingOnly
+            ? array_intersect_key($config, ['noindex' => true, 'nofollow' => true])
+            : $config;
 
         $layers = [new SubjectLayer()];
-        $this->addTemplateLayer($layers, self::LAYER_SITE_DEFAULTS, $defaults->effectiveSiteDefaults($site));
+        $this->addTemplateLayer($layers, self::LAYER_SITE_DEFAULTS, $wanted($defaults->effectiveSiteDefaults($site)));
         // The type's defaults with what this site sets differently on top.
         if ($type instanceof EntryType) {
-            $this->addTemplateLayer($layers, self::entryTypeLayerName($type), $defaults->getEntryTypeDefaults($type->uid, $site->uid));
+            $this->addTemplateLayer($layers, self::entryTypeLayerName($type), $wanted($defaults->getEntryTypeDefaults($type->uid, $site->uid)));
         } elseif ($type instanceof CategoryGroup) {
-            $this->addTemplateLayer($layers, self::categoryGroupLayerName($type), $defaults->getCategoryGroupDefaults($type->uid, $site->uid));
+            $this->addTemplateLayer($layers, self::categoryGroupLayerName($type), $wanted($defaults->getCategoryGroupDefaults($type->uid, $site->uid)));
         } elseif ($type instanceof PageGroup) {
             $config = $defaults->groupDefaults($type, $site->uid);
             if ($type->source->imageNote() !== null) {
                 $config[Defaults::SOURCE_IMAGE_KEY] = true;
             }
-            $this->addTemplateLayer($layers, $type->layerName(), $config);
+            $this->addTemplateLayer($layers, $type->layerName(), $wanted($config));
         }
         if ($withOverrides) {
             $layers[] = new OverridesLayer();
@@ -1940,7 +2032,7 @@ class Documents extends Component
         if ($robotsRules->rules !== []) {
             $layers[] = new RobotsRulesLayer($robotsRules);
         }
-        if ($this->structuredDataEnabled()) {
+        if (!$indexingOnly && $this->structuredDataEnabled()) {
             $layers[] = new StructuredDataLayer($this->schemaSettings($element, $type));
         }
 

@@ -13,27 +13,33 @@ use craft\base\FieldInterface;
 use craft\elements\db\AssetQuery;
 use craft\elements\db\ElementQueryInterface;
 use craft\fields\data\LinkData;
+use craft\fields\Date as DateField;
 use craft\fields\Matrix;
+use craft\fields\Time as TimeField;
 use craft\htmlfield\HtmlFieldData;
 use Illuminate\Support\Collection;
 use Throwable;
 use craft\fields\Assets as AssetsField;
 use craft\fields\BaseRelationField;
 use craft\fields\data\MultiOptionsFieldData;
-use craft\fields\data\OptionData;
 use craft\fields\Table as TableField;
 use craft\helpers\MoneyHelper;
 use livehand\seo\helpers\Assets;
+use livehand\seo\helpers\Dates;
+use livehand\seo\helpers\FieldPath;
+use livehand\seo\helpers\LivePages;
+use livehand\seo\helpers\Names;
+use livehand\seo\helpers\RichText;
 use Money\Money;
 use DateTimeImmutable;
 use DateTimeInterface;
-use livehand\seo\fields\SeoField;
 use livehand\seo\helpers\ElementUrls;
 use livehand\seo\services\Defaults;
 use livehand\seo\services\Dependencies;
 use livehand\seo\helpers\XDefault;
 use livehand\seo\Plugin;
 use livehand\seo\engine\Document\Image;
+use livehand\seo\engine\Markdown\MarkdownText;
 use livehand\seo\engine\Sitemap\SitemapPolicy;
 use livehand\seo\engine\Schema\EntityTypes;
 use livehand\seo\engine\Schema\StoreOffer;
@@ -58,7 +64,10 @@ use Stringable;
  *
  * This class is the security boundary for content: value() returns only
  * plain content values, never objects with behaviour, and never renders
- * Twig.
+ * Twig. (Craft does, for an entry inside a rich text: see RichText.)
+ *
+ * What it reads can depend on who reads it, so everything here has to run
+ * as a visitor of the page's site: see Visitor and Documents::resolve().
  */
 final class ElementSubject implements Subject, HasStoreOffer, HasVideos, HasRows
 {
@@ -177,7 +186,7 @@ final class ElementSubject implements Subject, HasStoreOffer, HasVideos, HasRows
                 $video = $service->video($item);
             } else {
                 $this->dependencies[Dependencies::elementKey((int)$item->id)] = true;
-                $video = self::fileVideo($item);
+                $video = $this->fileVideo($item);
             }
             if ($video !== null) {
                 $this->videos[] = $video;
@@ -195,27 +204,22 @@ final class ElementSubject implements Subject, HasStoreOffer, HasVideos, HasRows
      */
     private function collectVideos(ElementInterface $element, int $depth, array &$found): void
     {
-        $layout = $element->getFieldLayout();
-        if ($layout === null) {
-            return;
-        }
-        foreach ($layout->getVisibleCustomFields($element) as $field) {
+        foreach (FieldPath::visible($element) as [$owner, $field]) {
             if (count($found) >= StructuredDataLayer::MAX_FOUND_VIDEOS) {
                 return;
             }
-            if ($field instanceof SeoField) {
-                continue;
-            }
-            $this->collectFieldVideos($field, $element->getFieldValue((string)$field->handle), $depth, $found);
+            $this->collectFieldVideos($owner, $field, $depth, $found);
         }
     }
 
     /** @param array<string, VideoLink|Asset> $found */
-    private function collectFieldVideos(FieldInterface $field, mixed $value, int $depth, array &$found): void
+    private function collectFieldVideos(ElementInterface $owner, FieldInterface $field, int $depth, array &$found): void
     {
+        $value = $owner->getFieldValue((string)$field->handle);
         $links = match (true) {
-            $value instanceof HtmlFieldData => VideoLinks::inHtml((string)$value),
-            $value instanceof LinkData => array_filter([VideoLinks::fromUrl((string)$value->getUrl())]),
+            $value instanceof HtmlFieldData => VideoLinks::inHtml(RichText::html($owner, $field, $value)),
+            // Only a link typed by hand can be one to a video, not one to an entry.
+            $value instanceof LinkData => $value->getElementQuery() === null ? array_filter([VideoLinks::fromUrl($value->getUrl())]) : [],
             is_string($value) => VideoLinks::inHtml($value),
             default => null,
         };
@@ -272,9 +276,7 @@ final class ElementSubject implements Subject, HasStoreOffer, HasVideos, HasRows
         foreach ($found as $item) {
             if ($item instanceof Asset) {
                 $this->dependencies[Dependencies::elementKey((int)$item->id)] = true;
-                // A volume with a root-relative URL: absolute, as sitemaps need.
-                $url = $item->getUrl();
-                $url = is_string($url) && $url !== '' ? Assets::absoluteUrl($url, $this->element->getSite()) : null;
+                $url = $this->fileUrl($item);
                 if ($url !== null) {
                     $alt = is_string($item->alt) && trim($item->alt) !== '' ? $item->alt : null;
                     $this->contentImages[] = new Image($url, $item->getWidth() ?: null, $item->getHeight() ?: null, $alt);
@@ -316,15 +318,11 @@ final class ElementSubject implements Subject, HasStoreOffer, HasVideos, HasRows
     /** @param array<string, Asset|string> $found image assets by "asset:{id}", image URLs by URL */
     private function collectImages(ElementInterface $element, int $depth, array &$found): void
     {
-        $layout = $element->getFieldLayout();
-        if ($layout === null) {
-            return;
-        }
-        foreach ($layout->getVisibleCustomFields($element) as $field) {
-            if (count($found) >= SitemapPolicy::MAX_IMAGES || $field instanceof SeoField) {
-                continue;
+        foreach (FieldPath::visible($element) as [$owner, $field]) {
+            if (count($found) >= SitemapPolicy::MAX_IMAGES) {
+                return;
             }
-            $value = $element->getFieldValue((string)$field->handle);
+            $value = $owner->getFieldValue((string)$field->handle);
             if ($field instanceof AssetsField && ($value instanceof AssetQuery || $value instanceof Collection)) {
                 $assets = $value instanceof AssetQuery ? (clone $value)->kind(Asset::KIND_IMAGE)->limit(SitemapPolicy::MAX_IMAGES)->all() : $value->all();
                 foreach ($assets as $asset) {
@@ -333,20 +331,21 @@ final class ElementSubject implements Subject, HasStoreOffer, HasVideos, HasRows
                     }
                 }
             } elseif ($value instanceof HtmlFieldData || (is_string($value) && str_contains($value, '<img'))) {
-                // Absolute image URLs only: relative ones would need the page's base.
-                // Images in rich text without alt text. alt="" counts too: Craft's
-                // HTML cleanup adds it to every image that has none, so there it
-                // can't mean "decorative".
-                preg_match_all('~<img\b[^>]*>~i', (string)$value, $tags);
+                preg_match_all('~<img\b(?:[^>"\']|"[^"]*"|\'[^\']*\')*+>~i', $value instanceof HtmlFieldData ? RichText::html($owner, $field, $value) : $value, $tags);
                 foreach ($tags[0] as $tag) {
-                    if (!preg_match('~\salt\s*=\s*(?:"\s*[^"\s][^"]*"|\'\s*[^\'\s][^\']*\'|[^\s"\'>]+)~i', $tag) && preg_match('~\bsrc\s*=\s*["\']([^"\']+)["\']~i', $tag, $src)) {
-                        $this->altMissing[] = rawurldecode(basename((string)parse_url(html_entity_decode($src[1], ENT_QUOTES | ENT_HTML5, 'UTF-8'), PHP_URL_PATH)));
+                    $src = self::attribute($tag, 'src');
+                    if ($src === '') {
+                        continue;
                     }
-                }
-                preg_match_all('~<img\b[^>]*?\bsrc\s*=\s*["\'](https?://[^"\'\s]+)["\']~i', (string)$value, $matches);
-                foreach ($matches[1] as $src) {
-                    $src = html_entity_decode($src, ENT_QUOTES | ENT_HTML5, 'UTF-8');
-                    $found[$src] ??= $src;
+                    // alt="" counts too: Craft's HTML cleanup adds it to every
+                    // image that has none, so there it can't mean "decorative".
+                    if (self::attribute($tag, 'alt') === '') {
+                        $this->altMissing[] = rawurldecode(basename((string)parse_url($src, PHP_URL_PATH)));
+                    }
+                    $url = $this->link(str_replace(' ', '%20', $src));
+                    if (preg_match('~^https?://~i', $url)) {
+                        $found[$url] ??= $url;
+                    }
                 }
             } elseif (($field instanceof Matrix || $field instanceof \benf\neo\Field) && $depth < self::VIDEO_DEPTH) {
                 $blocks = $value instanceof ElementQueryInterface ? $value->all() : ($value instanceof Collection ? $value->all() : []);
@@ -359,11 +358,33 @@ final class ElementSubject implements Subject, HasStoreOffer, HasVideos, HasRows
         }
     }
 
-    /** A video file as structured data: its title, alt text, file and date; the thumbnail is the page's. */
-    private static function fileVideo(Asset $asset): ?FoundVideo
+    /** The value of an attribute of one HTML tag, or '' if it has none. */
+    private static function attribute(string $tag, string $name): string
     {
-        $url = $asset->getUrl();
-        if ($url === null || $url === '') {
+        preg_match('~\s' . $name . '\s*=\s*(?|"([^"]*)"|\'([^\']*)\'|([^\s"\'>]+))~i', $tag, $match);
+
+        return trim(html_entity_decode($match[1] ?? '', ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+    }
+
+    /** Where something typed by hand leads on this page. It can leave out the domain. */
+    private function link(string $url): string
+    {
+        return MarkdownText::absoluteUrl($url, (string)$this->url());
+    }
+
+    /** The address of a file with the domain, which a filesystem can leave out ("/uploads"). */
+    private function fileUrl(Asset $asset): ?string
+    {
+        $url = (string)$asset->getUrl();
+
+        return $url !== '' ? Assets::absoluteUrl($url, $this->element->getSite()) : null;
+    }
+
+    /** A video file as structured data: its title, alt text, file and date; the thumbnail is the page's. */
+    private function fileVideo(Asset $asset): ?FoundVideo
+    {
+        $url = $this->fileUrl($asset);
+        if ($url === null) {
             return null;
         }
         $created = $asset->dateCreated;
@@ -405,24 +426,21 @@ final class ElementSubject implements Subject, HasStoreOffer, HasVideos, HasRows
                 return self::plain($this->element->dateUpdated);
         }
 
-        // Dotted paths ("author.name") aren't supported: a token names one
-        // attribute or field.
-        if (str_contains($path, '.')) {
-            return null;
-        }
-
         // Another plugin's own attributes (a Calendar event's start and end).
-        $sourceValue = PageSources::forElement($this->element)?->value($this->element, $path);
+        $sourceValue = str_contains($path, '.') ? null : PageSources::forElement($this->element)?->value($this->element, $path);
         if ($sourceValue !== null) {
             return $sourceValue;
         }
 
-        $field = $this->element->getFieldLayout()?->getFieldByHandle($path);
-        if ($field === null) {
-            return null;
-        }
+        return $this->valueAt($this->element, $path);
+    }
 
-        return $this->fieldValue($field, $this->element->getFieldValue($path));
+    /** A dotted path names a field in a Content Block ("hero.heading"), nothing else ("author.name"). */
+    private function valueAt(ElementInterface $owner, string $path): string|int|float|bool|null
+    {
+        $found = FieldPath::find($owner, $path);
+
+        return $found !== null ? $this->fieldValue(...$found) : null;
     }
 
     /**
@@ -433,27 +451,16 @@ final class ElementSubject implements Subject, HasStoreOffer, HasVideos, HasRows
      */
     public function rows(string $field, array $columns): array
     {
-        $layoutField = $this->element->getFieldLayout()?->getFieldByHandle($field);
-        if ($layoutField === null) {
+        [$owner, $layoutField] = FieldPath::find($this->element, $field) ?? [null, null];
+        if ($owner === null || $layoutField === null) {
             return [];
         }
-        $value = $this->element->getFieldValue($field);
+        $value = $owner->getFieldValue((string)$layoutField->handle);
         $rows = [];
         if ($layoutField instanceof TableField) {
-            foreach (is_array($value) ? array_slice($value, 0, EntityTypes::MAX_LIST_ITEMS) : [] as $tableRow) {
-                $row = [];
-                foreach ($columns as $column) {
-                    $cell = is_array($tableRow) ? self::plain($tableRow[$column] ?? null) : null;
-                    if ($cell !== null && $cell !== '' && !is_bool($cell)) {
-                        $row[$column] = (string)$cell;
-                    }
-                }
-                if ($row !== []) {
-                    $rows[] = $row;
-                }
-            }
+            $tableRows = self::tableRows($layoutField, is_array($value) ? array_slice($value, 0, EntityTypes::MAX_LIST_ITEMS) : []);
 
-            return $rows;
+            return array_values(array_filter(array_map(static fn(array $row): array => array_intersect_key($row, array_flip($columns)), $tableRows)));
         }
         if (!$layoutField instanceof Matrix && !$layoutField instanceof \benf\neo\Field) {
             return [];
@@ -469,12 +476,7 @@ final class ElementSubject implements Subject, HasStoreOffer, HasVideos, HasRows
             }
             $row = [];
             foreach ($columns as $column) {
-                if ($column === 'title') {
-                    $cell = $block->title;
-                } else {
-                    $subField = $block->getFieldLayout()?->getFieldByHandle($column);
-                    $cell = $subField !== null ? $this->fieldValue($subField, $block->getFieldValue($column)) : null;
-                }
+                $cell = $column === 'title' ? $block->title : $this->valueAt($block, $column);
                 if ($cell !== null && $cell !== '' && !is_bool($cell)) {
                     $row[$column] = trim((string)$cell);
                 }
@@ -496,11 +498,13 @@ final class ElementSubject implements Subject, HasStoreOffer, HasVideos, HasRows
      * gives its first file's absolute URL; Entries, Categories, Tags and
      * Users fields their titles (or names), separated by commas; a Money
      * field its amount; Checkboxes and Multi-select their chosen labels;
-     * a Table one row per line, cells separated by spaces. Related
-     * elements become dependencies, so the page follows their changes.
+     * a Table one row per line, cells separated by spaces; a Link field its
+     * address, unless visitors can't see what it leads to. Related elements
+     * become dependencies, so the page follows their changes.
      */
-    private function fieldValue(FieldInterface $field, mixed $value): string|int|float|bool|null
+    private function fieldValue(ElementInterface $owner, FieldInterface $field): string|int|float|bool|null
     {
+        $value = $owner->getFieldValue((string)$field->handle);
         if ($field instanceof BaseRelationField) {
             $related = match (true) {
                 $value instanceof ElementQueryInterface => (clone $value)->limit($field instanceof AssetsField ? 1 : self::TOKEN_RELATIONS)->all(),
@@ -514,9 +518,7 @@ final class ElementSubject implements Subject, HasStoreOffer, HasVideos, HasRows
                 }
                 $this->dependencies[Dependencies::elementKey((int)$element->id)] = true;
                 if ($element instanceof Asset) {
-                    $url = $element->getUrl();
-
-                    return $url !== null ? Assets::absoluteUrl($url, $this->element->getSite()) : null;
+                    return $this->fileUrl($element);
                 }
                 // A user's full name only: a username is a login, never published.
                 $name = $element instanceof User ? $element->fullName : $element->title;
@@ -533,64 +535,83 @@ final class ElementSubject implements Subject, HasStoreOffer, HasVideos, HasRows
             return $amount === false ? null : $amount;
         }
         if ($value instanceof MultiOptionsFieldData) {
-            $labels = [];
-            foreach ($value as $option) {
-                if ($option instanceof OptionData && $option->selected) {
-                    $labels[] = (string)$option->label;
-                }
-            }
+            $names = Names::options($field, $value);
 
-            return $labels !== [] ? implode(', ', $labels) : null;
+            return $names !== [] ? implode(', ', $names) : null;
         }
         if ($field instanceof TableField && is_array($value)) {
-            $lines = [];
-            foreach ($value as $row) {
-                $row = is_array($row) ? $row : [];
-                // Rows carry each cell twice, by column ID (col1, …) and by handle: one copy is enough.
-                $byHandle = array_filter($row, static fn($key): bool => !is_string($key) || preg_match('/^col\d+$/', $key) !== 1, ARRAY_FILTER_USE_KEY);
-                $cells = [];
-                foreach ($byHandle !== [] ? $byHandle : $row as $cell) {
-                    $cell = self::plain($cell);
-                    if ($cell !== null && $cell !== '' && !is_bool($cell)) {
-                        $cells[] = (string)$cell;
-                    }
-                }
-                if ($cells !== []) {
-                    $lines[] = implode(' ', $cells);
-                }
-            }
+            // Each cell is there twice, by the ID and the handle of its column: one copy is enough.
+            $lines = array_map(static fn(array $row): string => implode(' ', array_intersect_key($row, $field->columns)), self::tableRows($field, $value));
+            $lines = array_filter($lines, static fn(string $line): bool => $line !== '');
 
             return $lines !== [] ? implode("\n", $lines) : null;
         }
+        if ($value instanceof LinkData) {
+            $link = LivePages::link($value);
+            if ($link['elementId'] !== null) {
+                // Also one which is hidden: it can come back.
+                $this->dependencies[Dependencies::elementKey($link['elementId'])] = true;
+            }
 
-        return self::plain($value);
+            return $link['url'] !== null ? $this->link($link['url']) : null;
+        }
+
+        return match (true) {
+            $value instanceof HtmlFieldData => self::text(RichText::html($owner, $field, $value)),
+            $value instanceof DateTimeInterface => match (true) {
+                $field instanceof TimeField, $field instanceof DateField && !$field->showDate => self::time($value),
+                // With a time zone of its own.
+                $field instanceof DateField && $field->showTimeZone => $value->format(DateTimeInterface::ATOM),
+                default => self::plain($value),
+            },
+            default => self::plain($value),
+        };
+    }
+
+    /**
+     * A table's rows as plain text: the cells which have any, by both the ID
+     * and the handle of their column.
+     *
+     * @param array<array-key, mixed> $rows
+     * @return list<array<string, string>>
+     */
+    private static function tableRows(TableField $field, array $rows): array
+    {
+        return array_map(static function(mixed $row) use ($field): array {
+            $cells = [];
+            foreach (is_array($row) ? $field->columns : [] as $id => $column) {
+                $handle = $column['handle'] ?? '';
+                $cell = $row[$id] ?? $row[$handle] ?? null;
+                $cell = ($column['type'] ?? null) === 'time' && $cell instanceof DateTimeInterface ? self::time($cell) : self::plain($cell);
+                if ($cell !== null && $cell !== '' && !is_bool($cell)) {
+                    $cells[$id] = (string)$cell;
+                    if ($handle !== '') {
+                        $cells[$handle] = (string)$cell;
+                    }
+                }
+            }
+
+            return $cells;
+        }, array_values($rows));
+    }
+
+    /** A time has no date. Craft fills in today's, so the page would change every day. */
+    private static function time(DateTimeInterface $time): string
+    {
+        return $time->format('H:i');
     }
 
     public function overrides(): Overrides
     {
         // Asked for by several layers, and by the sitemap row: found once.
-        return $this->overrides ??= $this->findOverrides();
+        return $this->overrides ??= FieldPath::overrides($this->element) ?? new Overrides();
     }
 
     private ?Overrides $overrides = null;
 
-    private function findOverrides(): Overrides
-    {
-        foreach ($this->element->getFieldLayout()?->getCustomFields() ?? [] as $field) {
-            if ($field instanceof SeoField) {
-                $value = $this->element->getFieldValue($field->handle);
-                if ($value instanceof Overrides) {
-                    return $value;
-                }
-            }
-        }
-
-        return new Overrides();
-    }
-
     /**
      * References: an asset ID (the SEO field), "asset:{uid}" (a default
-     * image) or "field:{handle}" (the first asset in one of the element's
+     * image) or "field:{path}" (the first asset in one of the element's
      * assets fields; a default image field).
      */
     public function image(string $ref): ?Image
@@ -635,12 +656,13 @@ final class ElementSubject implements Subject, HasStoreOffer, HasVideos, HasRows
      * field saves the element, which refreshes the page anyway; the asset is
      * recorded too, so editing or replacing it does.
      */
-    private function fieldAsset(string $handle): ?Asset
+    private function fieldAsset(string $path): ?Asset
     {
-        if (!$this->element->getFieldLayout()?->getFieldByHandle($handle) instanceof AssetsField) {
+        [$owner, $field] = FieldPath::find($this->element, $path) ?? [null, null];
+        if ($owner === null || !$field instanceof AssetsField) {
             return null;
         }
-        $value = $this->element->getFieldValue($handle);
+        $value = $owner->getFieldValue((string)$field->handle);
         $asset = match (true) {
             $value instanceof AssetQuery => (clone $value)->kind('image')->one(),
             is_iterable($value) => self::firstImage($value),
@@ -684,9 +706,11 @@ final class ElementSubject implements Subject, HasStoreOffer, HasVideos, HasRows
 
         foreach ($this->element->getLocalized()->all() as $localized) {
             // getLocalized() can include the element's own site; the interface excludes it.
+            // A job also gets the versions in sites which are turned off.
             if (!$localized instanceof Element
                 || $localized->siteId === $this->element->siteId
                 || $localized->getSite()->groupId !== $groupId
+                || !$localized->getSite()->getEnabled()
             ) {
                 continue;
             }
@@ -713,19 +737,12 @@ final class ElementSubject implements Subject, HasStoreOffer, HasVideos, HasRows
 
     public function lastModified(): ?DateTimeImmutable
     {
-        if ($this->contentChangedAt !== null) {
-            return $this->contentChangedAt;
-        }
-        $date = $this->element->dateUpdated;
-
-        return $date !== null ? DateTimeImmutable::createFromInterface($date) : null;
+        return Dates::system($this->contentChangedAt ?? $this->element->dateUpdated);
     }
 
     public function published(): ?DateTimeImmutable
     {
-        $date = $this->postDate();
-
-        return $date !== null ? DateTimeImmutable::createFromInterface($date) : null;
+        return Dates::system($this->postDate());
     }
 
     /** Entries and some page sources' elements (Commerce products) have a post date; other elements, their creation date. */
@@ -792,7 +809,7 @@ final class ElementSubject implements Subject, HasStoreOffer, HasVideos, HasRows
             // A page created at this address later joins the trail.
             $this->dependencies[Dependencies::uriKey($siteId, $parentUri)] = true;
             $parent = $this->lookups->remember("parent:{$siteId}:{$parentUri}", static function() use ($parentUri, $siteId): ?array {
-                $element = Craft::$app->getElements()->getElementByUri($parentUri, $siteId, true);
+                $element = LivePages::at($parentUri, $siteId);
 
                 return $element !== null && $element->id !== null
                     ? ['id' => (int)$element->id, 'url' => $element->getUrl(), 'title' => trim((string)$element->title)]
@@ -829,19 +846,19 @@ final class ElementSubject implements Subject, HasStoreOffer, HasVideos, HasRows
 
         // Dates in the form structured data needs (ISO 8601 with offset).
         if ($value instanceof DateTimeInterface) {
-            return $value->format(DateTimeInterface::ATOM);
+            return Dates::system($value)->format(DateTimeInterface::ATOM);
         }
 
-        if ($value instanceof Stringable) {
-            // Block elements and line breaks separate words; strip_tags alone
-            // would glue "<p>One.</p><p>Two</p>" into "One.Two".
-            $html = (string)preg_replace(self::BLOCK_BOUNDARY, ' $0', (string)$value);
-            $text = strip_tags($html);
-            $text = html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        return $value instanceof Stringable ? self::text((string)$value) : null;
+    }
 
-            return trim((string)preg_replace('/\s+/u', ' ', $text));
-        }
+    private static function text(string $html): string
+    {
+        // Block elements and line breaks separate words; strip_tags alone
+        // would glue "<p>One.</p><p>Two</p>" into "One.Two".
+        $text = strip_tags((string)preg_replace(self::BLOCK_BOUNDARY, ' $0', $html));
+        $text = html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8');
 
-        return null;
+        return trim((string)preg_replace('/\s+/u', ' ', $text));
     }
 }

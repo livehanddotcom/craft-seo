@@ -6,7 +6,6 @@ use Craft;
 use craft\base\Element;
 use craft\base\ElementInterface;
 use craft\db\Query;
-use craft\db\Table as CraftTable;
 use craft\helpers\Db;
 use craft\helpers\ElementHelper;
 use craft\helpers\UrlHelper;
@@ -25,10 +24,11 @@ use livehand\seo\engine\Redirect\RedirectValidator;
 use livehand\seo\Feature;
 use livehand\seo\helpers\CraftRedirectRules;
 use livehand\seo\helpers\HttpTransport;
+use livehand\seo\helpers\LivePages;
 use livehand\seo\Plugin;
 use Throwable;
+use WeakMap;
 use yii\base\Component;
-use yii\caching\TagDependency;
 use yii\db\Expression;
 use yii\web\HttpException;
 
@@ -46,27 +46,40 @@ use yii\web\HttpException;
  *
  * Redirects are content, not project config: editors manage them on the
  * live site, where admin changes are usually off.
+ *
+ * @phpstan-import-type Address from LivePages
  */
 class Redirects extends Component
 {
     /** Craft's URI for a site's home page. */
     private const HOME_URI = '__home__';
 
+    /** What it takes to follow one. */
+    private const COLUMNS = ['id', 'siteId', 'source', 'destination', 'statusCode', 'matchType', 'priority', 'elementId'];
+
     /**
-     * Old URIs read just before an element's URL may change, by
-     * "{elementId}:{siteId}", compared after the change.
-     *
-     * @var array<string, string>
+     * The priority of automatic redirects (only patterns have a real one).
+     * When a page is deleted for good, the database clears elementId. This
+     * still tells its old addresses from redirects someone made by hand.
      */
-    private array $pendingUris = [];
+    private const AUTOMATIC = -1;
+
+    /**
+     * Where pages were just before a save or a URI update, by site ID, to
+     * compare after it.
+     *
+     * @var WeakMap<ElementInterface, array<int, Address>>
+     */
+    private WeakMap $before;
 
     /** Enabled pattern redirects, compiled once per request. */
     private ?PatternMatcher $patterns = null;
 
-    private const PATTERNS_CACHE_KEY = 'livehand-seo:redirect-patterns';
-
-    /** Dropped only when a redirect changes, not when a page is saved (unlike RedirectChecks::CACHE_TAG). */
-    private const PATTERNS_TAG = 'livehand-seo:redirect-patterns';
+    public function init(): void
+    {
+        parent::init();
+        $this->before = new WeakMap();
+    }
 
     public function isServing(): bool
     {
@@ -106,7 +119,7 @@ class Redirects extends Component
         if ($match === null) {
             return;
         }
-        $this->recordHit($match);
+        $this->recordHits($match);
 
         if ($match->isGone()) {
             $notFound->statusCode = 410;
@@ -126,18 +139,21 @@ class Redirects extends Component
         return RedirectResolver::resolve($path, (string)$siteId, $this->store());
     }
 
-    /** The adapter side of the resolver: one indexed query per lookup. */
-    public function store(): RedirectStore
+    /**
+     * The adapter side of the resolver: one indexed query per lookup.
+     *
+     * @param int|null $ignoreId leave this redirect out, to check what someone wants to change it to
+     */
+    public function store(?int $ignoreId = null): RedirectStore
     {
-        return new class($this) implements RedirectStore {
-            public function __construct(private readonly Redirects $redirects)
+        return new class($this, $ignoreId) implements RedirectStore {
+            public function __construct(private readonly Redirects $redirects, private readonly ?int $ignoreId)
             {
             }
 
             public function find(string $path, ?string $siteId): ?Redirect
             {
-                return $this->redirects->findExact($path, $siteId !== null ? (int)$siteId : null)
-                    ?? $this->redirects->patterns()->find($path, $siteId);
+                return $this->redirects->find($path, $siteId !== null ? (int)$siteId : null, $this->ignoreId);
             }
 
             public function elementUrl(string $elementId, ?string $siteId): ?string
@@ -152,88 +168,101 @@ class Redirects extends Component
 
             public function hasPage(string $path, ?string $siteId): bool
             {
-                return Craft::$app->getElements()->getElementByUri($path, $siteId !== null ? (int)$siteId : null, true) !== null;
+                return LivePages::at($path, $siteId !== null ? (int)$siteId : null) !== null;
+            }
+
+            public function pageStays(string $path, ?string $siteId): bool
+            {
+                $page = LivePages::at($path, $siteId !== null ? (int)$siteId : null);
+
+                return $page !== null && !LivePages::expires($page);
+            }
+
+            public function pathOf(string $url, ?string $siteId): ?string
+            {
+                return Redirects::pathOf($url, $siteId, Findings::siteUrls());
             }
         };
     }
 
     /**
-     * The enabled exact-match redirect for an address: the site's own
-     * before one for every site.
+     * See RedirectStore::pathOf().
+     *
+     * @param array<int, string> $siteUrls each site's base URL
      */
-    public function findExact(string $path, ?int $siteId, ?int $ignoreId = null): ?Redirect
+    public static function pathOf(string $url, ?string $siteId, array $siteUrls): ?string
     {
-        $query = (new Query())
-            ->from(Table::REDIRECTS)
-            ->where(['sourceHash' => RedirectPath::hash($path), 'matchType' => MatchType::Exact->value, 'enabled' => true])
-            ->andWhere(['or', ['siteId' => $siteId], ['siteId' => null]])
-            ->orderBy([new Expression('CASE WHEN [[siteId]] IS NULL THEN 1 ELSE 0 END'), 'id' => SORT_ASC])
-            ->limit(1);
-        if ($ignoreId !== null) {
-            $query->andWhere(['not', ['id' => $ignoreId]]);
-        }
-        $row = $query->one();
+        $siteId ??= count($siteUrls) === 1 ? (string)array_key_first($siteUrls) : null;
+        $located = RedirectUrl::locate($url, $siteUrls);
 
-        return is_array($row) ? self::fromRow($row) : null;
+        return $located !== null && $located[0] === $siteId ? $located[1] : null;
     }
 
     /**
-     * The enabled pattern redirects, in the order they're tried: highest
-     * priority first, then oldest. Their rows are cached until a redirect
-     * changes, so a 404 costs one cache read, not a query.
+     * The enabled redirect for an address. One from exactly that address
+     * comes before a pattern, and in both cases the site's own before one
+     * for every site.
      */
-    public function patterns(?int $ignoreId = null): PatternMatcher
+    public function find(string $path, ?int $siteId, ?int $ignoreId = null): ?Redirect
     {
-        if ($ignoreId === null && $this->patterns !== null) {
-            return $this->patterns;
+        $query = (new Query())
+            ->select(self::COLUMNS)
+            ->from(Table::REDIRECTS)
+            ->where(['sourceHash' => RedirectPath::hash($path), 'matchType' => MatchType::Exact->value, 'enabled' => true])
+            ->andWhere(['or', ['siteId' => $siteId], ['siteId' => null]]);
+        $hasPatterns = Plugin::getInstance()->hasFeature(Feature::PatternRedirects);
+        $patterns = $ignoreId === null ? $this->patterns : null;
+        if ($hasPatterns && $patterns === null) {
+            // One query for both: most missing addresses have no redirect at all.
+            $query->union(self::patternQuery(), true);
         }
-        $plugin = Plugin::getInstance();
-        if ($ignoreId === null && $plugin->hasFeature(Feature::PatternRedirects)) {
-            // Compiled once until a redirect changes, not on every 404 (bot
-            // probes hit thousands of addresses). The plugin version is in
-            // the key: the matcher is cached as an object.
-            $key = self::PATTERNS_CACHE_KEY . ':matcher:' . $plugin->getVersion();
-            $cached = Craft::$app->getCache()->get($key);
-            if ($cached instanceof PatternMatcher) {
-                return $this->patterns = $cached;
+        $exact = $others = [];
+        foreach ($query->all() as $row) {
+            if ((int)$row['id'] === $ignoreId) {
+                continue;
             }
-            $matcher = $this->buildPatterns(null);
-            Craft::$app->getCache()->set($key, $matcher, 86400, new TagDependency(['tags' => [self::PATTERNS_TAG]]));
-
-            return $this->patterns = $matcher;
+            if ($row['matchType'] === MatchType::Exact->value) {
+                $exact[] = $row;
+            } else {
+                $others[] = $row;
+            }
         }
-        $matcher = $this->buildPatterns($ignoreId);
+        if ($patterns === null) {
+            $patterns = self::matcher($others);
+            if ($ignoreId === null) {
+                $this->patterns = $patterns;
+            }
+        }
+        usort($exact, static fn(array $a, array $b): int => [$a['siteId'] === null, (int)$a['id']] <=> [$b['siteId'] === null, (int)$b['id']]);
 
-        return $ignoreId === null ? $this->patterns = $matcher : $matcher;
+        return ($exact !== [] ? self::fromRow($exact[0]) : null) ?? $patterns->find($path, $siteId !== null ? (string)$siteId : null);
     }
 
-    private function buildPatterns(?int $ignoreId): PatternMatcher
+    /** The enabled pattern redirects. */
+    public function patterns(): PatternMatcher
     {
-        $rows = [];
-        if (Plugin::getInstance()->hasFeature(Feature::PatternRedirects)) {
-            $cache = Craft::$app->getCache();
-            $rows = $cache->get(self::PATTERNS_CACHE_KEY);
-            if (!is_array($rows)) {
-                $rows = self::patternQuery()->all();
-                $cache->set(self::PATTERNS_CACHE_KEY, $rows, 86400, new TagDependency(['tags' => [self::PATTERNS_TAG]]));
-            }
-        }
-        $redirects = [];
-        foreach ($rows as $row) {
-            if (is_array($row) && (int)$row['id'] !== $ignoreId && ($redirect = self::fromRow($row)) !== null) {
-                $redirects[] = $redirect;
-            }
-        }
-        return new PatternMatcher($redirects);
+        return $this->patterns ??= self::matcher(Plugin::getInstance()->hasFeature(Feature::PatternRedirects) ? self::patternQuery()->all() : []);
     }
 
-    /** Enabled pattern redirects, in the order they're tried. */
-    public static function patternQuery(): Query
+    private static function patternQuery(): Query
     {
         return (new Query())
+            ->select(self::COLUMNS)
             ->from(Table::REDIRECTS)
-            ->where(['matchType' => [MatchType::Wildcard->value, MatchType::Regex->value], 'enabled' => true])
-            ->orderBy(['priority' => SORT_DESC, 'id' => SORT_ASC]);
+            ->where(['matchType' => [MatchType::Wildcard->value, MatchType::Regex->value], 'enabled' => true]);
+    }
+
+    /**
+     * Pattern redirects in the order they're tried: highest priority first,
+     * then oldest.
+     *
+     * @param list<array<string, mixed>> $rows
+     */
+    public static function matcher(array $rows): PatternMatcher
+    {
+        usort($rows, static fn(array $a, array $b): int => [(int)$b['priority'], (int)$a['id']] <=> [(int)$a['priority'], (int)$b['id']]);
+
+        return new PatternMatcher(array_values(array_filter(array_map(self::fromRow(...), $rows))));
     }
 
     /**
@@ -273,7 +302,7 @@ class Redirects extends Component
         if ($matchType !== MatchType::Exact && !Plugin::getInstance()->hasFeature(Feature::PatternRedirects)) {
             return ['matchType' => Craft::t('livehand-seo', 'Pattern redirects aren’t included in this edition.')];
         }
-        $errors = RedirectValidator::validate($source, $destination, $statusCode, $siteId !== null ? (string)$siteId : null, $this->storeIgnoring($id), $matchType);
+        $errors = RedirectValidator::validate($source, $destination, $statusCode, $siteId !== null ? (string)$siteId : null, $this->store($id), $matchType);
         if (!isset($errors['source']) && $this->duplicateExists($source, $siteId, $id, $matchType)) {
             $errors['source'] = $matchType === MatchType::Exact
                 ? 'There’s already a redirect from this address.'
@@ -318,11 +347,10 @@ class Redirects extends Component
         return $deleted;
     }
 
-    /** Redirects changed: the cached patterns and the health report are out of date. */
+    /** Redirects changed: the compiled patterns and the health report are out of date. */
     public function changed(): void
     {
         $this->patterns = null;
-        TagDependency::invalidate(Craft::$app->getCache(), self::PATTERNS_TAG);
         Plugin::getInstance()->getRedirectChecks()->invalidate();
     }
 
@@ -353,7 +381,9 @@ class Redirects extends Component
         }
         $search = trim($search);
         if ($search !== '') {
-            $query->andWhere(['or', ['like', 'r.source', mb_strtolower($search)], ['like', 'r.destination', $search]]);
+            // On PostgreSQL, LIKE tells capitals apart.
+            $like = Craft::$app->getDb()->getIsPgsql() ? 'ilike' : 'like';
+            $query->andWhere(['or', [$like, 'r.source', $search], [$like, 'r.destination', $search]]);
         }
         $total = (int)$query->count();
         /** @var list<array<string, mixed>> $rows */
@@ -416,94 +446,112 @@ class Redirects extends Component
 
     // Automatic redirects ----------------------------------------------------
 
-    /**
-     * Before an element is saved or its URI updated: remember the URI it
-     * had, if its page was live there.
-     */
+    /** Before an element is saved or its URI updated: remember where it was. */
     public function beforeUriChange(ElementInterface $element): void
     {
-        if (!self::tracks($element)) {
+        if (!$element instanceof Element || !self::tracks($element)) {
             return;
         }
-        $row = (new Query())
-            ->select(['es.uri'])
-            ->from(['es' => CraftTable::ELEMENTS_SITES])
-            ->innerJoin(['e' => CraftTable::ELEMENTS], '[[e.id]] = [[es.elementId]]')
-            ->where(['es.elementId' => $element->id, 'es.siteId' => $element->siteId, 'es.enabled' => true, 'e.enabled' => true])
-            ->one();
-        $uri = is_array($row) ? (string)$row['uri'] : '';
-        if ($uri !== '' && $uri !== self::HOME_URI) {
-            $this->pendingUris["{$element->id}:{$element->siteId}"] = $uri;
+        // Craft saves the other sites' versions as part of this one. By then
+        // the page's dates and status can be new, so all sites are read first.
+        $main = self::savedWith($element);
+        if ($main === $element || !isset($this->before[$main])) {
+            $this->before[$element] = LivePages::addresses($element);
         }
     }
 
     /**
      * After the save or URI update: if the URI changed, redirect the old
-     * address to the element. The new address drops automatic redirects
-     * from it, since a page lives there now.
+     * address to the element, wherever it goes from there. The new address
+     * drops automatic redirects from it, since a page lives there now.
      */
     public function afterUriChange(ElementInterface $element): void
     {
-        if (!self::tracks($element)) {
+        if (!$element instanceof Element || !self::tracks($element)) {
             return;
         }
-        $key = "{$element->id}:{$element->siteId}";
-        $old = $this->pendingUris[$key] ?? null;
-        unset($this->pendingUris[$key]);
-        $new = (string)$element->uri;
-        if ($old === null || $new === $old || $new === '') {
-            return;
-        }
-
         $siteId = (int)$element->siteId;
-        $elementId = (int)$element->id;
-        $display = $new === self::HOME_URI ? '' : $new;
+        $old = ($this->before[$element] ?? $this->before[self::savedWith($element)] ?? [])[$siteId] ?? null;
+        unset($this->before[$element]);
+        // Craft ignores capitals, so an address which only has other ones still leads there.
+        if ($old === null || !$old['isKnown'] || $old['uri'] === self::HOME_URI
+            || RedirectPath::hash($old['uri']) === RedirectPath::hash((string)$element->uri)) {
+            return;
+        }
+        $new = LivePages::addresses($element, $siteId)[$siteId] ?? null;
+        if ($new === null) {
+            return;
+        }
 
-        // A page answers at the new address now.
-        if ($new !== self::HOME_URI) {
-            Db::delete(Table::REDIRECTS, [
-                'and',
-                ['sourceHash' => RedirectPath::hash($new), 'siteId' => $siteId, 'matchType' => MatchType::Exact->value],
-                ['not', ['elementId' => null]],
+        $elementId = (int)$element->id;
+        $display = $new['uri'] === self::HOME_URI ? '' : $new['uri'];
+        $exact = ['siteId' => $siteId, 'matchType' => MatchType::Exact->value];
+
+        // A page answers at the new address now. If visitors can't open it
+        // yet, the address keeps leading to whichever page had it before.
+        if ($new['uri'] !== self::HOME_URI) {
+            Db::delete(Table::REDIRECTS, ['and', $exact, ['sourceHash' => RedirectPath::hash($new['uri'])], $new['isLive']
+                ? ['or', ['not', ['elementId' => null]], ['priority' => self::AUTOMATIC]]
+                : ['elementId' => $elementId],
             ]);
         }
         // Keep the CP list showing where this page's older addresses lead.
         Db::update(Table::REDIRECTS, ['destination' => $display], ['elementId' => $elementId, 'siteId' => $siteId]);
 
         $existing = (new Query())
-            ->select(['id', 'elementId'])
+            ->select(self::COLUMNS)
             ->from(Table::REDIRECTS)
-            ->where(['sourceHash' => RedirectPath::hash($old), 'siteId' => $siteId, 'matchType' => MatchType::Exact->value])
+            ->where($exact)
+            ->andWhere(['sourceHash' => RedirectPath::hash($old['uri'])])
             ->one();
         if (is_array($existing)) {
-            // A redirect someone made by hand wins; an automatic one moves to this page.
-            if ($existing['elementId'] !== null) {
-                Db::update(Table::REDIRECTS, ['elementId' => $elementId, 'destination' => $display, 'enabled' => true], ['id' => $existing['id']]);
+            // A redirect someone made by hand wins; an automatic one moves
+            // to this page, if it was this page visitors found there.
+            if ($old['isLive'] && self::fromRow($existing)?->isAutomatic()) {
+                Db::update(Table::REDIRECTS, ['elementId' => $elementId, 'priority' => self::AUTOMATIC, 'destination' => $display, 'enabled' => true], ['id' => $existing['id']]);
             }
 
             return;
         }
 
-        Db::insert(Table::REDIRECTS, [
-            'siteId' => $siteId,
-            'sourceHash' => RedirectPath::hash($old),
-            'source' => RedirectPath::normalize($old),
+        Db::insert(Table::REDIRECTS, $exact + [
+            'sourceHash' => RedirectPath::hash($old['uri']),
+            'source' => RedirectPath::normalize($old['uri']),
             'destination' => $display,
             'statusCode' => 301,
-            'matchType' => MatchType::Exact->value,
+            'priority' => self::AUTOMATIC,
             'elementId' => $elementId,
             'enabled' => true,
         ]);
-        Plugin::getInstance()->getNotFoundLog()->forget([$old], $siteId);
+        Plugin::getInstance()->getNotFoundLog()->forget([$old['uri']], $siteId);
+    }
+
+    /**
+     * Marks the automatic redirects of earlier versions (see AUTOMATIC).
+     * With Craft's garbage collection, long before their pages leave the trash.
+     */
+    public function markAutomatic(): void
+    {
+        Db::update(Table::REDIRECTS, ['priority' => self::AUTOMATIC], [
+            'and',
+            ['matchType' => MatchType::Exact->value, 'priority' => 0],
+            ['not', ['elementId' => null]],
+        ], [], false);
     }
 
     // Helpers ----------------------------------------------------------------
 
-    private function recordHit(RedirectMatch $match): void
+    /** The element whose save this one is part of: the same page in another site, or itself. */
+    private static function savedWith(Element $element): Element
     {
-        $id = $match->redirect->id;
+        return $element->propagating && $element->propagatingFrom instanceof Element ? $element->propagatingFrom : $element;
+    }
+
+    /** Every redirect on the way is in use. */
+    private function recordHits(RedirectMatch $match): void
+    {
         $request = Craft::$app->getRequest();
-        if ($id === null || ($request instanceof Request && HttpTransport::isOwnCheck($request->getUserAgent()))) {
+        if ($request instanceof Request && HttpTransport::isOwnCheck($request->getUserAgent())) {
             // The Doctor checking a redirect isn't someone using it.
             return;
         }
@@ -511,7 +559,7 @@ class Redirects extends Component
             Db::update(Table::REDIRECTS, [
                 'hitCount' => new Expression('[[hitCount]] + 1'),
                 'lastHitAt' => Db::prepareDateForDb(new DateTime()),
-            ], ['id' => (int)$id], [], false);
+            ], ['id' => array_map(static fn(Redirect $step): int => (int)$step->id, $match->chain)], [], false);
         } catch (Throwable $e) {
             // Counting is a nice-to-have; never fail the redirect over it.
             Craft::warning('Couldn’t count a redirect hit: ' . $e->getMessage(), __METHOD__);
@@ -550,42 +598,9 @@ class Redirects extends Component
         return $query->exists();
     }
 
-    /** A store that leaves out the redirect being edited, for loop checks. */
-    private function storeIgnoring(?int $id): RedirectStore
+    private static function tracks(Element $element): bool
     {
-        if ($id === null) {
-            return $this->store();
-        }
-
-        return new class($this, $this->store(), $id) implements RedirectStore {
-            public function __construct(
-                private readonly Redirects $redirects,
-                private readonly RedirectStore $inner,
-                private readonly int $ignoreId,
-            ) {
-            }
-
-            public function find(string $path, ?string $siteId): ?Redirect
-            {
-                return $this->redirects->findExact($path, $siteId !== null ? (int)$siteId : null, $this->ignoreId)
-                    ?? $this->redirects->patterns($this->ignoreId)->find($path, $siteId);
-            }
-
-            public function elementUrl(string $elementId, ?string $siteId): ?string
-            {
-                return $this->inner->elementUrl($elementId, $siteId);
-            }
-
-            public function hasPage(string $path, ?string $siteId): bool
-            {
-                return $this->inner->hasPage($path, $siteId);
-            }
-        };
-    }
-
-    private static function tracks(ElementInterface $element): bool
-    {
-        if (!$element instanceof Element || $element->id === null || $element->siteId === null
+        if ($element->id === null || $element->siteId === null
             || !$element::hasUris() || ElementHelper::isDraftOrRevision($element) || !$element->getIsCanonical()) {
             return false;
         }
@@ -595,26 +610,39 @@ class Redirects extends Component
     }
 
     /**
-     * An automatic redirect whose page was deleted for good keeps the last
-     * address the page had (the element ID is cleared), so it still leads
-     * there. Rows that can't be used are skipped, never thrown on.
+     * Whether a redirect follows a page, also if that has been deleted for good.
+     *
+     * @param array<string, mixed> $row
+     */
+    public static function isAutomatic(array $row): bool
+    {
+        return $row['elementId'] !== null
+            || ((string)$row['matchType'] === MatchType::Exact->value && (int)($row['priority'] ?? 0) === self::AUTOMATIC);
+    }
+
+    /**
+     * Rows that can't be used are skipped, never thrown on.
      *
      * @param array<string, mixed> $row
      */
     public static function fromRow(array $row): ?Redirect
     {
         $statusCode = (int)$row['statusCode'];
+        $matchType = MatchType::tryFrom((string)$row['matchType']);
         $elementId = $row['elementId'] !== null ? (string)$row['elementId'] : null;
+        if ($elementId === null && self::isAutomatic($row)) {
+            // Its page was deleted for good. No element has this ID.
+            $elementId = '0';
+        }
         $destination = null;
         if ($elementId !== null) {
             // Automatic: the page's last address, which the resolver uses only
             // while the page isn't live ("" was the home page: not followed).
             $destination = $row['destination'] !== null ? (string)$row['destination'] : null;
         } elseif ($row['destination'] !== null) {
-            // "" is the home page (where the deleted page had last moved to).
+            // "" is the home page.
             $destination = (string)$row['destination'] !== '' ? (string)$row['destination'] : '/';
         }
-        $matchType = MatchType::tryFrom((string)$row['matchType']);
         if ($matchType === null || (string)$row['source'] === ''
             || !in_array($statusCode, Redirect::STATUS_CODES, true)
             || ($statusCode !== 410 && $destination === null && $elementId === null)) {

@@ -32,6 +32,7 @@ use yii\web\HttpException;
 use livehand\seo\helpers\Batches;
 use livehand\seo\helpers\Dates;
 use livehand\seo\helpers\HttpTransport;
+use livehand\seo\helpers\LivePages;
 
 /**
  * The 404 log: addresses on the site that ended in "Page not found".
@@ -49,8 +50,15 @@ class NotFoundLog extends Component
 {
     public const PAGE_SIZE = 50;
 
-    /** Candidate pages fetched per 404 for suggestions. */
-    private const CANDIDATES = 100;
+    /** How many slugs are compared with a missing address: those right before and after its own, and those from each of its words on. */
+    private const NEIGHBORS = 30;
+    private const PER_WORD = 10;
+
+    /** Candidate pages fetched per 404 for suggestions, at most: many can share a slug. */
+    private const CANDIDATES = 1000;
+
+    /** For this long, a full log isn't asked again whether it has room (seconds). */
+    private const FULL_SECONDS = 15;
 
     private bool $watching = false;
 
@@ -120,29 +128,67 @@ class NotFoundLog extends Component
         return str_starts_with(rtrim($ref['path'] ?? '', '/') . '/', $cpPath);
     }
 
-    /** How many 404s are logged, read again every COUNT_SECONDS (see record()). */
-    private ?int $rowCount = null;
-    private const COUNT_KEY = 'livehand-seo:404-count';
-    private const COUNT_SECONDS = 300;
-
-    /** Counts the logged 404s again on the next record(). */
-    public function forgetCount(): void
+    private static function maxRows(): int
     {
-        Craft::$app->getCache()->delete(self::COUNT_KEY);
-        $this->rowCount = null;
+        return max(100, Plugin::getInstance()->getSettings()->notFoundMaxRows);
     }
 
-    private function isFull(): bool
+    private static function fullKey(): string
     {
-        if ($this->rowCount === null) {
-            $cached = Craft::$app->getCache()->get(self::COUNT_KEY);
-            $this->rowCount = is_int($cached) ? $cached : (int)(new Query())->from(Table::NOT_FOUND)->count();
-            if (!is_int($cached)) {
-                Craft::$app->getCache()->set(self::COUNT_KEY, $this->rowCount, self::COUNT_SECONDS);
+        return 'livehand-seo:404-full:' . self::maxRows();
+    }
+
+    /**
+     * Adds an address to the log, unless it's full. One request at a time,
+     * or several at the same moment would each see room for one more.
+     * Addresses already in the log never wait for this.
+     *
+     * @param array<string, mixed> $values
+     * @param array<string, mixed> $update
+     */
+    private function admit(array $values, array $update): bool
+    {
+        $cache = Craft::$app->getCache();
+        if ($cache->exists(self::fullKey())) {
+            return false;
+        }
+        $db = Craft::$app->getDb();
+        // On a busy database, leaving one out is better than waiting long.
+        $timeout = null;
+        if ($db->getIsMysql()) {
+            $timeout = (int)$db->createCommand('SELECT @@SESSION.innodb_lock_wait_timeout')->queryScalar();
+            $db->createCommand('SET SESSION innodb_lock_wait_timeout = 1')->execute();
+        }
+        // Inside a transaction, PostgreSQL would keep the new limit until its end.
+        $outer = $timeout === null && $db->getTransaction() !== null ? (string)$db->createCommand('SHOW lock_timeout')->queryScalar() : null;
+        try {
+            $isAdded = $db->transaction(static function() use ($db, $cache, $timeout, $values, $update): bool {
+                if ($timeout === null) {
+                    $db->createCommand("SET LOCAL lock_timeout = '1s'")->execute();
+                }
+                // The plugin's own row is always there to lock.
+                $db->createCommand('SELECT [[id]] FROM ' . CraftTable::PLUGINS . ' WHERE [[handle]] = :handle FOR UPDATE', ['handle' => 'livehand-seo'])->queryScalar();
+                $isFull = (int)(new Query())->from(Table::NOT_FOUND)->count() >= self::maxRows();
+                if (!$isFull) {
+                    Db::upsert(Table::NOT_FOUND, $values, $update);
+
+                    return true;
+                }
+                $cache->set(self::fullKey(), true, self::FULL_SECONDS);
+
+                // Another request may have added this address in the meantime.
+                return Db::update(Table::NOT_FOUND, $update, ['siteId' => $values['siteId'], 'uriHash' => $values['uriHash']]) > 0;
+            });
+            if ($outer !== null) {
+                $db->createCommand('SET LOCAL lock_timeout = ' . $db->quoteValue($outer))->execute();
+            }
+
+            return $isAdded;
+        } finally {
+            if ($timeout !== null) {
+                $db->createCommand('SET SESSION innodb_lock_wait_timeout = ' . $timeout)->execute();
             }
         }
-
-        return $this->rowCount >= max(100, Plugin::getInstance()->getSettings()->notFoundMaxRows);
     }
 
     /** Logs one 404. Never throws: logging must not break the 404 page. */
@@ -181,12 +227,8 @@ class NotFoundLog extends Component
             if (Db::update(Table::NOT_FOUND, $update, ['siteId' => $siteId, 'uriHash' => $uriHash]) > 0) {
                 return true;
             }
-            if ($this->isFull()) {
-                return false;
-            }
-            $this->rowCount = ($this->rowCount ?? 0) + 1;
-            Craft::$app->getCache()->set(self::COUNT_KEY, $this->rowCount, self::COUNT_SECONDS);
-            Db::upsert(Table::NOT_FOUND, [
+
+            return $this->admit([
                 'siteId' => $siteId,
                 'uriHash' => $uriHash,
                 'uri' => $source,
@@ -198,8 +240,6 @@ class NotFoundLog extends Component
                 'lastSeenAt' => $now,
                 'ignored' => false,
             ], $update);
-
-            return true;
         } catch (Throwable $e) {
             Craft::warning('Couldn’t log a 404: ' . $e->getMessage(), __METHOD__);
 
@@ -270,7 +310,8 @@ class NotFoundLog extends Component
     {
         if (!$element instanceof Element || $element->resaving || $element->siteId === null || !$element::hasUris()
             || ElementHelper::isDraftOrRevision($element) || !$element->getIsCanonical()
-            || $element->uri === null || $element->uri === '' || !$element->enabled || !$element->getEnabledForSite()) {
+            || $element->uri === null || $element->uri === '' || strpbrk($element->uri, '?#') !== false
+            || !$element->enabled || !$element->getEnabledForSite()) {
             return;
         }
         try {
@@ -281,27 +322,22 @@ class NotFoundLog extends Component
     }
 
     /**
-     * Before a page is deleted: remember where it was live, in each site.
-     * (After the delete, the database no longer says.)
+     * Before a page is deleted: remember where it was live, in each site or
+     * the one it's deleted from. (After the delete, the database no longer
+     * says.)
      */
-    public function beforeElementDelete(ElementInterface $element): void
+    public function beforeElementDelete(ElementInterface $element, ?int $siteId = null): void
     {
         if (!$element instanceof Element || $element->id === null || $element->trashed || !$element::hasUris()
             || ElementHelper::isDraftOrRevision($element) || !$element->getIsCanonical() || !$this->isLogging()) {
             return;
         }
         try {
-            $uris = (new Query())
-                ->select(['es.uri', 'es.siteId'])
-                ->from(['es' => CraftTable::ELEMENTS_SITES])
-                ->innerJoin(['e' => CraftTable::ELEMENTS], '[[e.id]] = [[es.elementId]]')
-                ->where(['es.elementId' => $element->id, 'es.enabled' => true, 'e.enabled' => true])
-                ->andWhere(['not', ['es.uri' => null]])
-                ->andWhere(['not', ['es.uri' => ['', '__home__']]])
-                ->all();
             $bySite = [];
-            foreach ($uris as $row) {
-                $bySite[(int)$row['siteId']] = (string)$row['uri'];
+            foreach (LivePages::addresses($element, $siteId) as $pageSiteId => $address) {
+                if ($address['isLive'] && $address['uri'] !== Element::HOMEPAGE_URI) {
+                    $bySite[$pageSiteId] = $address['uri'];
+                }
             }
             if ($bySite !== []) {
                 $this->deleting[(int)$element->id] = ['title' => mb_substr((string)$element->title, 0, 255), 'uris' => $bySite];
@@ -314,7 +350,7 @@ class NotFoundLog extends Component
     /**
      * After a page is deleted: its addresses go into the log right away,
      * named after the page, so they can be redirected before anyone hits
-     * them. Addresses that already have a redirect are left out.
+     * them. Addresses which something else answers are left out.
      */
     public function afterElementDelete(ElementInterface $element): void
     {
@@ -328,26 +364,26 @@ class NotFoundLog extends Component
             $now = Db::prepareDateForDb(new DateTime());
             foreach ($pending['uris'] as $siteId => $uri) {
                 $source = RedirectPath::normalize($uri);
-                if ($source === '' || $redirects->findExact($source, $siteId) !== null) {
+                if ($source === '' || LivePages::at($uri, $siteId) !== null || ($redirects->isServing() && $redirects->match($source, $siteId) !== null)) {
                     continue;
                 }
-                Db::upsert(Table::NOT_FOUND, [
-                    'siteId' => $siteId,
-                    'uriHash' => RedirectPath::hash($source),
-                    'uri' => $source,
-                    'hitCount' => 0,
-                    'botHits' => 0,
-                    'firstSeenAt' => $now,
+                $uriHash = RedirectPath::hash($source);
+                $deleted = [
                     'lastSeenAt' => $now,
                     'ignored' => false,
                     'deletedElementId' => (int)$element->id,
                     'deletedTitle' => $pending['title'],
-                ], [
-                    'lastSeenAt' => $now,
-                    'ignored' => false,
-                    'deletedElementId' => (int)$element->id,
-                    'deletedTitle' => $pending['title'],
-                ]);
+                ];
+                if (Db::update(Table::NOT_FOUND, $deleted, ['siteId' => $siteId, 'uriHash' => $uriHash]) === 0) {
+                    $this->admit($deleted + [
+                        'siteId' => $siteId,
+                        'uriHash' => $uriHash,
+                        'uri' => $source,
+                        'hitCount' => 0,
+                        'botHits' => 0,
+                        'firstSeenAt' => $now,
+                    ], $deleted);
+                }
             }
         } catch (Throwable $e) {
             Craft::warning('Couldn’t add a deleted page to the 404 log: ' . $e->getMessage(), __METHOD__);
@@ -380,9 +416,7 @@ class NotFoundLog extends Component
         $today = new DateTime('now', new \DateTimeZone(Craft::$app->getTimeZone()));
         Db::delete(Table::NOT_FOUND_DAILY, ['<', 'day', $today->modify('-' . (self::DAILY_DAYS - 1) . ' days')->format('Y-m-d')]);
 
-        $max = max(100, $settings->notFoundMaxRows);
-        $over = (int)(new Query())->from(Table::NOT_FOUND)->count() - $max;
-        $this->forgetCount();
+        $over = (int)(new Query())->from(Table::NOT_FOUND)->count() - self::maxRows();
         if ($over > 0) {
             // Ignored 404s count too: they're remembered so they stay ignored.
             $oldest = (new Query())->select('id')->from(Table::NOT_FOUND)->orderBy(['lastSeenAt' => SORT_ASC, 'id' => SORT_ASC])->limit($over)->column();
@@ -390,6 +424,7 @@ class NotFoundLog extends Component
                 $removed += Db::delete(Table::NOT_FOUND, ['id' => $chunk]);
             }
         }
+        Craft::$app->getCache()->delete(self::fullKey());
 
         return $removed;
     }
@@ -553,7 +588,10 @@ class NotFoundLog extends Component
     /** @param list<int> $ids */
     public function delete(array $ids): int
     {
-        return $ids === [] ? 0 : Db::delete(Table::NOT_FOUND, ['id' => $ids]);
+        $removed = $ids === [] ? 0 : Db::delete(Table::NOT_FOUND, ['id' => $ids]);
+        Craft::$app->getCache()->delete(self::fullKey());
+
+        return $removed;
     }
 
     /** Removes every 404 that isn't ignored (for one site, or all). */
@@ -563,13 +601,14 @@ class NotFoundLog extends Component
         if ($siteId !== null) {
             $condition['siteId'] = $siteId;
         }
+        $removed = Db::delete(Table::NOT_FOUND, $condition);
+        Craft::$app->getCache()->delete(self::fullKey());
 
-        return Db::delete(Table::NOT_FOUND, $condition);
+        return $removed;
     }
 
     /**
-     * Pages a missing address could redirect to, best first. One indexed
-     * slug lookup per address.
+     * Pages a missing address could redirect to, best first.
      *
      * @return list<Suggestion>
      */
@@ -579,15 +618,26 @@ class NotFoundLog extends Component
         if ($terms === null) {
             return [];
         }
-        // Exact addresses (the cleaned one and its parents), the slug and slug
-        // prefixes: all answered by Craft's (uri, siteId) and (slug, siteId) indexes.
-        $match = ['or', ['es.uri' => [$terms['path'], ...$terms['parents']]], ['es.slug' => $terms['slug']]];
-        foreach ($terms['prefixes'] as $prefix) {
-            $match[] = ['like', 'es.slug', addcslashes($prefix, '%_\\') . '%', false];
+        // First the slugs. Craft's index has them in order, so every part stops
+        // at its own limit, however many pages there are.
+        $slugs = static fn(string $operator, string $slug, int $limit): array => (new Query())
+            ->select(['slug'])
+            ->distinct()
+            ->from(CraftTable::ELEMENTS_SITES)
+            ->where(['siteId' => $siteId])
+            ->andWhere([$operator, 'slug', $slug])
+            ->orderBy(['slug' => $operator === '<' ? SORT_DESC : SORT_ASC])
+            ->limit($limit)
+            ->column();
+        $near = [...$slugs('>=', $terms['slug'], self::NEIGHBORS), ...$slugs('<', $terms['slug'], self::NEIGHBORS)];
+        foreach ($terms['words'] as $word) {
+            array_push($near, ...$slugs('>=', $word, self::PER_WORD));
         }
+        $address = Craft::$app->getDb()->getIsMysql() ? 'es.uri' : 'lower([[es.uri]])';
+        $match = ['or', [$address => [$terms['path'], ...$terms['parents']]], ['es.slug' => array_values(array_unique($near))]];
 
         $rows = (new Query())
-            ->select(['es.elementId', 'es.uri', 'es.title'])
+            ->select(['es.elementId', 'es.siteId', 'es.uri', 'es.title', 'e.type'])
             ->from(['es' => CraftTable::ELEMENTS_SITES])
             ->innerJoin(['e' => CraftTable::ELEMENTS], '[[e.id]] = [[es.elementId]]')
             ->where([
@@ -607,7 +657,7 @@ class NotFoundLog extends Component
 
         $candidates = array_map(
             static fn(array $row): Candidate => new Candidate((string)$row['uri'], (string)($row['title'] ?? ''), (string)$row['elementId']),
-            $rows,
+            LivePages::filter($rows),
         );
 
         return SuggestionFinder::rank($uri, $candidates, $limit);

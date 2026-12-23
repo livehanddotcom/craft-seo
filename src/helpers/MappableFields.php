@@ -51,10 +51,10 @@ final class MappableFields
         foreach ($source?->mappableAttributes() ?? [] as $handle => [$label, $kinds]) {
             $items[] = self::item($handle, $label, $kinds);
         }
-        foreach ($layout?->getCustomFields() ?? [] as $field) {
+        foreach (FieldPath::all($layout) as $path => [$field, $name]) {
             $kinds = self::kinds($field);
-            if ($kinds !== [] && $field->handle !== null) {
-                $items[] = self::item($field->handle, Craft::t('site', (string)($field->name ?? $field->handle)), $kinds);
+            if ($kinds !== []) {
+                $items[] = self::item($path, $name, $kinds);
             }
         }
 
@@ -89,8 +89,8 @@ final class MappableFields
      * @param list<string> $kinds
      * @return array{token: string, label: string, kinds: list<string>}
      */
-    private static function item(string $handle, string $label, array $kinds): array
+    private static function item(string $path, string $label, array $kinds): array
     {
-        return ['token' => '{entry.' . $handle . '}', 'label' => $label, 'kinds' => $kinds];
+        return ['token' => '{entry.' . $path . '}', 'label' => $label, 'kinds' => $kinds];
     }
 }

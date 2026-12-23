@@ -1,5 +1,45 @@
 # Release Notes for LiveHand SEO
 
+## 1.0.2 - 2026-12-23
+
+Fixes only. After the update, the queue refreshes every page's tags, sitemap entry and checks once.
+
+### Redirects and 404s
+- A redirect for all sites is checked on every site. If only the main site had a page at its old address, it was reported as hidden, with a fix that deletes it.
+- Renaming a page that isn't published yet no longer makes a redirect. Neither does publishing a new page under another address than its draft had, or changing only capitals in an address.
+- The old addresses of a page that has expired, or was deleted for good, no longer redirect to a 404. The list says when a redirect's page is gone.
+- Every redirect in a chain counts as used. "Unused for a year" is left out in headless mode, and while a GraphQL schema can query redirects, since not every use can be counted there.
+- The report no longer offers to delete a redirect that's waiting for a page to expire, or to skip a step of a chain that can still change.
+- A redirect to a full URL of the site itself is followed like a path, so the form and the report notice when it leads back to where it started.
+- The home page, `.md` addresses and templates with capitals in their names are no longer reported as leading nowhere.
+- A changed pattern redirect works at once. The old one could stay in use for up to a day.
+- The redirect list no longer shows the titles and addresses of pages you may not view. On PostgreSQL, its search ignores capitals.
+- If an automatic redirect can't be saved, the form keeps what you typed.
+- A page that's removed from only one site is added to that site's 404 log. The log's limit also holds when many requests come at once, and a 404 is logged whatever encoding the address of the linking page is in.
+- Better suggestions for missing addresses on large sites, and in alphabets such as Thai, Hindi and Hebrew.
+
+### Tags, sitemaps and checks
+- Fields in a Content Block count like the page's own: the SEO field, tokens (`{entry.hero.heading}`), images, videos, lists and alt text.
+- A page's tags are always what a visitor who isn't logged in gets on that site, whoever saves the page. Text from entries inside a CKEditor field could be in another site's language.
+- Pages are refreshed after Craft's Find and Replace.
+- Time fields give the time instead of today's date, and options an author typed into a field are no longer left out.
+- An entry that's a place on another page, such as `faq#shipping`, is no longer listed in the sitemap or checked as a page.
+- Videos, links and images have full addresses in structured data and sitemaps, also if your file storage's address has no domain.
+- hreflang links leave out disabled sites, and a preview token for a disabled site no longer ends up in a page's address.
+- If a CKEditor field parses embeds, refreshing a page no longer asks each video site for its player.
+- If IndexNow is busy or can't be reached, changed addresses are sent again for up to a day. A new page is also sent if someone visits it before the queue gets to it.
+- `robots.txt` lists the right sitemaps on a domain whose sites are all in folders.
+
+### Text for AI tools
+- Link fields no longer include the title and address of an entry that isn't live.
+- The text is what a visitor who isn't logged in gets, whoever asks for it first. Dates, prices, and the names of fields and options are in the page's language.
+- A field whose label is hidden is called by its name instead of `__blank__`.
+- Markdown sent at a page's own address no longer says `noindex`.
+
+### Control panel
+- The settings import really leaves out a list it says it can't use.
+- The examples during setup are only from entries you may view.
+
 ## 1.0.1 - 2026-12-19
 
 - Converting categories to entries with Craft's `entrify/categories` command now carries each category group's SEO defaults, including per-site overrides, to the new entry type. If that entry type already has different defaults, they're kept and the command warns you.

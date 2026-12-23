@@ -194,7 +194,7 @@
                                 <a href="{{ row.element.cpEditUrl }}">{{ row.element.title ?? row.element.id }}</a>
                                 <div class="light smalltext">{{ 'Automatic: follows the page'|t('livehand-seo') }}{% if row.destination %} · <code>{{ row.destination }}</code>{% endif %}</div>
                             {% elseif row.automatic %}
-                                <span class="light">{{ 'The page is gone'|t('livehand-seo') }}</span>
+                                <span class="light">{{ row.element is same as(false) ? 'A page you can’t view'|t('livehand-seo') : 'The page is gone'|t('livehand-seo') }}</span>
                             {% else %}
                                 <code>{{ row.destination }}</code>
                             {% endif %}

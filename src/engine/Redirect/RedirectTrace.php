@@ -27,7 +27,8 @@ final readonly class RedirectTrace
     /**
      * @param list<Redirect> $chain every redirect followed, in order
      * @param string|null $end for a served redirect to a path on the site: that path,
-     *     normalized; null for full URLs, automatic redirects' pages and 410s
+     *     with its case kept (pages ignore it, but routes and templates don't); null for
+     *     automatic redirects' pages, 410s, and full URLs unless a page answers there
      * @param bool $endsAtPage the end path is a page that exists (rather than an
      *     address the store knows nothing about)
      */

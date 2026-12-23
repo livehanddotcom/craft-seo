@@ -11,6 +11,7 @@ use craft\elements\Entry;
 use GraphQL\Type\Definition\Type;
 use livehand\seo\Feature;
 use livehand\seo\gql\GraphQl;
+use livehand\seo\helpers\FieldPath;
 use livehand\seo\engine\Subject\Overrides;
 use livehand\seo\Plugin;
 use livehand\seo\web\assets\field\FieldAsset;
@@ -132,14 +133,16 @@ class SeoField extends Field
         ]);
 
         $canEditDefaults = Craft::$app->getUser()->checkPermission(Plugin::PERMISSION_DEFAULTS);
-        $entryType = $element instanceof Entry ? $element->getType() : null;
+        // In a Content Block, $element is the block.
+        $page = FieldPath::page($element);
+        $entryType = $page instanceof Entry ? $page->getType() : null;
 
         return $view->renderTemplate('livehand-seo/_field/input', [
             'field' => $this,
             'name' => $this->handle,
             'value' => $value instanceof Overrides ? $value : new Overrides(),
             'element' => $element,
-            'preview' => $element instanceof Element ? self::preview($element) : null,
+            'preview' => $page !== null ? self::preview($page) : null,
             'canEditDefaults' => $canEditDefaults,
             'defaultsUrl' => $entryType !== null && $canEditDefaults
                 ? 'livehand/seo/defaults/entry-types/' . $entryType->id

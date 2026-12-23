@@ -13,7 +13,11 @@ use craft\fields\Assets as AssetsField;
 use craft\fields\Lightswitch;
 use craft\fields\Matrix;
 use craft\fields\Table;
+use livehand\seo\helpers\FieldPath;
 use livehand\seo\helpers\MappableFields;
+use livehand\seo\helpers\Names;
+use livehand\seo\helpers\Visitor;
+use craft\models\EntryType;
 use craft\models\FieldLayout;
 use craft\models\Site;
 use craft\queue\Queue as CraftQueue;
@@ -489,17 +493,17 @@ class Defaults extends Component
     }
 
     /**
-     * The assets fields in a field layout, by handle: what an image field
-     * default may name.
+     * The assets fields in a field layout, by path (see FieldPath): what an
+     * image field default may name.
      *
-     * @return array<string, string> field names keyed by handle
+     * @return array<string, string> field names keyed by path
      */
     public static function imageFields(?FieldLayout $layout): array
     {
         $fields = [];
-        foreach ($layout?->getCustomFields() ?? [] as $field) {
-            if ($field instanceof AssetsField && $field->handle !== null) {
-                $fields[$field->handle] = $field->name ?? $field->handle;
+        foreach (FieldPath::all($layout) as $path => [$field, $name]) {
+            if ($field instanceof AssetsField) {
+                $fields[$path] = $name;
             }
         }
 
@@ -507,16 +511,16 @@ class Defaults extends Component
     }
 
     /**
-     * A layout's Lightswitch fields, by handle, for "paywalled when this is on".
+     * A layout's Lightswitch fields, by path, for "paywalled when this is on".
      *
-     * @return array<string, string> handle => name
+     * @return array<string, string> path => name
      */
     public static function lightswitchFields(?FieldLayout $layout): array
     {
         $fields = [];
-        foreach ($layout?->getCustomFields() ?? [] as $field) {
-            if ($field instanceof Lightswitch && $field->handle !== null) {
-                $fields[$field->handle] = $field->name ?? $field->handle;
+        foreach (FieldPath::all($layout) as $path => [$field, $name]) {
+            if ($field instanceof Lightswitch) {
+                $fields[$path] = $name;
             }
         }
 
@@ -537,8 +541,9 @@ class Defaults extends Component
             return null;
         }
         if ($mode !== self::PAYWALL_YES) {
-            $handle = str_starts_with($mode, self::PAYWALL_FIELD) ? substr($mode, strlen(self::PAYWALL_FIELD)) : '';
-            if (!$element->getFieldLayout()?->getFieldByHandle($handle) instanceof Lightswitch || $element->getFieldValue($handle) !== true) {
+            $path = str_starts_with($mode, self::PAYWALL_FIELD) ? substr($mode, strlen(self::PAYWALL_FIELD)) : '';
+            [$owner, $field] = FieldPath::find($element, $path) ?? [null, null];
+            if ($owner === null || !$field instanceof Lightswitch || $owner->getFieldValue((string)$field->handle) !== true) {
                 return null;
             }
         }
@@ -742,23 +747,25 @@ class Defaults extends Component
             return [];
         }
 
-        $engine = new SafeTokenEngine();
-        $context = new ResolveContext(new ElementSubject($element), SiteContexts::fromSite($element->getSite()));
-        $examples = [];
+        return Visitor::of($element->getSite(), static function() use ($templates, $element): array {
+            $engine = new SafeTokenEngine();
+            $context = new ResolveContext(new ElementSubject($element), SiteContexts::fromSite($element->getSite()));
+            $examples = [];
 
-        foreach (['title', 'description', 'ogTitle', 'ogDescription'] as $key) {
-            $template = $templates[$key] ?? null;
-            if (!is_string($template) || trim($template) === '') {
-                continue;
+            foreach (['title', 'description', 'ogTitle', 'ogDescription'] as $key) {
+                $template = $templates[$key] ?? null;
+                if (!is_string($template) || trim($template) === '') {
+                    continue;
+                }
+                try {
+                    $examples[$key] = $engine->compile($template)->render($context);
+                } catch (TemplateSyntaxError) {
+                    // shown as a validation error instead
+                }
             }
-            try {
-                $examples[$key] = $engine->compile($template)->render($context);
-            } catch (TemplateSyntaxError) {
-                // shown as a validation error instead
-            }
-        }
 
-        return $examples;
+            return $examples;
+        });
     }
 
     /**
@@ -901,48 +908,37 @@ class Defaults extends Component
 
     /**
      * What a layout's list fields offer: Matrix and Neo fields (their block
-     * types' fields, and "title"), and tables (their columns), by handle.
+     * types' fields, and "title"), and tables (their columns), by path.
      *
      * @return array<string, array{name: string, columns: array<string, string>}>
      */
     public static function listFields(?FieldLayout $layout): array
     {
         $fields = [];
-        foreach ($layout?->getCustomFields() ?? [] as $field) {
-            if ($field->handle === null) {
-                continue;
-            }
+        foreach (FieldPath::all($layout) as $path => [$field, $name]) {
             $columns = [];
-            if ($field instanceof Table) {
-                foreach ($field->columns as $column) {
-                    if (is_array($column) && is_string($column['handle'] ?? null) && $column['handle'] !== '') {
-                        $columns[$column['handle']] = (string)($column['heading'] ?? $column['handle']);
+            foreach ($field instanceof Table ? $field->columns : [] as $column) {
+                if (is_array($column) && is_string($column['handle'] ?? null) && $column['handle'] !== '') {
+                    $columns[$column['handle']] = Names::heading($column) ?: $column['handle'];
+                }
+            }
+            $types = match (true) {
+                $field instanceof Matrix => $field->getEntryTypes(),
+                $field instanceof \benf\neo\Field => $field->getBlockTypes(),
+                default => [],
+            };
+            foreach ($types as $type) {
+                if ($type instanceof EntryType && $type->hasTitleField) {
+                    $columns['title'] = Craft::t('app', 'Title');
+                }
+                foreach (FieldPath::all($type->getFieldLayout()) as $column => [$subField, $columnName]) {
+                    if (MappableFields::kinds($subField) !== []) {
+                        $columns[$column] = $columnName;
                     }
                 }
-            } elseif ($field instanceof Matrix) {
-                foreach ($field->getEntryTypes() as $entryType) {
-                    if ($entryType->hasTitleField) {
-                        $columns['title'] = Craft::t('app', 'Title');
-                    }
-                    foreach ($entryType->getFieldLayout()->getCustomFields() as $subField) {
-                        if ($subField->handle !== null && MappableFields::kinds($subField) !== []) {
-                            $columns[$subField->handle] = Craft::t('site', (string)($subField->name ?? $subField->handle));
-                        }
-                    }
-                }
-            } elseif ($field instanceof \benf\neo\Field) {
-                foreach ($field->getBlockTypes() as $blockType) {
-                    foreach ($blockType->getFieldLayout()->getCustomFields() as $subField) {
-                        if ($subField->handle !== null && MappableFields::kinds($subField) !== []) {
-                            $columns[$subField->handle] = Craft::t('site', (string)($subField->name ?? $subField->handle));
-                        }
-                    }
-                }
-            } else {
-                continue;
             }
             if ($columns !== []) {
-                $fields[$field->handle] = ['name' => Craft::t('site', (string)($field->name ?? $field->handle)), 'columns' => $columns];
+                $fields[$path] = ['name' => $name, 'columns' => $columns];
             }
         }
 

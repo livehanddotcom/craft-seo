@@ -12,19 +12,25 @@ use craft\elements\Asset;
 use craft\elements\db\ElementQueryInterface;
 use craft\elements\Entry;
 use craft\elements\User;
+use craft\fields\ContentBlock;
 use craft\fields\data\LinkData;
 use craft\fields\data\MultiOptionsFieldData;
 use craft\fields\data\SingleOptionFieldData;
+use craft\fields\Date as DateField;
 use craft\fields\Matrix;
 use craft\fields\PlainText;
 use craft\fields\Table;
+use craft\fields\Time as TimeField;
 use craft\db\Query;
 use craft\helpers\MoneyHelper;
 use craft\htmlfield\HtmlFieldData;
+use craft\models\Site;
 use craft\web\Request;
 use craft\web\Response;
+use DateTime;
 use DateTimeInterface;
 use Illuminate\Support\Collection;
+use IntlDateFormatter;
 use livehand\seo\db\Table as SeoTable;
 use livehand\seo\engine\Markdown\HtmlToMarkdown;
 use livehand\seo\engine\Markdown\MarkdownPage;
@@ -33,8 +39,15 @@ use livehand\seo\engine\Document\SeoDocument;
 use livehand\seo\engine\Schema\StoreOffer;
 use livehand\seo\Feature;
 use livehand\seo\fields\SeoField;
+use livehand\seo\helpers\Assets;
 use livehand\seo\helpers\Conditional;
 use livehand\seo\helpers\Dates;
+use livehand\seo\helpers\ElementUrls;
+use livehand\seo\helpers\FieldPath;
+use livehand\seo\helpers\LivePages;
+use livehand\seo\helpers\Names;
+use livehand\seo\helpers\RichText;
+use livehand\seo\helpers\Visitor;
 use livehand\seo\Plugin;
 use livehand\seo\sources\PageSources;
 use livehand\seo\subjects\ElementSubject;
@@ -57,9 +70,9 @@ use yii\web\HttpException;
  * Each page links to its version with <link rel="alternate"
  * type="text/markdown">. A request for the page itself that prefers
  * text/markdown (its Accept header) gets it too, when that's turned on.
- * Markdown responses are sent with `X-Robots-Tag: noindex` and a canonical
- * Link header pointing at the page, so they don't compete with it in
- * search results.
+ * Markdown responses have a canonical Link header pointing at the page. At a
+ * `.md` address they're also sent with `X-Robots-Tag: noindex`, so they don't
+ * compete with the page in search results.
  *
  * `.md` addresses are answered only where Craft would show a 404, so they
  * never hide a page, route or template of the site's own.
@@ -93,7 +106,7 @@ class Markdown extends Component
         if (!$element instanceof Element
             || !Plugin::getInstance()->getDocuments()->shouldHaveDocument($element)
             || !in_array($element->getStatus(), [Element::STATUS_ENABLED, Entry::STATUS_LIVE], true)
-            || $element->getUrl() === null
+            || ElementUrls::of($element) === null
             || $element->getRoute() === null
             || !Plugin::getInstance()->getFullText()->covers($element)) {
             return false;
@@ -117,7 +130,7 @@ class Markdown extends Component
             ?? $defaults->typeDefaults($element)['noindex']
             ?? $defaults->effectiveSiteDefaults($element->getSite())['noindex'] ?? false;
         $robots = new Robots(index: !$noindex);
-        $parts = parse_url($element->getUrl());
+        $parts = parse_url((string)ElementUrls::of($element));
         if ($parts === false) {
             return false;
         }
@@ -141,10 +154,10 @@ class Markdown extends Component
     /** The tag that points a page to its Markdown version, or '' if it has none. */
     public function alternateLink(ElementInterface $element, ?SeoDocument $document = null): string
     {
-        if (!$this->isServing() || !$this->hasMarkdown($element, $document, false)) {
+        if (!$element instanceof Element || !$this->isServing() || !$this->hasMarkdown($element, $document, false)) {
             return '';
         }
-        $href = htmlspecialchars(self::markdownUrl((string)$element->getUrl()), ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8');
+        $href = htmlspecialchars(self::markdownUrl((string)ElementUrls::of($element)), ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8');
 
         return '<link rel="alternate" type="text/markdown" href="' . $href . '">';
     }
@@ -158,19 +171,20 @@ class Markdown extends Component
     /** @param SeoDocument|null|false $document its stored document, if already loaded (false: not loaded) */
     public function page(Element $element, SeoDocument|null|false $document = false): MarkdownPage
     {
-        $url = (string)$element->getUrl();
+        $url = (string)ElementUrls::of($element);
         if ($document === false) {
             $document = Plugin::getInstance()->getDocuments()->document($element);
         }
         $title = trim((string)$element->title);
 
-        return new MarkdownPage(
+        // Kept for everyone who asks later, whoever is the first.
+        return Visitor::of($element->getSite(), fn(): MarkdownPage => new MarkdownPage(
             $title !== '' ? $title : (string)$document?->title,
             $url,
             (string)$document?->description,
             $this->facts($element),
             [...$this->contentBlocks($element, $url), ...$this->blocks($element, $url, 0)],
-        );
+        ));
     }
 
     /**
@@ -209,19 +223,28 @@ class Markdown extends Component
             || $request->getIsPreview() || !in_array($request->getMethod(), ['GET', 'HEAD'], true)) {
             return;
         }
-        $uri = self::pageUri($request->getPathInfo());
-        if ($uri === null) {
+        $element = $this->pageAt($request->getPathInfo(), (int)Craft::$app->getSites()->getCurrentSite()->id);
+        if ($element === null) {
             return;
         }
 
-        $site = Craft::$app->getSites()->getCurrentSite();
-        $element = Craft::$app->getElements()->getElementByUri($uri === '' ? Element::HOMEPAGE_URI : $uri, (int)$site->id);
-        if (!$element instanceof Element || !$this->hasMarkdown($element)) {
-            return;
-        }
-
-        $this->respond(Craft::$app->getResponse(), $element);
+        $response = Craft::$app->getResponse();
+        // The HTML page is what search results show. Its own address never says this.
+        $response->getHeaders()->set('X-Robots-Tag', 'noindex');
+        $this->respond($response, $element);
         Craft::$app->end();
+    }
+
+    /** The page whose Markdown version is at a `.md` path, or null if there's none. */
+    public function pageAt(string $path, int $siteId): ?Element
+    {
+        $uri = $this->isServing() ? self::pageUri($path) : null;
+        if ($uri === null) {
+            return null;
+        }
+        $element = Craft::$app->getElements()->getElementByUri($uri === '' ? Element::HOMEPAGE_URI : $uri, $siteId);
+
+        return $element instanceof Element && $this->hasMarkdown($element) ? $element : null;
     }
 
     /**
@@ -293,8 +316,6 @@ class Markdown extends Component
         $response->setStatusCode(200);
         $response->getHeaders()
             ->set('Content-Type', 'text/markdown; charset=UTF-8')
-            // The HTML page is what search results show.
-            ->set('X-Robots-Tag', 'noindex')
             ->set('Link', '<' . $canonical . '>; rel="canonical"');
         // Crawlers that come back for an unchanged page get a 304, not the page.
         Conditional::send($response, $markdown);
@@ -324,7 +345,7 @@ class Markdown extends Component
             return [(string)$cached[0], $cached[1]->toMarkdown()];
         }
         $document = Plugin::getInstance()->getDocuments()->document($element);
-        $canonical = $document?->canonical ?? (string)$element->getUrl();
+        $canonical = $document?->canonical ?? (string)ElementUrls::of($element);
         $page = $this->page($element, $document);
         if ($key !== null) {
             $cache->set($key, [$canonical, $page], self::CACHE_SECONDS);
@@ -372,7 +393,7 @@ class Markdown extends Component
             $document = $documents[$id] ?? null;
             $pages[$id] = $this->page($element, $document);
             if ($key !== null) {
-                $cache->set($key, [$document?->canonical ?? (string)$element->getUrl(), $pages[$id]], self::CACHE_SECONDS);
+                $cache->set($key, [$document?->canonical ?? (string)ElementUrls::of($element), $pages[$id]], self::CACHE_SECONDS);
             }
         }
 
@@ -457,7 +478,7 @@ class Markdown extends Component
                 continue;
             }
             try {
-                $block = trim($this->field($field, $element->getFieldValue((string)$field->handle), $url, $depth));
+                $block = trim($this->field($element, $field, $url, $depth));
             } catch (Throwable $e) {
                 Craft::warning("Couldn’t write the {$field->handle} field of element {$element->id} as Markdown: " . $e->getMessage(), __METHOD__);
                 continue;
@@ -470,21 +491,32 @@ class Markdown extends Component
         return $blocks;
     }
 
-    private function field(FieldInterface $field, mixed $value, string $url, int $depth): string
+    private function field(Element $owner, FieldInterface $field, string $url, int $depth): string
     {
-        $label = '**' . MarkdownText::escape(trim((string)$field->name)) . ':**';
+        if ($field instanceof ContentBlock) {
+            return implode("\n\n", $this->blocks(FieldPath::block($owner, $field), $url, $depth));
+        }
+        $value = $owner->getFieldValue((string)$field->handle);
+        $label = '**' . MarkdownText::escape(Names::field($field)) . ':**';
 
         return match (true) {
-            $value instanceof HtmlFieldData => HtmlToMarkdown::convert((string)$value, $url, 2),
+            $value instanceof HtmlFieldData => HtmlToMarkdown::convert(RichText::html($owner, $field, $value), $url, 2),
             // Neo's blocks come back at every level, in reading order. instanceof needs no Neo installed.
             $field instanceof Matrix, $field instanceof \benf\neo\Field => $this->nested($this->elementsOf($value), $url, $depth),
-            $value instanceof ElementQueryInterface, $value instanceof Collection => $this->related($label, $this->elementsOf($value)),
-            $value instanceof LinkData => ($href = $value->getUrl()) !== '' ? $label . ' ' . MarkdownText::link((string)($value->getLabel() ?: $href), $href) : '',
-            $value instanceof SingleOptionFieldData => ($value->value ?? '') !== '' ? $label . ' ' . MarkdownText::escape((string)$value->label) : '',
-            $value instanceof MultiOptionsFieldData => $this->options($label, $value),
+            $value instanceof ElementQueryInterface, $value instanceof Collection => $this->related($label, $this->elementsOf($value), $owner->getSite()),
+            // Nothing for a link to an entry visitors can't see.
+            $value instanceof LinkData => ($link = LivePages::link($value))['url'] !== null
+                ? $label . ' ' . MarkdownText::link($link['label'] !== '' ? $link['label'] : $link['url'], MarkdownText::absoluteUrl($link['url'], $url)) : '',
+            $value instanceof SingleOptionFieldData => $this->options($label, $field, ($value->value ?? '') !== '' ? [$value] : []),
+            $value instanceof MultiOptionsFieldData => $this->options($label, $field, $value),
             $field instanceof Table && is_array($value) => $this->table($label, $field, $value),
             $field instanceof PlainText => MarkdownText::paragraphs((string)$value),
-            $value instanceof DateTimeInterface => $label . ' ' . MarkdownText::escape($this->date($value)),
+            $value instanceof DateTimeInterface => $label . ' ' . MarkdownText::escape(match (true) {
+                $field instanceof TimeField, $field instanceof DateField && !$field->showDate => $this->time($value),
+                // With a time zone of its own: the day it is there.
+                $field instanceof DateField && $field->showTimeZone => $this->date(new DateTime($value->format('Y-m-d'))),
+                default => $this->date($value),
+            }),
             $value instanceof Money => $label . ' ' . MarkdownText::escape((string)MoneyHelper::toString($value)),
             is_int($value), is_float($value) => $label . ' ' . $value,
             is_string($value) && trim($value) !== '' => $label . ' ' . MarkdownText::escape(trim((string)preg_replace('/\s+/u', ' ', $value))),
@@ -538,7 +570,7 @@ class Markdown extends Component
      *
      * @param list<ElementInterface> $elements
      */
-    private function related(string $label, array $elements): string
+    private function related(string $label, array $elements, Site $site): string
     {
         $images = [];
         $links = [];
@@ -549,6 +581,8 @@ class Markdown extends Component
             $url = $element->getUrl();
             $title = trim((string)$element);
             if ($element instanceof Asset) {
+                // A file storage can have an address without the domain.
+                $url = (string)$url !== '' ? Assets::absoluteUrl((string)$url, $site) : null;
                 if ($url === null) {
                     continue;
                 }
@@ -573,16 +607,12 @@ class Markdown extends Component
         return implode("\n\n", $parts);
     }
 
-    private function options(string $label, MultiOptionsFieldData $value): string
+    /** @param iterable<mixed> $options */
+    private function options(string $label, FieldInterface $field, iterable $options): string
     {
-        $labels = [];
-        foreach ($value as $option) {
-            if ($option->selected && (string)$option->label !== '') {
-                $labels[] = MarkdownText::escape((string)$option->label);
-            }
-        }
+        $names = array_map(MarkdownText::escape(...), Names::options($field, $options));
 
-        return $labels !== [] ? $label . ' ' . implode(', ', $labels) : '';
+        return $names !== [] ? $label . ' ' . implode(', ', $names) : '';
     }
 
     /** @param array<array-key, mixed> $rows */
@@ -592,7 +622,7 @@ class Markdown extends Component
         if ($columns === []) {
             return '';
         }
-        $table = [array_values(array_map(static fn(array $column): string => (string)($column['heading'] ?? ''), $columns))];
+        $table = [];
         foreach ($rows as $row) {
             if (!is_array($row)) {
                 continue;
@@ -601,21 +631,34 @@ class Markdown extends Component
             foreach ($columns as $id => $column) {
                 $cell = $row[$id] ?? $row[$column['handle'] ?? ''] ?? null;
                 $cells[] = match (true) {
-                    $cell instanceof DateTimeInterface => $this->date($cell),
+                    $cell instanceof DateTimeInterface => ($column['type'] ?? null) === 'time' ? $this->time($cell) : $this->date($cell),
                     is_bool($cell) => $cell ? '✓' : '',
                     is_scalar($cell) => (string)$cell,
                     default => '',
                 };
             }
-            $table[] = $cells;
+            // A new table field starts with one empty row.
+            if (implode('', $cells) !== '') {
+                $table[] = $cells;
+            }
         }
-        $markdown = count($table) > 1 ? MarkdownText::table($table) : '';
+        if ($table === []) {
+            return '';
+        }
 
-        return $markdown !== '' ? $label . "\n\n" . $markdown : '';
+        return $label . "\n\n" . MarkdownText::table([array_values(array_map(Names::heading(...), $columns)), ...$table]);
     }
 
     private function date(DateTimeInterface $date): string
     {
         return (string)Craft::$app->getFormatter()->asDate(Dates::local($date), 'long');
+    }
+
+    /** As the page's language writes it, such as "9:30 AM". A time has no date: Craft fills in today's. */
+    private function time(DateTimeInterface $time): string
+    {
+        $locale = Craft::$app->getFormattingLocale();
+
+        return (string)(new IntlDateFormatter($locale->aliasOf ?? $locale->id, IntlDateFormatter::NONE, IntlDateFormatter::SHORT, $time->getTimezone()))->format($time);
     }
 }

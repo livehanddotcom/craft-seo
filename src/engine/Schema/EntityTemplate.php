@@ -37,8 +37,8 @@ final class EntityTemplate
 {
     public const MAX_LENGTH = 2000;
 
-    /** A field or column handle. */
-    private const HANDLE = '/^[A-Za-z_][A-Za-z0-9_]*$/';
+    /** The handle of a field or column, with those of the groups it's in before it: "details.steps". */
+    private const FIELD = '/^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/D';
 
     /**
      * @param array<string, CompiledTemplate|string> $values path => compiled template, or a choice
@@ -122,14 +122,14 @@ final class EntityTemplate
                 $errors[$path] = "Not a list of {$type->value}.";
                 continue;
             }
-            if (preg_match(self::HANDLE, $list['field']) !== 1) {
+            if (preg_match(self::FIELD, $list['field']) !== 1) {
                 $errors[$path] = 'Choose one of the listed fields.';
                 continue;
             }
             foreach ($list['items'] as $itemPath => $column) {
                 if ($definition->property($itemPath) === null) {
                     $errors["{$path}.items.{$itemPath}"] = "Not a part of {$definition->itemType}.";
-                } elseif (preg_match(self::HANDLE, $column) !== 1) {
+                } elseif (preg_match(self::FIELD, $column) !== 1) {
                     $errors["{$path}.items.{$itemPath}"] = 'Choose one of the listed columns.';
                 }
             }

@@ -6,8 +6,10 @@ use Craft;
 use craft\base\Component;
 use craft\elements\Asset;
 use craft\helpers\Json;
+use craft\helpers\ProjectConfig as ProjectConfigHelper;
 use craft\models\FieldLayout;
 use craft\models\Site;
+use Illuminate\Support\Arr;
 use livehand\seo\engine\Crawl\CrawlPolicy;
 use livehand\seo\engine\Crawl\RobotsHeaderRules;
 use livehand\seo\engine\Llms\LlmsSettings;
@@ -525,8 +527,11 @@ class SettingsTransfer extends Component
         }
         foreach (Plugin::getInstance()->getDefaults()->validate($values, $layout) as $key => $message) {
             $notes[] = $key . ': ' . $message . ' ' . Craft::t('livehand-seo', 'Left out.');
-            unset($values[$key]);
+            // Some are inside a list: "schemaLists.mainEntity".
+            Arr::forget($values, $key);
         }
+        // As Craft will store them, or an empty list would look like a change.
+        $values = ProjectConfigHelper::cleanupConfig($values);
         $status = $current === [] ? self::STATUS_ADD : ($values == $current ? self::STATUS_SAME : self::STATUS_CHANGE);
         $add($area, $target, $status, $notes);
         if ($apply && $status !== self::STATUS_SAME) {

@@ -67,7 +67,7 @@
                 instructions: 'The image shown when a page is shared, from one of its assets fields.'|t('livehand-seo'),
                 id: prefix ~ '-ogImageField',
                 name: 'entryTypes[' ~ uid ~ '][ogImageField]',
-                options: [{ label: 'The site’s default image'|t('livehand-seo'), value: '' }]|merge(row.imageFields|map((name, handle) => { label: name|t('site'), value: handle })|values),
+                options: [{ label: 'The site’s default image'|t('livehand-seo'), value: '' }]|merge(row.imageFields|map((name, handle) => { label: name, value: handle })|values),
                 value: row.values.ogImageField ?? '',
                 errors: errors[uid ~ '.ogImageField'] is defined ? [errors[uid ~ '.ogImageField']] : [],
                 disabled: readOnly,

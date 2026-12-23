@@ -28,38 +28,46 @@ final class SitemapXml
     /** @param iterable<SitemapRow> $rows */
     public function urlset(iterable $rows): string
     {
-        $rows = is_array($rows) ? $rows : iterator_to_array($rows, false);
-        $hasVideos = false;
+        $urls = [];
         foreach ($rows as $row) {
-            $hasVideos = $hasVideos || $row->videos !== [];
+            $urls[] = self::url($row);
         }
 
-        $xml = self::HEADER
+        return $this->urlsetOf($urls);
+    }
+
+    /** One `<url>` element. Adapters can store it with the page, and join them with urlsetOf(). */
+    public static function url(SitemapRow $row): string
+    {
+        $xml = "  <url>\n    <loc>" . self::escape($row->loc) . "</loc>\n";
+        if ($row->lastModified !== null) {
+            $xml .= '    <lastmod>' . self::date($row->lastModified) . "</lastmod>\n";
+        }
+        foreach ($row->alternates as $alternate) {
+            $xml .= self::alternate($alternate);
+        }
+        foreach ($row->images as $image) {
+            $xml .= self::image($image);
+        }
+        foreach ($row->videos as $video) {
+            $xml .= self::video($video);
+        }
+
+        return $xml . "  </url>\n";
+    }
+
+    /** @param list<string> $urls elements from url() */
+    public function urlsetOf(array $urls): string
+    {
+        $body = implode('', $urls);
+
+        return self::HEADER
             . '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"'
             . ' xmlns:xhtml="http://www.w3.org/1999/xhtml"'
             . ' xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"'
             // Only where it's used, so files without videos don't change.
-            . ($hasVideos ? ' xmlns:video="http://www.google.com/schemas/sitemap-video/1.1"' : '')
-            . '>' . "\n";
-
-        foreach ($rows as $row) {
-            $xml .= "  <url>\n    <loc>" . self::escape($row->loc) . "</loc>\n";
-            if ($row->lastModified !== null) {
-                $xml .= '    <lastmod>' . self::date($row->lastModified) . "</lastmod>\n";
-            }
-            foreach ($row->alternates as $alternate) {
-                $xml .= self::alternate($alternate);
-            }
-            foreach ($row->images as $image) {
-                $xml .= self::image($image);
-            }
-            foreach ($row->videos as $video) {
-                $xml .= self::video($video);
-            }
-            $xml .= "  </url>\n";
-        }
-
-        return $xml . "</urlset>\n";
+            . (str_contains($body, '<video:video>') ? ' xmlns:video="http://www.google.com/schemas/sitemap-video/1.1"' : '')
+            . '>' . "\n" . $body . "</urlset>\n";
     }
 
     /**

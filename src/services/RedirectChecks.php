@@ -6,6 +6,7 @@ use Craft;
 use craft\db\Query;
 use craft\events\RegisterUrlRulesEvent;
 use craft\helpers\StringHelper;
+use craft\models\GqlSchema;
 use craft\models\Site;
 use craft\services\ProjectConfig;
 use craft\web\UrlManager;
@@ -14,6 +15,7 @@ use craft\web\View;
 use DateTime;
 use DateTimeZone;
 use livehand\seo\db\Table;
+use livehand\seo\gql\GraphQl;
 use livehand\seo\helpers\CraftRedirectRules;
 use livehand\seo\engine\Checks\Severity;
 use livehand\seo\engine\Redirect\RedirectHealth;
@@ -21,7 +23,6 @@ use livehand\seo\engine\Redirect\RedirectIssue;
 use livehand\seo\engine\Redirect\RedirectPath;
 use livehand\seo\engine\Redirect\RedirectResolver;
 use livehand\seo\engine\Redirect\RedirectStore;
-use livehand\seo\engine\Redirect\RedirectUrl;
 use livehand\seo\engine\Redirect\RedirectUsage;
 use livehand\seo\Feature;
 use livehand\seo\helpers\RedirectSnapshot;
@@ -83,6 +84,9 @@ class RedirectChecks extends Component
 
     /** @var array<int, list<string>> compiled site URL rules by site ID, for one run */
     private array $rules = [];
+
+    /** Whether every use of a redirect is counted, for one run (see isCounted()) */
+    private ?bool $isCounted = null;
 
     public function isChecking(): bool
     {
@@ -273,9 +277,13 @@ class RedirectChecks extends Component
         return RedirectHealth::check(
             $redirect,
             $store ?? Plugin::getInstance()->getRedirects()->store(),
-            fn(string $path, ?string $siteId): bool => $this->answers($path, $siteId),
-            self::usage($row),
-            $this->baseUrl($row['siteId'] !== null ? (int)$row['siteId'] : null),
+            $this->answers(...),
+            $this->usage($row),
+            // One for all sites is followed on each site visitors can open.
+            $row['siteId'] === null ? array_values(array_map(
+                static fn(Site $site): string => (string)$site->id,
+                array_filter(Craft::$app->getSites()->getAllSites(false), static fn(Site $site): bool => $site->hasUrls),
+            )) : [],
         );
     }
 
@@ -323,7 +331,7 @@ class RedirectChecks extends Component
             'priority' => (int)($row['priority'] ?? 0),
         ];
         if ($issue->fix === RedirectIssue::FIX_DESTINATION && $issue->fixDestination !== null) {
-            $values['destination'] = $this->siteRelative($issue->fixDestination, $values['siteId']);
+            $values['destination'] = $issue->fixDestination;
         } elseif ($issue->fix === RedirectIssue::FIX_PERMANENT) {
             $values['statusCode'] = $values['statusCode'] === 307 ? 308 : 301;
         } else {
@@ -432,6 +440,7 @@ class RedirectChecks extends Component
     {
         $this->answered = [];
         $this->rules = [];
+        $this->isCounted = null;
         /** @var list<array<string, mixed>> $rows */
         // Patterns are checked too, and exact redirects can lead through them.
         $rows = (new Query())
@@ -439,7 +448,7 @@ class RedirectChecks extends Component
             ->where(['enabled' => true])
             ->orderBy(['id' => SORT_ASC])
             ->all();
-        $store = new RedirectSnapshot($rows, Redirects::fromRow(...));
+        $store = new RedirectSnapshot($rows);
 
         $issues = [];
         foreach ($rows as $row) {
@@ -460,10 +469,13 @@ class RedirectChecks extends Component
 
     /**
      * Whether something on the site serves a path that has no page: a
-     * route, a public template, a file in the web root, or a Craft
-     * trigger (actions, the control panel). When in doubt, it does: a
-     * false "leads nowhere" is worse than a missed one. Also used by the
-     * SEO checks, for canonical URLs.
+     * route, a public template, a file in the web root, a page's Markdown
+     * version, or a Craft trigger (actions, the control panel). They all
+     * tell capitals apart. When in doubt, it does: a false "leads nowhere"
+     * is worse than a missed one. Also used by the SEO checks, for
+     * canonical URLs.
+     *
+     * @param string $path as RedirectPath::normalizeKeepCase() gives it
      */
     public function answers(string $path, ?string $siteId): bool
     {
@@ -471,7 +483,6 @@ class RedirectChecks extends Component
         if ($site === null) {
             return true;
         }
-        $path = RedirectPath::normalize($path);
         $key = $site->id . '|' . $path;
 
         return $this->answered[$key] ??= $this->computeAnswers($path, $site);
@@ -498,7 +509,8 @@ class RedirectChecks extends Component
                 }
             }
 
-            return !$general->headlessMode && $this->isTemplate($path, $site);
+            return Plugin::getInstance()->getMarkdown()->pageAt($path, (int)$site->id) !== null
+                || (!$general->headlessMode && $this->isTemplate($path, $site));
         } catch (Throwable $e) {
             Craft::warning("Couldn’t check whether /{$path} is served: " . $e->getMessage(), __METHOD__);
 
@@ -516,24 +528,7 @@ class RedirectChecks extends Component
         $basePath = trim((string)parse_url((string)$site->getBaseUrl(), PHP_URL_PATH), '/');
         $file = rtrim($webroot, '/') . '/' . ($basePath !== '' ? $basePath . '/' : '') . $path;
 
-        // Paths are lowercased when normalized; files on a case-sensitive disk may not be.
-        return is_file($file) || is_file(rtrim($file, '/') . '/index.html') || $this->isFileIgnoringCase($file);
-    }
-
-    private function isFileIgnoringCase(string $file): bool
-    {
-        $dir = dirname($file);
-        if (!is_dir($dir)) {
-            return false;
-        }
-        $name = mb_strtolower(basename($file));
-        foreach (scandir($dir) ?: [] as $entry) {
-            if (mb_strtolower($entry) === $name && is_file("$dir/$entry")) {
-                return true;
-            }
-        }
-
-        return false;
+        return is_file($file) || is_file(rtrim($file, '/') . '/index.html');
     }
 
     /**
@@ -575,7 +570,7 @@ class RedirectChecks extends Component
                 $rule = new UrlRule($config);
                 // A rule tied to a host can't be checked from a path alone; it doesn't count here.
                 if ($rule->host === null && is_string($rule->pattern)) {
-                    $regexes[] = $rule->pattern . 'i';
+                    $regexes[] = $rule->pattern;
                 }
             } catch (Throwable) {
                 // A rule Yii can't build doesn't route anything either.
@@ -585,12 +580,9 @@ class RedirectChecks extends Component
         return $this->rules[(int)$site->id] = $regexes;
     }
 
+    /** The home page can be one too. */
     private function isTemplate(string $path, Site $site): bool
     {
-        if ($path === '') {
-            return false;
-        }
-
         return $this->withSite($site, static fn(): bool => Craft::$app->getView()->doesTemplateExist($path, View::TEMPLATE_MODE_SITE, true));
     }
 
@@ -619,8 +611,26 @@ class RedirectChecks extends Component
 
     // Helpers ----------------------------------------------------------------
 
+    /**
+     * Whether every use of a redirect is counted. A front end that asks for
+     * them, on a headless site or through GraphQL, doesn't say who follows
+     * them.
+     */
+    private function isCounted(): bool
+    {
+        if ($this->isCounted === null) {
+            $general = Craft::$app->getConfig()->getGeneral();
+            $this->isCounted = !$general->headlessMode && (!$general->enableGql || array_filter(
+                Craft::$app->getGql()->getSchemas(),
+                static fn(GqlSchema $schema): bool => $schema->has(GraphQl::REDIRECTS_COMPONENT . ':read'),
+            ) === []);
+        }
+
+        return $this->isCounted;
+    }
+
     /** @param array<string, mixed> $row */
-    private static function usage(array $row): ?RedirectUsage
+    private function usage(array $row): ?RedirectUsage
     {
         $created = self::date($row['dateCreated'] ?? null);
         if ($created === null) {
@@ -633,40 +643,8 @@ class RedirectChecks extends Component
             max(0, (int)$created->diff($now)->days),
             (int)($row['hitCount'] ?? 0),
             $lastHit !== null ? max(0, (int)$lastHit->diff($now)->days) : null,
+            $this->isCounted(),
         );
-    }
-
-    /**
-     * The site's base URL, to spot full URLs to the site itself. A redirect
-     * for every site only gets one when there is a single site: a full URL
-     * from one site to another is deliberate.
-     */
-    private function baseUrl(?int $siteId): ?string
-    {
-        $sites = Craft::$app->getSites();
-        if ($siteId === null) {
-            $all = $sites->getAllSites();
-            $site = count($all) === 1 ? $all[0] : null;
-        } else {
-            $site = $sites->getSiteById($siteId);
-        }
-        $url = $site?->getBaseUrl();
-
-        return $url !== null && RedirectPath::isAbsolute($url) ? $url : null;
-    }
-
-    /** A full URL to the redirect's own site becomes a site path, as saved by hand. */
-    private function siteRelative(string $destination, ?int $siteId): string
-    {
-        $base = $this->baseUrl($siteId);
-        if ($base !== null && RedirectPath::isAbsolute($destination)) {
-            $relative = RedirectUrl::relativeTo($destination, $base);
-            if ($relative !== null) {
-                return $relative;
-            }
-        }
-
-        return $destination;
     }
 
     private static function shortDestination(string $destination): string

@@ -6,11 +6,15 @@ use Craft;
 use craft\base\ElementInterface;
 use craft\db\Query;
 use craft\db\Table as CraftTable;
+use craft\elements\Entry;
 use livehand\seo\engine\Redirect\MatchType;
 use livehand\seo\engine\Redirect\PatternMatcher;
 use livehand\seo\engine\Redirect\Redirect;
 use livehand\seo\engine\Redirect\RedirectPath;
 use livehand\seo\engine\Redirect\RedirectStore;
+use livehand\seo\engine\Redirect\RedirectUrl;
+use livehand\seo\services\Findings;
+use livehand\seo\services\Redirects;
 
 /**
  * Every enabled exact redirect, the live pages at the addresses they use,
@@ -31,7 +35,7 @@ final class RedirectSnapshot implements RedirectStore
     /** @var array<string, Redirect> by "siteId|path" ("|path" for every site) */
     private array $redirects = [];
 
-    /** @var array<string, true> live pages by "siteId|uri" (lowercase) */
+    /** @var array<string, array{elementId: int|string, siteId: int|string, uri: string, type: string, expiryDate: string|null}> live pages by "siteId|uri" (lowercase) */
     private array $pages = [];
 
     /** @var array<string, string|null> element URLs by "elementId|siteId" */
@@ -44,30 +48,35 @@ final class RedirectSnapshot implements RedirectStore
 
     private int $primarySiteId;
 
-    /**
-     * @param list<array<string, mixed>> $rows enabled redirect rows, oldest first
-     * @param callable(array<string, mixed>): ?Redirect $fromRow
-     */
-    public function __construct(array $rows, callable $fromRow)
+    /** @var array<int, string> */
+    private array $siteUrls;
+
+    /** @param list<array<string, mixed>> $rows enabled redirect rows, oldest first */
+    public function __construct(array $rows)
     {
         $this->primarySiteId = (int)Craft::$app->getSites()->getPrimarySite()->id;
+        $this->siteUrls = Findings::siteUrls();
         $paths = [];
         $elements = [];
         $patterns = [];
         foreach ($rows as $row) {
-            $redirect = $fromRow($row);
+            $redirect = Redirects::fromRow($row);
             if ($redirect === null) {
                 continue;
             }
             if ($redirect->matchType !== MatchType::Exact) {
-                $patterns[] = ['redirect' => $redirect, 'priority' => (int)($row['priority'] ?? 0), 'id' => (int)$row['id']];
+                $patterns[] = $row;
                 continue;
             }
-            // The oldest wins, as findExact() orders by ID.
+            // The oldest wins, as in Redirects::find().
             $this->redirects[$redirect->siteId . '|' . $redirect->source] ??= $redirect;
             $paths[$redirect->source] = true;
-            if ($redirect->destination !== null && !RedirectPath::isAbsolute($redirect->destination)) {
-                $paths[RedirectPath::normalize($redirect->destination)] = true;
+            $destination = $redirect->destination;
+            if ($destination !== null && RedirectPath::isAbsolute($destination)) {
+                $destination = RedirectUrl::locate($destination, $this->siteUrls)[1] ?? null;
+            }
+            if ($destination !== null) {
+                $paths[RedirectPath::normalize($destination)] = true;
             }
             if ($redirect->elementId !== null) {
                 $elements[$redirect->siteId ?? (string)$this->primarySiteId][$redirect->elementId] = true;
@@ -76,9 +85,7 @@ final class RedirectSnapshot implements RedirectStore
         $this->loadPages(array_keys($paths));
         $this->loadElementUrls($elements);
 
-        // In the order Redirects::patternQuery() tries them.
-        usort($patterns, static fn(array $a, array $b): int => [$b['priority'], $a['id']] <=> [$a['priority'], $b['id']]);
-        $this->patterns = new PatternMatcher(array_column($patterns, 'redirect'));
+        $this->patterns = Redirects::matcher($patterns);
     }
 
     public function find(string $path, ?string $siteId): ?Redirect
@@ -105,12 +112,37 @@ final class RedirectSnapshot implements RedirectStore
 
     public function hasPage(string $path, ?string $siteId): bool
     {
-        $normalized = RedirectPath::normalize($path);
-        if (!isset($this->loadedPaths[$normalized])) {
-            $this->loadPages([$normalized]);
+        return $this->page($path, $siteId) !== null;
+    }
+
+    public function pageStays(string $path, ?string $siteId): bool
+    {
+        $page = $this->page($path, $siteId);
+        if ($page === null) {
+            return false;
+        }
+        if ($page['type'] === Entry::class) {
+            return $page['expiryDate'] === null;
+        }
+        $element = LivePages::at($page['uri'], (int)$page['siteId']);
+
+        return $element !== null && !LivePages::expires($element);
+    }
+
+    public function pathOf(string $url, ?string $siteId): ?string
+    {
+        return Redirects::pathOf($url, $siteId, $this->siteUrls);
+    }
+
+    /** @return array{elementId: int|string, siteId: int|string, uri: string, type: string, expiryDate: string|null}|null */
+    private function page(string $path, ?string $siteId): ?array
+    {
+        $path = RedirectPath::normalize($path);
+        if (!isset($this->loadedPaths[$path])) {
+            $this->loadPages([$path]);
         }
 
-        return isset($this->pages[$this->pageKey($path, $siteId)]);
+        return $this->pages[($siteId ?? $this->primarySiteId) . '|' . ($path === '' ? self::HOME_URI : $path)] ?? null;
     }
 
     /**
@@ -137,7 +169,7 @@ final class RedirectSnapshot implements RedirectStore
 
     /**
      * Live pages at any of these addresses, in any site: the same test as
-     * Elements::getElementByUri() with enabled-only on.
+     * Redirects::store().
      *
      * @param list<string|int> $paths normalized (numeric paths come back as ints from array_keys)
      */
@@ -147,13 +179,17 @@ final class RedirectSnapshot implements RedirectStore
             $this->loadedPaths[(string)$path] = true;
         }
         $uris = array_map(static fn($path): string => (string)$path === '' ? self::HOME_URI : (string)$path, $paths);
+        // As Craft looks up a page, with an index for both.
+        $column = Craft::$app->getDb()->getIsMysql() ? 'es.uri' : 'lower([[es.uri]])';
         foreach (array_chunk($uris, self::CHUNK) as $chunk) {
+            /** @var list<array{elementId: int|string, siteId: int|string, uri: string, type: string, expiryDate: string|null}> $rows */
             $rows = (new Query())
-                ->select(['es.siteId', 'es.uri'])
+                ->select(['es.elementId', 'es.siteId', 'es.uri', 'e.type', 'n.expiryDate'])
                 ->from(['es' => CraftTable::ELEMENTS_SITES])
                 ->innerJoin(['e' => CraftTable::ELEMENTS], '[[e.id]] = [[es.elementId]]')
+                ->leftJoin(['n' => CraftTable::ENTRIES], '[[n.id]] = [[es.elementId]]')
                 ->where([
-                    'es.uri' => $chunk,
+                    $column => $chunk,
                     'es.enabled' => true,
                     'e.enabled' => true,
                     'e.archived' => false,
@@ -162,8 +198,8 @@ final class RedirectSnapshot implements RedirectStore
                     'e.dateDeleted' => null,
                 ])
                 ->all();
-            foreach ($rows as $row) {
-                $this->pages[$row['siteId'] . '|' . mb_strtolower((string)$row['uri'])] = true;
+            foreach (LivePages::filter($rows) as $row) {
+                $this->pages[$row['siteId'] . '|' . mb_strtolower($row['uri'])] = $row;
             }
         }
     }
@@ -208,12 +244,5 @@ final class RedirectSnapshot implements RedirectStore
         }
 
         return $types;
-    }
-
-    private function pageKey(string $path, ?string $siteId): string
-    {
-        $path = RedirectPath::normalize($path);
-
-        return ($siteId ?? $this->primarySiteId) . '|' . ($path === '' ? self::HOME_URI : $path);
     }
 }

@@ -11,10 +11,10 @@ use livehand\seo\engine\Redirect\RedirectPath;
 /**
  * Suggests where a missing address should redirect to.
  *
- * The adapter fetches candidate pages with searchTerms(): pages with the
- * cleaned slug or address, and slugs starting with one of the prefixes,
- * which an index on the slug answers without scanning every page. rank()
- * then orders them:
+ * The adapter fetches candidate pages with searchTerms(), a limited number
+ * for each term, through an index on the address or the slug. The limits
+ * have to be separate: on a blog full of "how-to-…" posts, one limit for
+ * all would leave out the one with the right slug. rank() then orders them:
  *
  *  1. the same address written differently: /About_Us.html → about-us;
  *  2. the same slug elsewhere: /news/2019/launch → blog/launch;
@@ -38,19 +38,20 @@ final class SuggestionFinder
     /** Index pages, which stand for their folder. */
     private const INDEX_NAMES = ['index', 'default', 'home'];
 
-    /** Shortest word worth a prefix lookup. */
-    private const MIN_TOKEN = 4;
-
-    /** Length of the slug prefix looked up, so typos after it still match. */
-    private const SLUG_PREFIX = 3;
+    /** Shortest word worth a lookup. */
+    private const MIN_WORD = 4;
 
     /**
-     * What to look up candidates by: the cleaned address and slug (exact
-     * matches), and slug prefixes: the slug's first letters and its longest
-     * words (at most three), for typos and reordered words;
-     * and the pages further up the path (exact matches, closest first).
+     * What to look up candidates by:
      *
-     * @return array{path: string, slug: string, prefixes: list<string>, parents: list<string>}|null null when there's nothing to look up
+     *  - path: the cleaned address (exact match), and parents, the pages
+     *    further up the path (exact matches, closest first);
+     *  - slug: pages with this slug, and those whose slugs come right before
+     *    and after it in the alphabet, for typos and other endings;
+     *  - words: the slug's longest words (at most three), for pages whose
+     *    slug has them in another order and starts with one of them.
+     *
+     * @return array{path: string, slug: string, words: list<string>, parents: list<string>}|null null when there's nothing to look up
      */
     public static function searchTerms(string $missing): ?array
     {
@@ -59,14 +60,12 @@ final class SuggestionFinder
         if ($slug === '') {
             return null;
         }
-        $tokens = array_filter(explode('-', $slug), static fn(string $t): bool => mb_strlen($t) >= self::MIN_TOKEN && !ctype_digit($t));
-        usort($tokens, static fn(string $a, string $b): int => mb_strlen($b) <=> mb_strlen($a));
-        $prefixes = array_slice($tokens, 0, 3);
-        if (mb_strlen($slug) > self::SLUG_PREFIX) {
-            $prefixes[] = mb_substr($slug, 0, self::SLUG_PREFIX);
-        }
+        $words = array_unique(array_filter(explode('-', $slug), static fn(string $w): bool => mb_strlen($w) >= self::MIN_WORD && !ctype_digit($w)));
+        // Those next to a slug of one word are found anyway.
+        $words = array_diff($words, [$slug]);
+        usort($words, static fn(string $a, string $b): int => mb_strlen($b) <=> mb_strlen($a));
 
-        return ['path' => $path, 'slug' => $slug, 'prefixes' => array_values(array_unique($prefixes)), 'parents' => self::parents($path)];
+        return ['path' => $path, 'slug' => $slug, 'words' => array_slice($words, 0, 3), 'parents' => self::parents($path)];
     }
 
     /**
@@ -181,9 +180,17 @@ final class SuggestionFinder
         return $shared;
     }
 
-    /** 1 minus the edit distance relative to the longer slug. */
+    /** 1 minus the edit distance relative to the longer slug, in letters. */
     private static function editSimilarity(string $a, string $b): float
     {
+        if (preg_match('/[\x80-\xFF]/', $a . $b) === 1) {
+            // levenshtein() compares bytes, and the letters of one alphabet have most of theirs in common.
+            $numbers = array_flip(array_values(array_unique(mb_str_split($a . $b))));
+            [$a, $b] = array_map(static fn(string $slug): string => implode('', array_map(
+                static fn(string $letter): string => chr($numbers[$letter] % 256),
+                mb_str_split($slug),
+            )), [$a, $b]);
+        }
         $longest = max(strlen($a), strlen($b));
         if ($longest === 0) {
             return 0.0;

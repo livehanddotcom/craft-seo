@@ -7,6 +7,7 @@ use craft\db\Query;
 use craft\helpers\App;
 use craft\helpers\Db;
 use craft\helpers\Queue;
+use DateTime;
 use DateTimeInterface;
 use livehand\seo\db\Table;
 use livehand\seo\engine\Sitemap\IndexNow as Protocol;
@@ -33,7 +34,8 @@ use yii\queue\cli\Queue as CliQueue;
  * page for the first time long after it was last edited doesn't count.
  *
  * Only in production, with a valid key. URLs are collected while a request
- * or job runs and sent at its end, in a separate job per site.
+ * or job runs and sent at its end, in a separate job per site. What
+ * IndexNow can't take then is sent again later, together.
  */
 class IndexNow extends Component
 {
@@ -46,6 +48,17 @@ class IndexNow extends Component
     /** Pages whose content last changed longer ago than this aren't sent. */
     public const RECENT_SECONDS = 86400;
 
+    /**
+     * Notices which wait to be sent again are in Table::STATE, each under
+     * this name with its site's ID and a hash of its address. They're due at
+     * their dateUpdated, and as old as their dateCreated.
+     */
+    private const WAITING = 'ping:';
+
+    /** After a failure, wait as long as a notice has waited already, within these limits. Give up after a day. */
+    private const RETRY_SECONDS = [300, 3600];
+    private const GIVE_UP_SECONDS = 86400;
+
     /** Submissions kept in the log. */
     private const LOG_KEEP = 50;
 
@@ -55,6 +68,9 @@ class IndexNow extends Component
     private array $pending = [];
 
     private bool $flushRegistered = false;
+
+    /** IndexNow didn't answer the last request at all. */
+    private bool $isDown = false;
 
     /** The key, from the setting (a key or an environment variable), or null when none or not valid. */
     public function key(): ?string
@@ -162,23 +178,118 @@ class IndexNow extends Component
     }
 
     /**
-     * Sends URLs of one site and logs each request's outcome. Never throws:
-     * a site must keep working whatever the endpoint does.
+     * Sends URLs of one site. Never throws: a site must keep working
+     * whatever the endpoint does.
      *
      * @param list<string> $urls
      */
     public function submit(int $siteId, array $urls): void
     {
+        $missed = $this->send($siteId, $urls);
+        if ($missed === []) {
+            return;
+        }
+        $dates = ['dateCreated' => Db::prepareDateForDb(new DateTime()), 'dateUpdated' => $this->tryAgainIn(0)];
+        foreach ($missed as $url) {
+            Db::upsert(Table::STATE, ['name' => self::WAITING . "{$siteId}:u" . md5($url), 'value' => $url] + $dates, $dates);
+        }
+    }
+
+    /** Sends the notices which are due again, of all sites. */
+    public function submitWaiting(): void
+    {
+        $now = Db::prepareDateForDb(new DateTime());
+        $rows = (new Query())
+            ->select(['id', 'name', 'value', 'dateCreated'])
+            ->from(Table::STATE)
+            ->where(['and', self::isWaiting(), ['<=', 'dateUpdated', $now]])
+            ->orderBy(['id' => SORT_ASC])
+            ->limit(Protocol::MAX_URLS)
+            ->all();
+        $bySite = [];
+        foreach ($rows as $row) {
+            $bySite[(int)explode(':', (string)$row['name'])[1]][] = $row;
+        }
+
+        $this->isDown = false;
+        foreach ($bySite as $siteId => $notices) {
+            $urls = array_map(static fn(array $notice): string => (string)$notice['value'], $notices);
+            $missed = array_fill_keys($this->isDown ? $urls : $this->send($siteId, $urls), true);
+            $done = $again = [];
+            $oldest = 0;
+            foreach ($notices as $notice) {
+                $age = time() - (int)strtotime("{$notice['dateCreated']} UTC");
+                if (isset($missed[$notice['value']]) && $age < self::GIVE_UP_SECONDS) {
+                    $again[] = (int)$notice['id'];
+                    $oldest = max($oldest, $age);
+                } else {
+                    $done[] = (int)$notice['id'];
+                }
+            }
+            // A page can have changed again while this was sent: that's due later.
+            foreach (array_chunk($done, 500) as $ids) {
+                Db::delete(Table::STATE, ['and', ['id' => $ids], ['<=', 'dateUpdated', $now]]);
+            }
+            $next = $again !== [] ? $this->tryAgainIn($oldest) : null;
+            foreach (array_chunk($again, 500) as $ids) {
+                Db::update(Table::STATE, ['dateUpdated' => $next], ['id' => $ids], [], false);
+            }
+        }
+        if (count($rows) === Protocol::MAX_URLS) {
+            Queue::push(new SubmitIndexNow());
+        }
+    }
+
+    /** Queues a job for notices whose job never came (see Schedule::catchUp()). */
+    public function catchUp(): void
+    {
+        $since = Db::prepareDateForDb(new DateTime('-10 minutes'));
+        if ((new Query())->from(Table::STATE)->where(['and', self::isWaiting(), ['<', 'dateUpdated', $since]])->exists()) {
+            Queue::push(new SubmitIndexNow());
+        }
+    }
+
+    /** @return array<int, mixed> */
+    private static function isWaiting(): array
+    {
+        return ['like', 'name', self::WAITING . '%', false];
+    }
+
+    /**
+     * When notices this old are due again, as stored. All which are due in
+     * the same five minutes share a job, however long IndexNow is down.
+     */
+    private function tryAgainIn(int $age): string
+    {
+        [$least, $most] = self::RETRY_SECONDS;
+        $at = (int)(ceil((time() + max($least, min($most, $age))) / $least) * $least);
+        $due = Db::prepareDateForDb(new DateTime("@{$at}"));
+        if (!(new Query())->from(Table::STATE)->where(['and', self::isWaiting(), ['dateUpdated' => $due]])->exists()) {
+            Queue::push(new SubmitIndexNow(), null, $at - time());
+        }
+
+        return (string)$due;
+    }
+
+    /**
+     * Sends URLs of one site and logs each request's outcome.
+     *
+     * @param list<string> $urls
+     * @return list<string> those IndexNow couldn't take now: no answer, too busy, or broken on its side
+     */
+    private function send(int $siteId, array $urls): array
+    {
         $site = Craft::$app->getSites()->getSiteById($siteId, true);
         $key = $this->key();
         if ($site === null || $key === null || !$this->isActive()) {
-            return;
+            return [];
         }
         $baseUrl = $site->getBaseUrl();
         if ($baseUrl === null) {
-            return;
+            return [];
         }
 
+        $missed = [];
         foreach (Protocol::requests($key, Protocol::keyLocation($baseUrl, $key), $urls) as $request) {
             $status = null;
             $message = '';
@@ -197,7 +308,13 @@ class IndexNow extends Component
                 Craft::warning("IndexNow ({$site->handle}): {$message}", __METHOD__);
             }
             $this->log($siteId, $request['urlList'], $status, $ok, $message);
+            $this->isDown = $status === null;
+            if ($status === null || $status === 429 || $status >= 500) {
+                array_push($missed, ...$request['urlList']);
+            }
         }
+
+        return $missed;
     }
 
     /**

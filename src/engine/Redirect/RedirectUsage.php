@@ -9,11 +9,15 @@ namespace livehand\seo\engine\Redirect;
 /** How old a redirect is and when it was last used, for the age-based checks. */
 final readonly class RedirectUsage
 {
-    /** @param int|null $daysSinceLastHit null if it was never used */
+    /**
+     * @param int|null $daysSinceLastHit null if it was never used
+     * @param bool $isComplete whether every use is counted, which a headless front end's aren't
+     */
     public function __construct(
         public int $ageDays,
         public int $hitCount,
         public ?int $daysSinceLastHit,
+        public bool $isComplete = true,
     ) {
     }
 }

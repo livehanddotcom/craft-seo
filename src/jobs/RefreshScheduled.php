@@ -61,9 +61,15 @@ class RefreshScheduled extends BaseJob
             // catches what fails for the whole batch (loading the pages, the
             // final write), so one bad batch can't block every later job.
             try {
-                $plugin->getIndexNow()->collecting(
-                    fn() => $documents->resolveAndStoreMany($documents->findPages($pages)),
-                );
+                $plugin->getIndexNow()->collecting(static function() use ($plugin, $documents, $pages): void {
+                    $elements = $documents->findPages($pages);
+                    $documents->resolveAndStoreMany($elements);
+                    // A page isn't mentioned on others (breadcrumbs, links)
+                    // before visitors can open it, so those follow now.
+                    foreach ($elements as $element) {
+                        $plugin->getDependencies()->handleChanged($element);
+                    }
+                });
             } catch (Throwable $e) {
                 Craft::error('Scheduled SEO refresh failed for a batch of ' . count($pages) . ' pages: ' . $e->getMessage(), 'livehand-seo');
                 Craft::$app->getErrorHandler()->logException($e);

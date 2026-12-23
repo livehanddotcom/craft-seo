@@ -3,6 +3,8 @@
 namespace livehand\seo\controllers;
 
 use Craft;
+use craft\base\Element;
+use craft\base\ElementInterface;
 use craft\helpers\Html;
 use craft\helpers\UrlHelper;
 use craft\models\Site;
@@ -20,6 +22,7 @@ use livehand\seo\engine\Redirect\RedirectPattern;
 use livehand\seo\Plugin;
 use livehand\seo\services\RedirectChecks;
 use livehand\seo\services\RedirectImports;
+use livehand\seo\services\Redirects;
 use yii\web\BadRequestHttpException;
 use yii\web\ForbiddenHttpException;
 use yii\web\NotFoundHttpException;
@@ -118,7 +121,16 @@ class RedirectsController extends Controller
         if ($redirectId !== null) {
             $row = Plugin::getInstance()->getRedirects()->getRow($redirectId) ?? throw new NotFoundHttpException('Redirect not found');
         }
-        $values ??= $row ?? $this->prefill();
+        $isAutomatic = $row !== null && Redirects::isAutomatic($row);
+        $element = $row !== null ? $this->element($row) : null;
+        if ($values === null) {
+            $values = $row ?? $this->prefill();
+            if ($element !== null) {
+                // Where the page is now, unless this person may not know.
+                $uri = $element ? (string)$element->uri : '';
+                $values['destination'] = $uri === Element::HOMEPAGE_URI ? '' : $uri;
+            }
+        }
         [$from, $returnUrl] = $this->returnTo();
 
         $response = $this->asCpScreen()
@@ -134,8 +146,8 @@ class RedirectsController extends Controller
                 'back' => $from === '404s' && is_array($this->request->getParam('back')) ? $this->request->getParam('back') : [],
                 'values' => $values,
                 'errors' => $errors ?? [],
-                'automatic' => $row !== null && $row['elementId'] !== null,
-                'element' => $row !== null ? $this->element($row) : null,
+                'automatic' => $isAutomatic,
+                'element' => $element,
                 'siteOptions' => $this->siteOptions(),
                 'statusOptions' => self::statusOptions(),
                 'canPatterns' => Plugin::getInstance()->hasFeature(Feature::PatternRedirects),
@@ -574,6 +586,7 @@ class RedirectsController extends Controller
      */
     private function present(array $row, ?array $report = null): array
     {
+        $isAutomatic = Redirects::isAutomatic($row);
         $element = $this->element($row);
         $site = $row['siteId'] !== null ? Craft::$app->getSites()->getSiteById((int)$row['siteId']) : null;
 
@@ -583,13 +596,13 @@ class RedirectsController extends Controller
             'source' => $row['matchType'] === MatchType::Exact->value ? '/' . $row['source'] : (string)$row['source'],
             'destination' => match (true) {
                 (int)$row['statusCode'] === 410 => null,
-                $element !== null => $element->getUrl(),
+                $isAutomatic => $element ? $element->getUrl() : null,
                 // Site paths are stored without the slash; "" is the home page.
                 RedirectPath::isAbsolute((string)$row['destination']) => (string)$row['destination'],
                 default => '/' . $row['destination'],
             },
             'element' => $element,
-            'automatic' => $row['elementId'] !== null,
+            'automatic' => $isAutomatic,
             'matchType' => (string)$row['matchType'],
             'matchLabel' => self::matchOptions()[(string)$row['matchType']]['short'] ?? null,
             'priority' => (int)($row['priority'] ?? 0),
@@ -626,15 +639,22 @@ class RedirectsController extends Controller
         return null;
     }
 
-    /** @param array<string, mixed> $row */
-    private function element(array $row): ?\craft\base\ElementInterface
+    /**
+     * The page an automatic redirect leads to.
+     *
+     * @param array<string, mixed> $row
+     * @return ElementInterface|false|null false if this person may not view it, null if it's gone
+     */
+    private function element(array $row): ElementInterface|false|null
     {
         if ($row['elementId'] === null) {
             return null;
         }
         $elements = Craft::$app->getElements();
+        $element = $elements->getElementById((int)$row['elementId'], null, $row['siteId'] !== null ? (int)$row['siteId'] : null);
+        $user = Craft::$app->getUser()->getIdentity();
 
-        return $elements->getElementById((int)$row['elementId'], null, $row['siteId'] !== null ? (int)$row['siteId'] : null);
+        return $element === null || ($user !== null && $elements->canView($element, $user)) ? $element : false;
     }
 
     /** @return list<array{label: string, value: string}> */

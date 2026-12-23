@@ -62,6 +62,29 @@ final class RedirectUrl
     }
 
     /**
+     * The site a full URL belongs to: the one with the longest base URL which
+     * fits, so /de/ beats the root.
+     *
+     * @param array<int|string, string> $sites base URLs by site ID
+     * @return array{0: string, 1: string, 2: string}|null the site's ID, the path there (see relativeTo()) and its base URL
+     */
+    public static function locate(string $url, array $sites): ?array
+    {
+        $best = null;
+        $longest = -1;
+        foreach ($sites as $siteId => $baseUrl) {
+            $path = self::relativeTo($url, $baseUrl);
+            $length = strlen(trim((string)parse_url($baseUrl, PHP_URL_PATH), '/'));
+            if ($path !== null && $length > $longest) {
+                $best = [(string)$siteId, $path, $baseUrl];
+                $longest = $length;
+            }
+        }
+
+        return $best;
+    }
+
+    /**
      * The port, null for the scheme's default (":443" on https, ":80" on http).
      *
      * @param array<string, int|string> $parts parse_url() output

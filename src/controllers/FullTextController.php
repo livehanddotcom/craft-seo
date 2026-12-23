@@ -10,8 +10,8 @@ use craft\elements\Entry;
 use craft\web\Controller;
 use livehand\seo\engine\Redirect\RedirectPath;
 use livehand\seo\engine\Redirect\RedirectUrl;
-use livehand\seo\engine\Checks\CanonicalTarget;
 use livehand\seo\Feature;
+use livehand\seo\helpers\ElementUrls;
 use livehand\seo\helpers\Input;
 use livehand\seo\Plugin;
 use livehand\seo\services\Findings;
@@ -122,12 +122,12 @@ class FullTextController extends Controller
         $site = $sites->getPrimarySite();
         $path = RedirectPath::normalizeKeepCase($address);
         if (RedirectPath::isAbsolute($address)) {
-            $located = CanonicalTarget::locate($address, Findings::siteUrls());
+            $located = RedirectUrl::locate($address, Findings::siteUrls());
             $site = $located !== null ? $sites->getSiteById((int)$located[0]) : null;
             if ($located === null || $site === null) {
                 return null;
             }
-            $path = RedirectPath::normalizeKeepCase((string)RedirectUrl::relativeTo($address, $located[2]));
+            $path = RedirectPath::normalizeKeepCase($located[1]);
         }
         $element = Craft::$app->getElements()->getElementByUri($path === '' ? Element::HOMEPAGE_URI : $path, (int)$site->id, true);
 
@@ -153,7 +153,7 @@ class FullTextController extends Controller
                 }
             }
         }
-        $element = $query?->siteId('*')->unique()->preferSites([Craft::$app->getSites()->getPrimarySite()->id])->uri(':notempty:')->one();
+        $element = $query?->siteId('*')->unique()->preferSites([Craft::$app->getSites()->getPrimarySite()->id])->uri(ElementUrls::PAGES)->one();
 
         return $element instanceof Element ? $element : null;
     }

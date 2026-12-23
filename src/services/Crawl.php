@@ -125,6 +125,23 @@ class Crawl extends Component
         return $hosts;
     }
 
+    /** The main site of the host which was asked. Behind a proxy, the request may not know that it's https. */
+    public function siteAt(Request $request): ?Site
+    {
+        $sites = $this->hostSites();
+        $exact = $sites[strtolower((string)$request->getHostInfo())] ?? null;
+        if ($exact !== null) {
+            return $exact;
+        }
+        foreach ($sites as $origin => $site) {
+            if (strcasecmp((string)parse_url($origin, PHP_URL_HOST), (string)$request->getHostName()) === 0) {
+                return $site;
+            }
+        }
+
+        return null;
+    }
+
     /** A robots.txt in the web root, which the web server serves instead of ours. */
     public function physicalFile(): ?string
     {

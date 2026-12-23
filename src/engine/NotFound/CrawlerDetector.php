@@ -20,6 +20,12 @@ final class CrawlerDetector
     /** Shown for bots that aren't in the registry. */
     public const OTHER = 'Other bot';
 
+    /**
+     * Something in every crawler's name. Nearly all visitors are people, and
+     * stop here before the registry loads.
+     */
+    private const LIKELY = '/bot|crawl|spider|slurp|scrap|fetcher|headless|python-requests|curl\/|wget\/|-user|-index|-training|externalagent/i';
+
     /** @var list<Bot>|null registry bots that fetch pages, most specific token first */
     private static ?array $bots = null;
 
@@ -28,12 +34,10 @@ final class CrawlerDetector
     /** The crawler's name (its robots.txt token), self::OTHER, or null for a person. */
     public static function detect(?string $userAgent): ?string
     {
-        $userAgent = (string)$userAgent;
-        if (trim($userAgent) === '') {
+        if ($userAgent === null || !preg_match(self::LIKELY, $userAgent)) {
             return null;
         }
-        // One pass for every token (most user agents are people's), then
-        // the most specific of those found, as the registry orders them.
+        // One pass for every token, then the most specific of those found.
         if (preg_match_all(self::pattern(), $userAgent, $matches) > 0) {
             $found = array_flip(array_map('strtolower', $matches[1]));
             foreach (self::bots() as $bot) {

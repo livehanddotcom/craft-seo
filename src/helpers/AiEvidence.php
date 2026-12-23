@@ -21,7 +21,7 @@ final class AiEvidence
     public const EXPERIMENTAL = 'experimental';
 
     /** When the levels below were last checked against published sources. */
-    public const REVIEWED = '2026-12-10';
+    public const REVIEWED = '2026-12-23';
 
     /**
      * The feature's level, its label and a one-line reason; null for a
@@ -68,7 +68,7 @@ final class AiEvidence
             'verifiedCrawlers' => [self::DOCUMENTED, Craft::t('livehand-seo', 'Google, Bing and Apple document checking their crawlers by reverse DNS.')],
             'markdown' => [self::EMERGING, Craft::t('livehand-seo', 'Some AI coding agents ask for Markdown versions of pages; AI search and assistants haven’t said they use them.')],
             'llmsTxt' => [self::EXPERIMENTAL, Craft::t('livehand-seo', 'A proposed standard. No major AI product has said it reads llms.txt, and most sites see few or no requests for it.')],
-            'contentSignal' => [self::EXPERIMENTAL, Craft::t('livehand-seo', 'A proposed robots.txt line. Following it is voluntary, and few AI companies have said they do.')],
+            'contentSignal' => [self::EXPERIMENTAL, Craft::t('livehand-seo', 'A proposed robots.txt line. Following it is voluntary, and no major AI company has said it does.')],
         ];
     }
 }

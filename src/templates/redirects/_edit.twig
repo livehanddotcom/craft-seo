@@ -78,7 +78,7 @@
         instructions: 'A path on this site, like `/blog/new-post`, or a full URL starting with https://. The visitor’s query string is added on. For a pattern, this is where the matched parts go (see above).'|t('livehand-seo'),
         id: 'destination',
         name: 'destination',
-        value: automatic and element ? (element.uri == '__home__' ? '' : element.uri) : (values.destination ?? ''),
+        value: values.destination ?? '',
         placeholder: { exact: '/blog/new-post', wildcard: '/blog/*', regex: '/blog/$2' }[matchType] ?? '/blog/new-post',
         errors: errors.destination is defined ? [errors.destination] : [],
         code: true,

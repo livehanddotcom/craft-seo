@@ -6,6 +6,7 @@ use Craft;
 use craft\base\ElementInterface;
 use GraphQL\Deferred;
 use livehand\seo\engine\Document\SeoDocument;
+use livehand\seo\helpers\ElementUrls;
 use livehand\seo\Plugin;
 
 /**
@@ -24,7 +25,7 @@ final class DocumentLoader
     /** The element's document, once its batch loads; null for elements without a page. */
     public static function load(ElementInterface $element): ?Deferred
     {
-        if ($element->id === null || $element->siteId === null || $element->uri === null) {
+        if ($element->id === null || $element->siteId === null || !ElementUrls::isPage($element)) {
             return null;
         }
         self::tagCachedResult();

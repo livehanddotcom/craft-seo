@@ -24,6 +24,8 @@ use livehand\seo\engine\Subject\Overrides;
 use livehand\seo\fields\SeoField;
 use livehand\seo\helpers\Assets;
 use livehand\seo\helpers\Commerce;
+use livehand\seo\helpers\FieldPath;
+use livehand\seo\helpers\Names;
 use livehand\seo\helpers\Sites;
 use livehand\seo\Plugin;
 use yii\base\Component;
@@ -292,7 +294,7 @@ abstract class PluginImport extends Component
         foreach ($layouts as [$label, $layout]) {
             foreach ($layout->getCustomFields() as $field) {
                 if (static::isSourceField($field)) {
-                    $uses[$field->handle] ??= ['handle' => (string)$field->handle, 'name' => (string)$field->name, 'layouts' => []];
+                    $uses[$field->handle] ??= ['handle' => (string)$field->handle, 'name' => Names::field($field), 'layouts' => []];
                     $uses[$field->handle]['layouts'][] = (string)$label;
                 }
             }
@@ -351,15 +353,15 @@ abstract class PluginImport extends Component
      */
     protected function addFieldTo(FieldLayout $layout, ?SeoField &$target): bool
     {
-        $hasOurs = false;
+        $fields = $layout->getCustomFields();
         $theirs = null;
-        foreach ($layout->getCustomFields() as $field) {
-            $hasOurs = $hasOurs || $field instanceof SeoField;
-            if ($theirs === null && static::isSourceField($field)) {
+        foreach ($fields as $field) {
+            if (static::isSourceField($field)) {
                 $theirs = $field;
+                break;
             }
         }
-        if ($theirs === null || $hasOurs) {
+        if ($theirs === null || FieldPath::seo($fields) !== null) {
             return false;
         }
 

@@ -24,11 +24,13 @@ class RobotsController extends Controller
             throw new NotFoundHttpException();
         }
 
-        $site = Craft::$app->getSites()->getCurrentSite();
+        $crawl = Plugin::getInstance()->getCrawl();
+        // If each site of this host is in a folder, Craft takes the request for one to the primary site.
+        $site = $crawl->siteAt($this->request) ?? Craft::$app->getSites()->getCurrentSite();
         $response = $this->response;
         $response->format = Response::FORMAT_RAW;
         $response->getHeaders()->set('Content-Type', 'text/plain; charset=UTF-8');
-        $response->data = Plugin::getInstance()->getCrawl()->robotsTxt($site);
+        $response->data = $crawl->robotsTxt($site);
 
         return $response;
     }

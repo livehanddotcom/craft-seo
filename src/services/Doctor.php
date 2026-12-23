@@ -33,6 +33,7 @@ use livehand\seo\engine\Doctor\SitemapDiagnosis;
 use livehand\seo\engine\Doctor\Transport;
 use livehand\seo\engine\Doctor\Verdict;
 use livehand\seo\engine\SiteFiles\SiteFile;
+use livehand\seo\helpers\ElementUrls;
 use livehand\seo\helpers\HttpTransport;
 use livehand\seo\jobs\RunDoctor;
 use livehand\seo\Plugin;
@@ -582,7 +583,7 @@ class Doctor extends Component
             }
             $settings = $section->getSiteSettings()[$site->id] ?? null;
             if ($settings !== null && $settings->hasUrls) {
-                $add(Entry::find()->sectionId($section->id)->siteId($site->id)->uri(':notempty:')
+                $add(Entry::find()->sectionId($section->id)->siteId($site->id)->uri(ElementUrls::PAGES)
                     ->andWhere(['not', ['elements_sites.uri' => Element::HOMEPAGE_URI]])
                     ->orderBy(['elements.dateUpdated' => SORT_DESC])->one());
             }
@@ -594,7 +595,7 @@ class Doctor extends Component
             }
             $settings = $group->getSiteSettings()[$site->id] ?? null;
             if ($settings !== null && $settings->hasUrls) {
-                $add(Category::find()->groupId($group->id)->siteId($site->id)->uri(':notempty:')
+                $add(Category::find()->groupId($group->id)->siteId($site->id)->uri(ElementUrls::PAGES)
                     ->orderBy(['elements.dateUpdated' => SORT_DESC])->one());
             }
         }
@@ -605,7 +606,7 @@ class Doctor extends Component
                     break 2;
                 }
                 if ($source->hasUrls($group, (int)$site->id)) {
-                    $query = $source->elementType()::find()->siteId($site->id)->uri(':notempty:')
+                    $query = $source->elementType()::find()->siteId($site->id)->uri(ElementUrls::PAGES)
                         ->orderBy(['elements.dateUpdated' => SORT_DESC]);
                     $source->restrictQuery($query, $group->id);
                     $add($query->one());
@@ -626,7 +627,7 @@ class Doctor extends Component
                 break;
             }
             if (is_string($type) && is_subclass_of($type, ElementInterface::class) && $type::hasUris()) {
-                $add($type::find()->siteId($site->id)->uri(':notempty:')->orderBy(['elements.dateUpdated' => SORT_DESC])->one());
+                $add($type::find()->siteId($site->id)->uri(ElementUrls::PAGES)->orderBy(['elements.dateUpdated' => SORT_DESC])->one());
             }
         }
 

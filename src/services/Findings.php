@@ -447,7 +447,6 @@ class Findings extends Component
             // in a few queries rather than a few per URL.
             $store = new RedirectSnapshot(
                 (new Query())->from(Table::REDIRECTS)->where(['enabled' => true])->orderBy(['id' => SORT_ASC])->all(),
-                Redirects::fromRow(...),
             );
             $paths = [];
             foreach ($pages as [, , $canonical]) {
@@ -474,12 +473,12 @@ class Findings extends Component
         }, self::CANONICAL_CACHE_SECONDS, new TagDependency(['tags' => [RedirectChecks::CACHE_TAG, self::CANONICAL_TAG]]));
     }
 
-    /** @return array<int, string> each site's base URL, where it's a full URL */
+    /** @return array<int, string> the base URL of each site visitors can open, where it's a full URL */
     public static function siteUrls(): array
     {
         $urls = [];
-        foreach (Craft::$app->getSites()->getAllSites() as $site) {
-            $url = $site->getBaseUrl();
+        foreach (Craft::$app->getSites()->getAllSites(false) as $site) {
+            $url = $site->hasUrls ? $site->getBaseUrl() : null;
             if ($url !== null && RedirectPath::isAbsolute($url)) {
                 $urls[(int)$site->id] = $url;
             }
@@ -509,6 +508,16 @@ class Findings extends Component
             public function hasPage(string $path, ?string $siteId): bool
             {
                 return $this->store->hasPage($path, $siteId);
+            }
+
+            public function pageStays(string $path, ?string $siteId): bool
+            {
+                return $this->store->pageStays($path, $siteId);
+            }
+
+            public function pathOf(string $url, ?string $siteId): ?string
+            {
+                return $this->store->pathOf($url, $siteId);
             }
         };
     }

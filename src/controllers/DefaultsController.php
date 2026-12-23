@@ -22,6 +22,7 @@ use livehand\seo\engine\Template\SafeTokenEngine;
 use livehand\seo\engine\Template\TemplateSyntaxError;
 use livehand\seo\Feature;
 use livehand\seo\helpers\Assets;
+use livehand\seo\helpers\ElementUrls;
 use livehand\seo\helpers\MappableFields;
 use livehand\seo\helpers\SiteMenu;
 use livehand\seo\helpers\Sites;
@@ -689,7 +690,7 @@ class DefaultsController extends Controller
     }
 
     /** The example, if the person may see it: its fields are shown. */
-    private static function viewableExample(mixed $element): ?Element
+    public static function viewableExample(mixed $element): ?Element
     {
         $user = Craft::$app->getUser()->getIdentity();
 
@@ -749,7 +750,7 @@ class DefaultsController extends Controller
 
         if ($targetType === 'site') {
             $site = Sites::byUid($targetUid) ?? throw new NotFoundHttpException('Site not found');
-            $example = Entry::find()->siteId($site->id)->uri(':notempty:')->orderBy(['elements.dateUpdated' => SORT_DESC])->one();
+            $example = Entry::find()->siteId($site->id)->uri(ElementUrls::PAGES)->orderBy(['elements.dateUpdated' => SORT_DESC])->one();
 
             return [$defaults->builtInSiteDefaults(), self::viewableExample($example)];
         }
@@ -769,7 +770,7 @@ class DefaultsController extends Controller
 
         // The primary site first; another site only when it has none. Two
         // plain queries are much cheaper than one with unique() on big sites.
-        $query->uri(':notempty:')->orderBy(['elements.dateUpdated' => SORT_DESC]);
+        $query->uri(ElementUrls::PAGES)->orderBy(['elements.dateUpdated' => SORT_DESC]);
         $example = (clone $query)->siteId($primary->id)->one() ?? (clone $query)->site('*')->one();
 
         return [$defaults->effectiveSiteDefaults($primary), self::viewableExample($example)];

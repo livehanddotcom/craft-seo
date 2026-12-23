@@ -3,6 +3,8 @@
 namespace livehand\seo\controllers;
 
 use Craft;
+use livehand\seo\helpers\ElementUrls;
+use livehand\seo\helpers\FieldPath;
 use livehand\seo\helpers\Input;
 use craft\elements\Entry;
 use craft\elements\User;
@@ -442,27 +444,28 @@ class SetupController extends Controller
         return $existing;
     }
 
-    /** The most recently updated entry of the type with a URL, preferably on the primary site. */
+    /** The most recently updated entry of the type with a URL, preferably on the primary site. None if the person may not see it. */
     private static function exampleEntry(EntryType $entryType): ?Entry
     {
-        $query = Entry::find()->typeId($entryType->id)->uri(':notempty:')->orderBy(['elements.dateUpdated' => SORT_DESC]);
+        $query = Entry::find()->typeId($entryType->id)->uri(ElementUrls::PAGES)->orderBy(['elements.dateUpdated' => SORT_DESC]);
+        $example = DefaultsController::viewableExample((clone $query)->siteId(Craft::$app->getSites()->getPrimarySite()->id)->one()
+            ?? $query->site('*')->one());
 
-        return (clone $query)->siteId(Craft::$app->getSites()->getPrimarySite()->id)->one()
-            ?? $query->site('*')->one();
+        return $example instanceof Entry ? $example : null;
     }
 
     /**
      * The entry type's plain text fields, as suggestions for the title and
      * description.
      *
-     * @return array<string, string> names, by handle
+     * @return array<string, string> names, by path (see FieldPath)
      */
     private static function textFields(EntryType $entryType): array
     {
         $fields = [];
-        foreach ($entryType->getFieldLayout()->getCustomFields() as $field) {
-            if (($field instanceof PlainText || $field::class === 'craft\\ckeditor\\Field') && $field->handle !== null) {
-                $fields[$field->handle] = Craft::t('site', (string)$field->name);
+        foreach (FieldPath::all($entryType->getFieldLayout()) as $path => [$field, $name]) {
+            if ($field instanceof PlainText || $field::class === 'craft\\ckeditor\\Field') {
+                $fields[$path] = $name;
             }
         }
 

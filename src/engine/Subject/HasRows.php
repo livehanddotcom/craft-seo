@@ -17,6 +17,7 @@ interface HasRows
      * The field's rows, in order, each as plain text by column (a block's
      * sub-field handle, a table's column handle). Missing or empty cells
      * are left out of a row; rows with nothing in them are left out.
+     * The path of a field in a group starts with the group: "details.steps".
      *
      * @param list<string> $columns the columns wanted
      * @return list<array<string, string>>

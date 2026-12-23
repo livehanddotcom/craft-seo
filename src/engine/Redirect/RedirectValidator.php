@@ -38,14 +38,16 @@ final class RedirectValidator
         if (($error = RedirectPath::destinationError($destination)) !== null) {
             $errors['destination'] = $error;
         }
-        if ($errors !== [] || RedirectPath::isAbsolute($destination)) {
+        // A full URL to the site itself can lead back as well.
+        $path = RedirectPath::isAbsolute($destination) ? $store->pathOf($destination, $siteId) : $destination;
+        if ($errors !== [] || $path === null) {
             return $errors;
         }
 
         $from = RedirectPath::normalize($source);
-        if (RedirectPath::normalize($destination) === $from) {
+        if (RedirectPath::normalize($path) === $from) {
             $errors['destination'] = 'A redirect can’t point to its own address.';
-        } elseif (self::leadsBackTo($from, $destination, $siteId, $store)) {
+        } elseif (self::leadsBackTo($from, $path, $siteId, $store)) {
             $errors['destination'] = 'Other redirects lead from this address back to the old one, so visitors would go in a loop.';
         }
 
@@ -95,6 +97,9 @@ final class RedirectValidator
             }
             $next = trim((string)$redirect->destination);
             if (RedirectPath::isAbsolute($next)) {
+                $next = $store->pathOf($next, $siteId);
+            }
+            if ($next === null) {
                 return false;
             }
             $current = RedirectPath::normalize($next);

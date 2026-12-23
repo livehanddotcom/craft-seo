@@ -4,7 +4,8 @@ namespace livehand\seo\subjects;
 
 /**
  * Remembers lookups that many pages share while documents are resolved:
- * a default image (and its transform URL), the page at a parent address.
+ * a default image (and its transform URL), the page at a parent address,
+ * the entry a link leads to.
  * A rebuild resolves thousands of pages with the same few of these.
  *
  * Lives as long as the resolvers (see Documents::forgetResolvers(), which
