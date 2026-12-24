@@ -28,7 +28,7 @@
     },
     noTraining: {
         label: 'Visible, but no training'|t('livehand-seo'),
-        description: 'Can be shown and cited in AI answers, but not used to train AI models. The most common choice.'|t('livehand-seo'),
+        description: 'Can be shown and cited in AI answers, except in the Gemini app, and isn’t used to train AI models. The most common choice.'|t('livehand-seo'),
     },
     blockAi: {
         label: 'Block all AI'|t('livehand-seo'),
@@ -47,7 +47,7 @@
     },
     aiTraining: {
         label: 'AI training'|t('livehand-seo'),
-        instructions: 'Lets AI companies use your content to train their models. Blocking doesn’t affect search or AI answers, and doesn’t remove content collected before.'|t('livehand-seo'),
+        instructions: 'Lets AI companies use your content to train their models. When it’s off, robots.txt says so to every AI company with one shared line, and to the crawlers below by name. Search and AI answers stay the same, except in the Gemini app, which then leaves your content out of its answers too. Content collected before isn’t removed.'|t('livehand-seo'),
     },
 } %}
 
@@ -133,7 +133,7 @@
     </fieldset>
 
     {% for purpose, bots in purposes %}
-        {% set tokens = bots|map(bot => '`' ~ bot.token ~ '`')|join(', ') %}
+        {% set tokens = bots|filter(bot => not bot.shared)|map(bot => '`' ~ bot.token ~ '`')|join(', ') %}
         {{ forms.lightswitchField({
             label: purposeInfo[purpose].label,
             instructions: purposeInfo[purpose].instructions,
@@ -143,6 +143,9 @@
             on: attribute(policy, purpose),
             disabled: readOnly,
         }) }}
+        {% if purpose == 'aiTraining' %}
+            {% include 'livehand-seo/_evidence' with { feature: 'trainingLine' } only %}
+        {% endif %}
     {% endfor %}
 
     {{ forms.lightswitchField({
@@ -198,10 +201,12 @@
                     {% set bot = item.bot %}
                     <tr>
                         <th scope="row"><code>{{ bot.token }}</code></th>
-                        <td>{{ bot.operator }}</td>
+                        <td>{{ bot.operator|t('livehand-seo') }}</td>
                         <td>
                             {{ bot.usedFor|t('livehand-seo') }}
-                            {% if bot.tokenOnly %}
+                            {% if bot.shared %}
+                                <div class="light">{{ 'Not a crawler: one line for every AI company that follows it, also those not listed here.'|t('livehand-seo') }}</div>
+                            {% elseif bot.tokenOnly %}
                                 <div class="light">{{ 'Doesn’t crawl itself: it decides how pages fetched by the operator’s main crawler may be used.'|t('livehand-seo') }}</div>
                             {% endif %}
                             {% if bot.mayIgnoreRobotsTxt %}

@@ -24,7 +24,7 @@ final class CrawlerDetector
      * Something in every crawler's name. Nearly all visitors are people, and
      * stop here before the registry loads.
      */
-    private const LIKELY = '/bot|crawl|spider|slurp|scrap|fetcher|headless|python-requests|curl\/|wget\/|-user|-index|-training|externalagent/i';
+    private const LIKELY = '/bot|crawl|spider|slurp|scrap|fetcher|headless|python-requests|curl\/|wget\/|-user|-index|indexer|-training|externalagent/i';
 
     /** @var list<Bot>|null registry bots that fetch pages, most specific token first */
     private static ?array $bots = null;

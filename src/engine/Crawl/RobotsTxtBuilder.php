@@ -11,16 +11,19 @@ namespace livehand\seo\engine\Crawl;
  *
  * Every crawler may fetch everything by default ("User-agent: *"). Each
  * blocked purpose gets one group listing its bots, so a bot follows only
- * that group. Hand-written rules follow, then the sitemaps.
+ * that group. AI training also gets the line every AI company can follow,
+ * in a group of its own. Hand-written rules follow, then the sitemaps.
  */
 final class RobotsTxtBuilder
 {
     /** Blocked purposes, in output order, with the comment above each group. */
     private const BLOCKED_GROUPS = [
-        'aiTraining' => 'AI training: content may not be used to train AI models.',
+        'aiTraining' => 'AI training crawlers, by name.',
         'aiSearch' => 'AI search: content is left out of AI search indexes.',
         'aiUserFetch' => 'AI assistants: pages are not fetched when a person asks an AI about them.',
     ];
+
+    private const NO_TRAINING_COMMENT = 'AI training: content may not be used to train AI models. This is for every AI company.';
 
     /**
      * @param list<string> $sitemaps absolute sitemap URLs
@@ -54,12 +57,12 @@ final class RobotsTxtBuilder
             if ($policy->allows($purpose)) {
                 continue;
             }
-            $lines = ['# ' . $comment];
-            foreach (BotRegistry::forPurpose($purpose) as $bot) {
-                $lines[] = 'User-agent: ' . $bot->token;
+            $tokens = array_map(static fn(Bot $bot): string => $bot->token, BotRegistry::forPurpose($purpose));
+            if ($purpose === BotPurpose::AiTraining) {
+                $blocks[] = self::blocked(self::NO_TRAINING_COMMENT, [BotRegistry::NO_TRAINING]);
+                $tokens = array_diff($tokens, [BotRegistry::NO_TRAINING]);
             }
-            $lines[] = 'Disallow: /';
-            $blocks[] = implode("\n", $lines);
+            $blocks[] = self::blocked($comment, $tokens);
         }
 
         $extra = self::extraBlock($extraRules);
@@ -72,6 +75,18 @@ final class RobotsTxtBuilder
         }
 
         return implode("\n\n", $blocks) . "\n";
+    }
+
+    /** @param array<int, string> $tokens */
+    private static function blocked(string $comment, array $tokens): string
+    {
+        $lines = ['# ' . $comment];
+        foreach ($tokens as $token) {
+            $lines[] = 'User-agent: ' . $token;
+        }
+        $lines[] = 'Disallow: /';
+
+        return implode("\n", $lines);
     }
 
     /**

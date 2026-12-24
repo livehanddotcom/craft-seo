@@ -6,7 +6,7 @@
 #}
 {% import '_includes/forms.twig' as forms %}
 
-<p>{{ 'For sites in Google News. Lists the articles of the chosen sections first published in the last two days, at {file}, and links it from each site’s sitemap.xml. Articles leave it after two days but stay in the regular sitemap.'|t('livehand-seo', { file: '`sitemaps/news.xml`' }) }}</p>
+<p>{{ 'For sites in Google News. Lists the articles of the chosen sections first published in the last two days, at {file}, and links it from each site’s sitemap.xml. Articles leave it after two days but stay in the regular sitemap.'|t('livehand-seo', { file: '`sitemaps/news.xml`' })|md(inlineOnly=true) }}</p>
 
 {% if sections|length %}
     {# "disabled" goes on each option: the group doesn't pass it on to its checkboxes. #}

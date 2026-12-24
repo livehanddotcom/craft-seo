@@ -15,11 +15,17 @@ namespace livehand\seo\engine\Crawl;
  * - The longest matching Allow or Disallow path wins; on a tie, Allow wins.
  * - "*" in a path matches any characters, a final "$" anchors the end.
  *
+ * Names starting with "__usage_" say how content may be used. Only rules
+ * under the name itself count for them, never the "*" groups, which are
+ * about crawling (draft-kelley-aipref-training-preference-signal).
+ *
  * Used to show what a robots.txt actually does, including hand-written
  * rules and files the plugin didn't generate.
  */
 final class RobotsTxt
 {
+    private const USAGE_PREFIX = '__usage_';
+
     /**
      * @param list<array{agents: list<string>, rules: list<array{allow: bool, path: string}>}> $groups
      * @param list<string> $sitemaps
@@ -141,7 +147,7 @@ final class RobotsTxt
             }
         }
 
-        return $this->namesAgent($token) ? $named : $wildcard;
+        return $this->namesAgent($token) || str_starts_with($token, self::USAGE_PREFIX) ? $named : $wildcard;
     }
 
     private static function matches(string $pattern, string $path): bool

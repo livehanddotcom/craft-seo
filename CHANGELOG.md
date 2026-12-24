@@ -1,5 +1,15 @@
 # Release Notes for LiveHand SEO
 
+## 1.1.0 - 2026-12-24
+
+### Crawlers and AI
+- With **AI training** off, `robots.txt` also has the shared line against AI training, `User-agent: __usage_ai-training`. It's for every AI company that follows it, including those whose training crawler has no name of its own. Anthropic follows it, Microsoft starts on 1 February 2027, and Google and OpenAI have said they will follow it too. If AI training is already off on your site, there's nothing to do.
+- Two crawlers are new under **AI search**: Meta's `Meta-WebIndexer` and DuckDuckGo's `DuckAssistBot`. If you block AI search, `robots.txt` names them too, and AI traffic counts their visits.
+- The **AI training** switch and the **Visible, but no training** preset now say that the Gemini app leaves your content out of its answers too. Google uses one name, `Google-Extended`, for training and for those answers, so this was already the case. Google Search isn't affected.
+
+### Control panel
+- The Google News sitemap screen no longer shows stray marks around `sitemaps/news.xml`.
+
 ## 1.0.2 - 2026-12-23
 
 Fixes only. After the update, the queue refreshes every page's tags, sitemap entry and checks once.

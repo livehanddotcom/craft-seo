@@ -65,6 +65,7 @@ final class AiEvidence
     {
         return [
             'crawlerRules' => [self::DOCUMENTED, Craft::t('livehand-seo', 'AI companies publish their crawlers’ names and say they follow robots.txt.')],
+            'trainingLine' => [self::DOCUMENTED, Craft::t('livehand-seo', 'Anthropic follows the shared line against AI training. Microsoft starts on 1 February 2027, and Google and OpenAI have said they will follow it too.')],
             'verifiedCrawlers' => [self::DOCUMENTED, Craft::t('livehand-seo', 'Google, Bing and Apple document checking their crawlers by reverse DNS.')],
             'markdown' => [self::EMERGING, Craft::t('livehand-seo', 'Some AI coding agents ask for Markdown versions of pages; AI search and assistants haven’t said they use them.')],
             'llmsTxt' => [self::EXPERIMENTAL, Craft::t('livehand-seo', 'A proposed standard. No major AI product has said it reads llms.txt, and most sites see few or no requests for it.')],

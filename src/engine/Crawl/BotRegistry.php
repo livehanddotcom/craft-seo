@@ -13,7 +13,15 @@ namespace livehand\seo\engine\Crawl;
  */
 final class BotRegistry
 {
-    public const VERSION = '2026-12-06';
+    public const VERSION = '2026-12-23';
+
+    /**
+     * The name for robots.txt rules on AI training that every AI company can
+     * follow (draft-kelley-aipref-training-preference-signal). It says how
+     * content may be used, and doesn't stop anyone from fetching it.
+     * A company may put rules for its own crawler first, as Anthropic does.
+     */
+    public const NO_TRAINING = '__usage_ai-training';
 
     /** @var list<Bot>|null */
     private static ?array $bots = null;
@@ -67,6 +75,8 @@ final class BotRegistry
             new Bot('PerplexityBot', 'Perplexity', $aiSearch, 'Perplexity search results'),
             new Bot('Amzn-SearchBot', 'Amazon', $aiSearch, 'Search in Amazon products such as Alexa'),
             new Bot('MistralAI-Index', 'Mistral', $aiSearch, 'Mistral search results'),
+            new Bot('Meta-WebIndexer', 'Meta', $aiSearch, 'Meta AI search results'),
+            new Bot('DuckAssistBot', 'DuckDuckGo', $aiSearch, 'AI answers in DuckDuckGo'),
 
             new Bot('ChatGPT-User', 'OpenAI', $fetch, 'Pages ChatGPT opens for a user', mayIgnoreRobotsTxt: true),
             new Bot('Claude-User', 'Anthropic', $fetch, 'Pages Claude opens for a user'),
@@ -75,6 +85,7 @@ final class BotRegistry
             new Bot('Amzn-User', 'Amazon', $fetch, 'Pages Alexa opens for a user', mayIgnoreRobotsTxt: true),
             new Bot('Meta-ExternalFetcher', 'Meta', $fetch, 'Links Meta AI opens for a user', mayIgnoreRobotsTxt: true),
 
+            new Bot(self::NO_TRAINING, 'Several AI companies', $training, 'Training AI models', tokenOnly: true, shared: true),
             new Bot('GPTBot', 'OpenAI', $training, 'Training OpenAI models'),
             new Bot('ClaudeBot', 'Anthropic', $training, 'Training Anthropic models'),
             new Bot('Google-Extended', 'Google', $training, 'Training Gemini and grounding its answers', tokenOnly: true),

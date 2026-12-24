@@ -19,6 +19,8 @@ final class Bot
      * @param list<string> $verifyHosts the domains the operator says its
      *     crawler's IP addresses reverse-resolve to, for a forward-confirmed
      *     reverse DNS check (BotVerifier); empty when it publishes none
+     * @param bool $shared a token for every company that follows it, instead
+     *     of one operator's (BotRegistry::NO_TRAINING)
      */
     public function __construct(
         public readonly string $token,
@@ -28,6 +30,7 @@ final class Bot
         public readonly bool $tokenOnly = false,
         public readonly bool $mayIgnoreRobotsTxt = false,
         public readonly array $verifyHosts = [],
+        public readonly bool $shared = false,
     ) {
     }
 }

@@ -389,6 +389,17 @@ The plugin serves `/robots.txt`. Under **LiveHand SEO → Crawlers & AI**, choos
 
 Presets cover the common choices, and you can add your own rules; rules before any `User-agent` line are for every crawler. Search engines are always allowed. robots.txt lists the sitemap of every site on the same host. The screen also shows what each known crawler actually gets, and warns when a `robots.txt` file in the web root is served instead.
 
+With **AI training** off, robots.txt names every training crawler on the list, and has the shared line against AI training that Anthropic, Google, Microsoft and OpenAI announced in October 2026:
+
+```
+User-agent: __usage_ai-training
+Disallow: /
+```
+
+It's for every AI company that follows it, including those whose training crawler has no name of its own, such as Microsoft. It's only about how your content is used: it doesn't block crawlers, and changes nothing for search.
+
+One of the names, Google's `Google-Extended`, also covers the answers in the Gemini app, so with AI training off the app doesn't use your content there either. Google Search stays the same, AI Overviews and AI Mode included.
+
 Outside production, robots.txt blocks every crawler and every page is `noindex` (**Block search engines outside production** in the plugin settings). Production is a `CRAFT_ENVIRONMENT` of `production`, `prod` or `live`; set `productionEnvironments` in `config/livehand-seo.php` for other names. With no `CRAFT_ENVIRONMENT` set, the site counts as production, so set one on staging sites. If your site already has its own robots.txt, turn off **robots.txt** in the plugin settings.
 
 ### How well the AI features are backed
@@ -398,6 +409,7 @@ AI search is new and changes fast, and some of what the plugin offers for it is 
 | Feature | Evidence | Why |
 |---|---|---|
 | Rules for AI crawlers (robots.txt) | Documented | AI companies publish their crawlers' names and say they follow robots.txt. |
+| Shared line against AI training (robots.txt) | Documented | Anthropic follows it. Microsoft starts on 1 February 2027, and Google and OpenAI have said they will follow it too. |
 | Real and fake search engine crawlers | Documented | Google, Bing and Apple document checking their crawlers by reverse DNS. |
 | Markdown versions of pages (off by default) | Emerging | Some AI coding agents ask for them; AI search and assistants haven't said they use them. |
 | llms.txt, and llms-full.txt (off by default) | Experimental | A proposed standard. No major AI product has said it reads it, and most sites see few or no requests for it. |
