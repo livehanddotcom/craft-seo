@@ -9,6 +9,7 @@ use craft\feedme\helpers\DataHelper;
 use craft\feedme\Plugin as FeedMe;
 use livehand\seo\engine\Subject\Overrides;
 use livehand\seo\fields\SeoField;
+use livehand\seo\helpers\FieldPath;
 
 /**
  * Feed Me: maps a feed's columns onto each part of the LiveHand SEO field.
@@ -38,8 +39,7 @@ class SeoFieldMapping extends Field implements FieldInterface
     public function parseField(): mixed
     {
         $mapped = is_array($this->fieldInfo['fields'] ?? null) ? $this->fieldInfo['fields'] : [];
-        $current = $this->element?->getFieldValue($this->fieldHandle);
-        $values = ($current instanceof Overrides ? $current : new Overrides())->toArray();
+        $values = $this->current()->toArray();
         $setEmpty = (bool)($this->feed['setEmptyValues'] ?? false);
         $changed = false;
 
@@ -49,7 +49,7 @@ class SeoFieldMapping extends Field implements FieldInterface
                 continue;
             }
             // Not fetchValue(): it splits on "|", which a title may well contain.
-            $raw = DataHelper::fetchSimpleValue($this->feedData, $info);
+            $raw = DataHelper::fetchSimpleValue($this->feedData, ['node' => $this->path($info['node'])] + $info);
             $raw = is_scalar($raw) ? trim((string)$raw) : '';
             if ($raw === '') {
                 if ($setEmpty) {
@@ -72,6 +72,42 @@ class SeoFieldMapping extends Field implements FieldInterface
         }
 
         return $changed ? $values : null;
+    }
+
+    /**
+     * What the field has now. The element is always the page, also for a
+     * field in one of its Content Blocks. A field in a Matrix block has
+     * nothing yet: Feed Me makes new blocks on each import.
+     */
+    private function current(): Overrides
+    {
+        foreach (FieldPath::all($this->element?->getFieldLayout()) as $path => [$field]) {
+            if ($field instanceof SeoField && $field->layoutElement?->uid === $this->field?->layoutElement?->uid) {
+                [$owner] = FieldPath::find($this->element, $path) ?? [null];
+                $value = $owner?->getFieldValue((string)$field->handle);
+
+                return $value instanceof Overrides ? $value : new Overrides();
+            }
+        }
+
+        return new Overrides();
+    }
+
+    /**
+     * Where a column's value is. In a list, such as the blocks of a Matrix
+     * field, that has a number: "blocks/0/title".
+     */
+    private function path(string $column): string
+    {
+        if (!isset($this->feedData[$column])) {
+            foreach (array_keys($this->feedData) as $path) {
+                if (preg_replace('~^\d+/|/\d+(?=/|$)~', '', (string)$path) === $column) {
+                    return (string)$path;
+                }
+            }
+        }
+
+        return $column;
     }
 
     /** yes/no, true/false, 1/0, on/off; anything else isn't a value. */

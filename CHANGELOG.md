@@ -1,5 +1,25 @@
 # Release Notes for LiveHand SEO
 
+## 1.1.1 - 2026-12-26
+
+Fixes only. After the update, the queue refreshes every page's tags, sitemap entry and checks once.
+
+### Tags
+- A description that comes from a rich text or a Shopify product has only the words people read. The code of a script or style sheet and the labels of a form are left out, also if they come from an entry inside a CKEditor field.
+
+### Redirects
+- A visit to an address that's marked as gone (410) is no longer logged as an error. Craft doesn't log a page that isn't found either.
+
+### Doctor
+- If `robots.txt` answers with a 404, the Doctor says which line to look for on nginx. The README has the block to use, under “When another robots.txt is served”.
+
+### Feed Me
+- A feed can fill an SEO field in a Content Block or in the blocks of a Matrix field. Before, such a feed skipped its pages.
+- If a column has several values, the first one counts. Before, the plugin ignored such a column.
+
+### Moving from SEOmatic
+- The import lists the rules you added to SEOmatic's robots.txt. They weren't imported before either, but nothing said so.
+
 ## 1.1.0 - 2026-12-24
 
 ### Crawlers and AI

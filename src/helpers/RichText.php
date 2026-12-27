@@ -15,6 +15,12 @@ use WeakMap;
  */
 final class RichText
 {
+    /** Elements whose content isn't there to be read as text. The full text for AI tools leaves them out as well. */
+    private const NOT_TEXT = '~<(script|style|noscript|template|svg|math|iframe|object|video|audio|canvas|form|button|select|textarea)(?![\w-])[^>]*(?<!/)>.*?</\1\s*>~is';
+
+    /** Opening/closing tags of block elements, plus <br> and <hr>. */
+    private const BLOCK_BOUNDARY = '~</?(?:address|article|aside|blockquote|br|dd|div|dl|dt|figcaption|figure|footer|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|table|td|th|tr|ul)\b[^>]*>~i';
+
     /** @var WeakMap<Stringable, string>|null */
     private static ?WeakMap $html = null;
 
@@ -27,6 +33,18 @@ final class RichText
         self::$html ??= new WeakMap();
 
         return self::$html[$value] ??= Visitor::of($owner->getSite(), static fn(): string => (string)self::ownCopy($owner, $field, $value));
+    }
+
+    /** The words people read, on one line. */
+    public static function text(string $html): string
+    {
+        // strip_tags alone would keep the code of a script, and glue
+        // "<p>One.</p><p>Two</p>" into "One.Two".
+        $html = preg_replace(self::NOT_TEXT, ' ', $html) ?? $html;
+        $text = strip_tags((string)preg_replace(self::BLOCK_BOUNDARY, ' $0', $html));
+        $text = html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+        return trim((string)preg_replace('/\s+/u', ' ', $text));
     }
 
     /**

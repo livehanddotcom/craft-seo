@@ -33,7 +33,7 @@
     <li data-fidelity="{{ note.fidelity.value }}">
         <strong>{{ note.where and not count ? note.where ~ ' · ' }}{{ note.setting }}</strong>:
         {{ note.message }}
-        {% if note.from and not count %}<br><span class="light">{{ fromLabel }} <code>{{ note.from }}</code></span>{% endif %}
+        {% if note.from and not count %}<br><span class="light">{{ fromLabel }} <code{% if "\n" in note.from %} style="display: block; white-space: pre-line;"{% endif %}>{{ note.from }}</code></span>{% endif %}
         {% if count %}<br><span class="light">{{ '{count, plural, =1{1 page} other{# pages}}'|t('livehand-seo', { count: count }) }}{{ examples ? ': ' ~ examples|join(', ') }}{{ count > examples|length ? ', …' }}</span>{% endif %}
     </li>
 {% endmacro %}

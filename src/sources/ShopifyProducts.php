@@ -16,6 +16,7 @@ use livehand\seo\engine\Document\Image;
 use livehand\seo\engine\Schema\PageType;
 use livehand\seo\engine\Schema\StoreOffer;
 use livehand\seo\helpers\Currencies;
+use livehand\seo\helpers\RichText;
 use Throwable;
 
 /**
@@ -224,9 +225,7 @@ final class ShopifyProducts extends PageSource
             return match ($path) {
                 'vendor' => self::text($element->vendor),
                 'productType' => self::text($element->productType),
-                'description' => self::text(trim((string)preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags(
-                    (string)preg_replace('#</(p|div|li|h[1-6])>|<br\s*/?>#i', ' $0', (string)$element->getDescriptionHtml())
-                ), ENT_QUOTES | ENT_HTML5, 'UTF-8')))),
+                'description' => self::text(RichText::text((string)$element->getDescriptionHtml())),
                 'image' => self::firstImage($element)['url'] ?? null,
                 default => null,
             };

@@ -7,6 +7,7 @@ declare(strict_types=1);
 namespace livehand\seo\engine\Import\Seomatic;
 
 use Closure;
+use livehand\seo\engine\Crawl\RobotsTxt;
 use livehand\seo\engine\Document\TwitterCard;
 use livehand\seo\engine\Document\Verification;
 use livehand\seo\engine\Schema\Identity;
@@ -52,6 +53,9 @@ final class SeomaticImporter
         'genericPostalCode', 'genericAddressCountry', 'genericGeoLatitude', 'genericGeoLongitude',
         'localBusinessPriceRange', 'localBusinessOpeningHours',
     ];
+
+    /** What SEOmatic's robots.txt keeps crawlers out of by itself. */
+    private const ROBOTS_DEFAULTS = ['', '/cpresources/', '/vendor/', '/.env', '/cache/'];
 
     private const ADDRESS = [
         'streetAddress' => 'genericStreetAddress',
@@ -184,7 +188,8 @@ final class SeomaticImporter
      * The text files SEOmatic serves (humans.txt, ads.txt, security.txt)
      * per site, where they're plain text once its URL helpers are filled
      * in. An automatic Expires in security.txt is dropped (the adapter
-     * sets one and says so); other Twig is reported.
+     * sets one and says so); other Twig is reported. So are the rules a
+     * site added to its robots.txt, which LiveHand SEO writes itself.
      *
      * @return array<string, array<string, string>>
      */
@@ -198,6 +203,13 @@ final class SeomaticImporter
             }
             foreach ($global->files as $handle => $twig) {
                 $label = $handle . '.txt';
+                if ($handle === 'robots') {
+                    $rules = self::ownRobotsRules($twig);
+                    if ($rules !== '') {
+                        $this->note(Fidelity::Unsupported, self::siteLabel($site), $label, 'LiveHand SEO writes its own. Add the rules you still need under LiveHand → Crawlers & AI.', $rules);
+                    }
+                    continue;
+                }
                 $base = rtrim($site->baseUrl ?? '', '/') . '/';
                 $text = (string)preg_replace_callback(
                     '/\{\{\s*(?:seomatic\.helper\.baseSiteUrl\(\s*([\'"])\/\1\s*\)|url\(\s*([\'"])([^\'"{}]*)\2\s*\))\s*\}\}/',
@@ -221,6 +233,42 @@ final class SeomaticImporter
         }
 
         return $out;
+    }
+
+    /**
+     * The rules a site added to SEOmatic's robots.txt, under the crawlers
+     * they're for. SEOmatic's file has a part per environment. Only the live
+     * one counts: elsewhere LiveHand SEO keeps every crawler out by itself.
+     */
+    private static function ownRobotsRules(string $twig): string
+    {
+        $live = (string)preg_replace('/\{%-?\s*(?:case\s+(?!([\'"])live\1)|default\b).*?(?=\{%-?\s*(?:case|default|endswitch)\b)/s', '', $twig);
+        $lines = [];
+        $agents = [];
+        $lastWasAgent = false;
+        foreach (RobotsTxt::lines($live) as [$key, $value]) {
+            if (preg_match('/^[a-z][a-z-]*$/', $key) !== 1) {
+                continue; // Twig with a colon in it
+            }
+            if ($key === 'sitemap') { // for every crawler; with Twig it's SEOmatic's own
+                array_push($lines, ...(str_contains($value, '{') ? [] : ["Sitemap: {$value}"]));
+                continue;
+            }
+            if ($key === 'user-agent') {
+                $agents = [...($lastWasAgent ? $agents : []), "User-agent: {$value}"];
+                $lastWasAgent = true;
+                continue;
+            }
+            $lastWasAgent = false;
+            if ($key === 'disallow' && in_array($value, self::ROBOTS_DEFAULTS, true)) {
+                continue;
+            }
+            // The crawlers once, above their first rule.
+            array_push($lines, ...$agents, ...[ucfirst($key) . ': ' . $value]);
+            $agents = [];
+        }
+
+        return implode("\n", $lines);
     }
 
     /**

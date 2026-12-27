@@ -25,7 +25,7 @@ final readonly class SeomaticBundle
      * @param array<string, mixed> $sitemap metaSitemapVars
      * @param array<string, mixed> $siteVars metaSiteVars
      * @param array<string, array<string, mixed>> $scripts the tracking scripts of metaContainers, by key (global bundles only)
-     * @param array<string, string> $files the text files SEOmatic serves (humans, ads, security), as Twig, by handle (global bundles only, turned-on ones)
+     * @param array<string, string> $files the text files SEOmatic serves (humans, ads, security, robots), as Twig, by handle (global bundles only, turned-on ones)
      */
     public function __construct(
         public string $type,
@@ -77,7 +77,7 @@ final readonly class SeomaticBundle
         $files = [];
         foreach (self::json(self::json($container)['data'] ?? null) as $handle => $template) {
             $template = self::json($template);
-            if (in_array($handle, ['humans', 'ads', 'security'], true) && ($template['include'] ?? false) === true) {
+            if (in_array($handle, ['humans', 'ads', 'security', 'robots'], true) && ($template['include'] ?? false) === true) {
                 $files[(string)$handle] = self::text($template['templateString'] ?? '');
             }
         }

@@ -108,7 +108,7 @@ class Documents extends Component
      *
      * The test suite fails when the output changes and this wasn't bumped.
      */
-    public const RULES_REVISION = 20;
+    public const RULES_REVISION = 21;
 
     /** Pages queued (see push()) before they're written to Craft's queue, mid-request. */
     private const FLUSH_EVERY = 1000;

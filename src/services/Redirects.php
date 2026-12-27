@@ -30,6 +30,7 @@ use Throwable;
 use WeakMap;
 use yii\base\Component;
 use yii\db\Expression;
+use yii\log\Target;
 use yii\web\HttpException;
 
 /**
@@ -123,6 +124,7 @@ class Redirects extends Component
 
         if ($match->isGone()) {
             $notFound->statusCode = 410;
+            self::keepGoneOutOfLog();
 
             return;
         }
@@ -132,6 +134,20 @@ class Redirects extends Component
         $response->getHeaders()->set('X-Redirect-By', Plugin::getInstance()->productName());
         $response->redirect($url, $match->statusCode);
         Craft::$app->end();
+    }
+
+    /**
+     * Craft doesn't log a 404, but it does log a 410, as an error with its
+     * trace. A page that's gone on purpose is no more of an error, and
+     * crawlers keep asking for it. So where 404s are left out, 410s are too.
+     */
+    private static function keepGoneOutOfLog(): void
+    {
+        foreach (Craft::$app->getLog()->targets as $target) {
+            if ($target instanceof Target && in_array(HttpException::class . ':404', $target->except, true)) {
+                $target->except[] = HttpException::class . ':410';
+            }
+        }
     }
 
     public function match(string $path, int $siteId): ?RedirectMatch

@@ -29,6 +29,7 @@ SEO output is computed when content is saved, not on every page view. A page vie
   - [Importing and exporting](#importing-and-exporting)
   - [Redirect checks](#redirect-checks)
 - [Crawlers and AI](#crawlers-and-ai)
+  - [When another robots.txt is served](#when-another-robotstxt-is-served)
   - [How well the AI features are backed](#how-well-the-ai-features-are-backed)
   - [Robots headers](#robots-headers)
 - [llms.txt](#llmstxt)
@@ -65,7 +66,7 @@ SEO output is computed when content is saved, not on every page view. A page vie
 
 ## Requirements
 
-- Craft CMS 5.6 or later
+- Craft CMS 5.6 or later. For Craft 6, use [version 2](https://github.com/livehanddotcom/craft-seo/tree/2.x#readme), now in beta.
 - PHP 8.2 or later
 - MySQL 8.0.17+, PostgreSQL 13+ or MariaDB 10.4.6+
 - Optional: Craft Commerce 5, for product types and product structured data, and Digital Products 5 on it
@@ -402,6 +403,18 @@ One of the names, Google's `Google-Extended`, also covers the answers in the Gem
 
 Outside production, robots.txt blocks every crawler and every page is `noindex` (**Block search engines outside production** in the plugin settings). Production is a `CRAFT_ENVIRONMENT` of `production`, `prod` or `live`; set `productionEnvironments` in `config/livehand-seo.php` for other names. With no `CRAFT_ENVIRONMENT` set, the site counts as production, so set one on staging sites. If your site already has its own robots.txt, turn off **robots.txt** in the plugin settings.
 
+### When another robots.txt is served
+
+Web servers serve a file before they ask Craft, so a `robots.txt` in the web root replaces the plugin's. Delete it.
+
+On nginx, also look for a `location = /robots.txt` block in the site's configuration. Configurations made for Laravel often have one, such as Laravel Forge's. Without the file, it serves the plugin's rules with the status 404, and crawlers then act as if there were none. Add `try_files` to the block:
+
+```nginx
+location = /robots.txt { try_files $uri /index.php?$query_string; access_log off; log_not_found off; }
+```
+
+The Doctor finds both.
+
 ### How well the AI features are backed
 
 AI search is new and changes fast, and some of what the plugin offers for it is a bet on where it's going. Each AI feature's screen says how well it's backed, and this table is reviewed before each release (last reviewed 2026-12-23). Features move between levels, or are removed, as the evidence changes.
@@ -616,6 +629,7 @@ The import:
 - adds SEOmatic's **additional sitemap URLs** and **additional sitemaps** to each site's custom URLs and other sitemaps. Change frequency and priority aren't kept, since search engines ignore them. URLs with Twig in them, or on another domain, are reported instead.
 - lists the **tracking scripts** SEOmatic adds (Google tag, Tag Manager, Meta Pixel, LinkedIn, HubSpot, Pinterest, Fathom, Matomo, Plausible), with their IDs, the sites that use them, and a snippet to paste into your templates where the provider's code is short and standard. LiveHand SEO doesn't add tracking scripts, so add them before uninstalling SEOmatic. SEOmatic only adds them on live sites by default, so you may not see them locally.
 - adds SEOmatic's **ads.txt**, **security.txt** and **humans.txt**, where turned on there, to LiveHand SEO → Site files, for sites at the root of their domain that don't have them yet. The site URL is filled in where SEOmatic's template asks for it. SEOmatic moves security.txt's expiry forward by itself; the import sets it to a year from now, so renew it before then. Links that aren't https:// are left out of security.txt, and files with other Twig in them (SEOmatic's default humans.txt has some) are reported for you to add by hand.
+- lists the **rules you added to SEOmatic's robots.txt**. LiveHand SEO writes its own robots.txt, so add the ones you still need under LiveHand SEO → Crawlers & AI.
 - adds a **LiveHand SEO** field next to SEOmatic's SEO Settings field in each field layout, and copies each page's SEOmatic values into it in the background: title (with the site name placed as SEOmatic did), description, social title and description, image, canonical URL, robots and sitemap settings. Only values SEOmatic actually used are copied: ones its field enables, and robots and sitemap values only where they differ from the defaults.
 
 SEOmatic stores Twig. The import reads it without running it and turns entry fields, the site name, literals, `~`, `??`/`|default` and a few filters into tokens. Anything else is reported rather than guessed at. Values already set in LiveHand SEO fields and defaults are kept, so running the import twice is safe.
@@ -702,7 +716,7 @@ With [Feed Me](https://plugins.craftcms.com/feed-me), a LiveHand SEO field gets 
 - Only mapped parts change. The others keep what each page already has, so a feed that only brings descriptions leaves titles alone. An empty value keeps what's there too, unless the feed is set to **Set empty values**, which clears it (back to the defaults).
 - **Social image**: an existing image's ID or filename (a URL works too: its filename is used). Images aren't uploaded, so add them to a volume first. One that can't be found is skipped and logged in Feed Me's logs.
 - **Switches**: yes or no (also true/false, 1/0, on/off). Anything else is skipped and logged.
-- Values are taken whole: a `|` in a title isn't read as Feed Me's separator for lists.
+- Values are taken whole: a `|` in a title isn't read as Feed Me's separator for lists. If a column has several values, the first one counts.
 
 Imported pages get their tags, sitemap entries and checks like any saved page.
 

@@ -71,9 +71,6 @@ use Stringable;
  */
 final class ElementSubject implements Subject, HasStoreOffer, HasVideos, HasRows
 {
-    /** Opening/closing tags of block elements, plus <br> and <hr>. */
-    private const BLOCK_BOUNDARY = '~</?(?:address|article|aside|blockquote|br|dd|div|dl|dt|figcaption|figure|footer|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|table|td|th|tr|ul)\b[^>]*>~i';
-
     /** @var array<string, true> dependency keys recorded while resolving; see Dependencies */
     private array $dependencies = [];
 
@@ -557,7 +554,7 @@ final class ElementSubject implements Subject, HasStoreOffer, HasVideos, HasRows
         }
 
         return match (true) {
-            $value instanceof HtmlFieldData => self::text(RichText::html($owner, $field, $value)),
+            $value instanceof HtmlFieldData => RichText::text(RichText::html($owner, $field, $value)),
             $value instanceof DateTimeInterface => match (true) {
                 $field instanceof TimeField, $field instanceof DateField && !$field->showDate => self::time($value),
                 // With a time zone of its own.
@@ -849,16 +846,6 @@ final class ElementSubject implements Subject, HasStoreOffer, HasVideos, HasRows
             return Dates::system($value)->format(DateTimeInterface::ATOM);
         }
 
-        return $value instanceof Stringable ? self::text((string)$value) : null;
-    }
-
-    private static function text(string $html): string
-    {
-        // Block elements and line breaks separate words; strip_tags alone
-        // would glue "<p>One.</p><p>Two</p>" into "One.Two".
-        $text = strip_tags((string)preg_replace(self::BLOCK_BOUNDARY, ' $0', $html));
-        $text = html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8');
-
-        return trim((string)preg_replace('/\s+/u', ' ', $text));
+        return $value instanceof Stringable ? RichText::text((string)$value) : null;
     }
 }
