@@ -1,0 +1,369 @@
+<?php
+
+declare(strict_types=1);
+
+namespace LiveHand\Seo\Publishing;
+
+use LiveHand\Seo\Feature;
+use CraftCms\Cms\Entry\Data\EntryType;
+use CraftCms\Cms\Entry\Elements\Entry;
+use CraftCms\Cms\ProjectConfig\ProjectConfig;
+use CraftCms\Cms\Site\Data\Site;
+use CraftCms\Cms\Site\Sites;
+use LiveHand\Seo\Engine\Crawl\RobotsHeaderRules;
+use LiveHand\Seo\Engine\Resolve\Layer;
+use LiveHand\Seo\Engine\Resolve\LayeredResolver;
+use LiveHand\Seo\Engine\Resolve\Layers\OverridesLayer;
+use LiveHand\Seo\Engine\Resolve\Layers\RobotsRulesLayer;
+use LiveHand\Seo\Engine\Resolve\Layers\StructuredDataLayer;
+use LiveHand\Seo\Engine\Resolve\Layers\SubjectLayer;
+use LiveHand\Seo\Engine\Resolve\Layers\TemplateLayer;
+use LiveHand\Seo\Engine\Schema\EntityTemplate;
+use LiveHand\Seo\Engine\Schema\Identity;
+use LiveHand\Seo\Engine\Schema\JsonLdError;
+use LiveHand\Seo\Engine\Schema\JsonLdTemplate;
+use LiveHand\Seo\Engine\Schema\PageType;
+use LiveHand\Seo\Engine\Schema\SchemaSettings;
+use LiveHand\Seo\Engine\Site\SiteContext;
+use LiveHand\Seo\Engine\Sitemap\SitemapPolicy;
+use LiveHand\Seo\Engine\Template\SafeTokenEngine;
+use LiveHand\Seo\Engine\Template\TemplateSyntaxError;
+use LiveHand\Seo\Plugin;
+use CraftCms\Cms\Element\ElementHelper;
+use LiveHand\Seo\Cp\FindingText;
+use LiveHand\Seo\Engine\Checks\Finding;
+use LiveHand\Seo\Cp\Findings;
+use LiveHand\Seo\Cp\Text;
+use LiveHand\Seo\Engine\Document\SeoDocument;
+use LiveHand\Seo\Engine\Schema\SchemaIssue;
+use LiveHand\Seo\Engine\Schema\SchemaValidator;
+use LiveHand\Seo\Engine\Resolve\DocumentField;
+use LiveHand\Seo\Engine\Resolve\Resolution;
+use LiveHand\Seo\Engine\Resolve\TraceEntry;
+
+/**
+ * Resolves pages with the current settings. Everything which is the same for all
+ * pages of a site or entry type is worked out once, so keep an instance for one
+ * batch of pages and no longer: the next batch may have other settings.
+ */
+final class Documents
+{
+    private const LAYER_SITE_DEFAULTS = 'Site defaults';
+    private ?SafeTokenEngine $tokenEngine = null;
+    /** @var array<int,SiteContext> */
+    private array $contexts = [];
+    /** @var array<int,array{?Identity}> */
+    private array $identities = [];
+    /** @var array<string,array{site: list<Layer>, type: list<Layer>, image: DefaultImage, robots: list<Layer>, schema: ?SchemaSettings}> */
+    private array $layers = [];
+    private ?RobotsHeaderRules $robots = null;
+    public readonly Lookups $lookups;
+
+    public function __construct(public readonly Defaults $defaults = new Defaults())
+    {
+        $this->lookups = new Lookups();
+    }
+
+    public function page(Entry $entry): Page
+    {
+        return new Page($entry, lookups: $this->lookups);
+    }
+
+    public function resolve(Page $page): Resolution
+    {
+        $entry = $page->entry;
+        $site = $entry->getSite();
+
+        return Visitor::of($site, fn () => (new LayeredResolver($this->layers($entry, $entry->getType())))->resolve($page, $this->context($site)));
+    }
+
+    public function context(Site $site): SiteContext
+    {
+        return $this->contexts[$site->id] ??= $this->createContext($site);
+    }
+
+    private function createContext(Site $site): SiteContext
+    {
+        $group = $site->getGroup();
+        $chosen = Plugin::settings()->xDefaultSites[$group->uid] ?? '';
+        // A disabled site has no pages to send anyone to.
+        $target = $chosen && $chosen !== 'none' ? app(Sites::class)->getAllSites(false)->firstWhere('uid', $chosen) : null;
+        $xDefault = $chosen !== 'none' && ($target && $target->groupId === $group->id
+            ? $site->uid === $chosen : (bool)$site->primary);
+
+        return new SiteContext((string)$site->id, $site->handle, $this->defaults->siteName($site),
+            $site->getBaseUrl() ?? '', $site->language, (bool)$site->primary, isXDefault: $xDefault);
+    }
+
+    /**
+     * Only a page's address and whether it may be indexed. No template, image or
+     * structured data can change those, so this needs none of them.
+     */
+    public function indexing(Page $page): SeoDocument
+    {
+        $entry = $page->entry;
+        $defaults = array_filter($this->defaults->typeDefaults($entry), is_bool(...))
+            + array_filter($this->defaults->effectiveSiteDefaults($entry->getSite()), is_bool(...));
+
+        return (new LayeredResolver([
+            new SubjectLayer(),
+            new TemplateLayer('Indexing', [], noindex: $defaults['noindex'] ?? null, nofollow: $defaults['nofollow'] ?? null),
+            new OverridesLayer(),
+            new RobotsRulesLayer($this->robots ??= Rules::robots()),
+        ]))->resolve($page->facts(), $this->context($entry->getSite()))->document;
+    }
+
+    public function isIndexable(Page $page): bool
+    {
+        return SitemapPolicy::rowFor($this->indexing($page), $page->url()) !== null;
+    }
+
+    /** Whether the page is kept out of the sitemap, which says nothing about its tags. */
+    public function isExcluded(Page $page): bool
+    {
+        return $page->overrides()->excludeFromSitemap ?? $this->defaults->excludesFromSitemap($page->entry);
+    }
+
+    /** A page without an entry, except for the robots rules of its address. Use TemplatePages, which keeps the result. */
+    public function templatePage(Site $site, PageSubject $subject): SeoDocument
+    {
+        $defaults = Defaults::layerConfig($this->defaults->effectiveSiteDefaults($site));
+        $layers = [new SubjectLayer(), ...$this->templateLayer(self::LAYER_SITE_DEFAULTS, $defaults),
+            new DefaultImage($defaults[TemplateLayer::IMAGE_KEY])];
+        if (Feature::StructuredData->enabled() && Plugin::settings()->structuredDataEnabled) {
+            $layers[] = new StructuredDataLayer(new SchemaSettings($this->identity($site), PageType::WebPage, null));
+        }
+
+        return (new LayeredResolver($layers))->resolve($subject, $this->context($site))->document;
+    }
+
+    public static function templateUrl(Site $site, string $path): string
+    {
+        return rtrim((string)$site->getBaseUrl(), '/').'/'.ltrim($path, '/');
+    }
+
+    public function identity(Site $site): ?Identity
+    {
+        return ($this->identities[$site->id] ??= [$this->findIdentity($site)])[0];
+    }
+
+    private function findIdentity(Site $site): ?Identity
+    {
+        $config = (array)app(ProjectConfig::class)->get('livehandSeo.identity.'.$site->getGroup()->uid);
+        $config['name'] = $config['displayName'] ?? null;
+
+        return Identity::fromArray($config, isset($config['logo']) ? Page::assetImage($config['logo'], $site) : null);
+    }
+
+    /**
+     * @param bool $isDefaults Only the text and indexing the page would have without values of its own
+     * @return list<Layer>
+     */
+    private function layers(Entry $element, EntryType $type, bool $isDefaults = false): array
+    {
+        $site = $element->getSite();
+        $layers = $this->layers["$site->id:$type->uid"] ??= $this->compile($site, $element, $type);
+        if ($isDefaults) {
+            return [new SubjectLayer(), ...$layers['site'], ...$layers['type'], ...$layers['robots']];
+        }
+        $schema = $layers['schema'];
+        // The only part which can differ between pages of one type: a switch on the page.
+        $paywall = $schema && Feature::ExtendedSchema->enabled() ? $this->defaults->paywall($element) : null;
+        if ($schema && $paywall) {
+            $schema = new SchemaSettings($schema->identity, $schema->pageType, $schema->custom, $schema->entity, $paywall);
+        }
+
+        return [
+            new SubjectLayer(),
+            ...$layers['site'],
+            ...$layers['type'],
+            new OverridesLayer(),
+            $layers['image'],
+            // Per-path robots header rules win over the page's own settings.
+            ...$layers['robots'],
+            ...($schema ? [new StructuredDataLayer($schema)] : []),
+        ];
+    }
+
+    private function compile(Site $site, Entry $element, EntryType $type): array
+    {
+        $siteDefaults = Defaults::layerConfig($this->defaults->effectiveSiteDefaults($site));
+        // The type's defaults with what this site sets differently on top.
+        $typeDefaults = $this->defaults->getEntryTypeDefaults($type->uid, $site->uid);
+        $typeConfig = $typeDefaults === [] ? [] : Defaults::layerConfig($typeDefaults);
+        $this->robots ??= Rules::robots();
+
+        return [
+            'site' => $this->templateLayer(self::LAYER_SITE_DEFAULTS, $siteDefaults),
+            'type' => $this->templateLayer(self::entryTypeLayerName($type), $typeConfig),
+            'image' => new DefaultImage([...($typeConfig[TemplateLayer::IMAGE_KEY] ?? []), ...$siteDefaults[TemplateLayer::IMAGE_KEY]]),
+            'robots' => $this->robots->rules !== [] ? [new RobotsRulesLayer($this->robots)] : [],
+            'schema' => Feature::StructuredData->enabled() && Plugin::settings()->structuredDataEnabled
+                ? $this->schemaSettings($element, $type) : null,
+        ];
+    }
+
+    private function schemaSettings(Entry $element, EntryType $type): SchemaSettings
+    {
+        $site = $element->getSite();
+        $siteDefaults = $this->defaults->getSiteDefaults($site->uid);
+        $typeDefaults = $this->defaults->typeDefaults($element);
+
+        $pageType = PageType::tryFrom((string)($typeDefaults['schemaType'] ?? ''))
+            ?? PageType::tryFrom((string)($siteDefaults['schemaType'] ?? ''))
+            ?? PageType::WebPage;
+
+        $custom = null;
+        $json = $typeDefaults['jsonLd'] ?? null;
+        if (is_string($json) && trim($json) !== '') {
+            try {
+                $custom = JsonLdTemplate::compile($json, $this->tokenEngine ??= new SafeTokenEngine());
+            } catch (JsonLdError $e) {
+                logger()->warning("Skipping custom JSON-LD for \"{$type->name}\": {$e->getMessage()}");
+            }
+        }
+
+        $entity = Feature::ExtendedSchema->enabled() && $pageType->isEntity()
+            ? EntityTemplate::compile($pageType, Defaults::schemaProperties($typeDefaults),
+                $this->tokenEngine ??= new SafeTokenEngine(), Defaults::schemaLists($typeDefaults))
+            : null;
+
+        return new SchemaSettings($this->identity($site), $pageType, $custom, $entity);
+    }
+
+    public static function entryTypeLayerName(EntryType $entryType): string
+    {
+        return 'Entry type defaults: '.Text::name($entryType->name);
+    }
+
+    /**
+     * DefaultImage takes care of the images.
+     *
+     * @return list<TemplateLayer>
+     */
+    private function templateLayer(string $name, array $config): array
+    {
+        unset($config[TemplateLayer::IMAGE_KEY]);
+        if ($config === []) {
+            return [];
+        }
+
+        try {
+            return [TemplateLayer::fromConfig($name, $config, $this->tokenEngine ??= new SafeTokenEngine())];
+        } catch (TemplateSyntaxError $e) {
+            logger()->warning("Skipping \"{$name}\": {$e->getMessage()} in \"{$e->template}\"");
+            return [];
+        }
+    }
+
+    /** The title, description and indexing a page would have without values of its own. */
+    public function defaults(Page $page): Resolution
+    {
+        $entry = $page->entry;
+        $site = $entry->getSite();
+
+        return Visitor::of($site, fn () => (new LayeredResolver($this->layers($entry, $entry->getType(), isDefaults: true)))
+            ->resolve($page, $this->context($site)));
+    }
+
+    public function preview(Entry $element): array
+    {
+        $type = $element->getType();
+        // It loads each field, block and image once, whoever asks.
+        $page = $this->page($element);
+        $site = $this->context($element->getSite());
+        $full = $this->resolve($page);
+        $base = $this->defaults($page);
+        $defaults = $base->document;
+
+        // Where each defaults layer is edited, for "Change this default" links.
+        $editUrls = [self::LAYER_SITE_DEFAULTS => 'livehand/seo/defaults/sites/' . $element->getSite()->handle];
+        $editUrls[self::entryTypeLayerName($type)] = 'livehand/seo/defaults/entry-types/' . $type->id;
+
+        $trace = [];
+        foreach ([
+            'title' => DocumentField::Title,
+            'description' => DocumentField::Description,
+            'ogTitle' => DocumentField::OgTitle,
+            'ogDescription' => DocumentField::OgDescription,
+            'canonical' => DocumentField::Canonical,
+            'robots' => DocumentField::Robots,
+        ] as $key => $field) {
+            $trace[$key] = array_map(
+                static fn(TraceEntry $entry): array => $entry->toArray() + ['editUrl' => $editUrls[$entry->layer] ?? null],
+                $full->trace->entries($field),
+            );
+        }
+
+        return [
+            'defaults' => [
+                'title' => $defaults->title,
+                'description' => $defaults->description,
+                // Social values a defaults layer set explicitly. Null means
+                // "falls back to the page title/description", which the
+                // preview then takes from the (possibly overridden) inputs.
+                'ogTitle' => $base->trace->winner(DocumentField::OgTitle) !== null ? $defaults->openGraph?->title : null,
+                'ogDescription' => $base->trace->winner(DocumentField::OgDescription) !== null ? $defaults->openGraph?->description : null,
+                'noindex' => !$defaults->robots->index,
+                'nofollow' => !$defaults->robots->follow,
+                'excludeFromSitemap' => $this->defaults->excludesFromSitemap($element),
+            ],
+            // New entries have a temporary slug until first saved; show the
+            // site's address rather than "/blog/__temp_…".
+            'url' => ElementHelper::isTempSlug($element->slug) ? ($site->baseUrl ?: null) : $element->getUrl(),
+            'siteName' => $site->name,
+            'image' => $full->document->openGraph?->image?->url,
+            'trace' => $trace,
+            'schema' => $this->schemaSummary($full->document),
+            'findings' => Feature::LocalChecks->enabled() ? $this->presentFindings($full, $page) : [],
+        ];
+    }
+
+    private function presentFindings(Resolution $full, Page $page): array
+    {
+        $element = $page->entry;
+        $altGaps = Visitor::of($element->getSite(), $page->altGaps(...));
+
+        return array_map(
+            static fn(Finding $finding): array => FindingText::present($finding->toArray()),
+            app(Findings::class)->forPage($full, $element->getUrl(), $element->siteId, $element->getCanonicalId(), $altGaps),
+        );
+    }
+
+    /**
+     * What a page's structured data contains, and what Google's rules say
+     * about it. Null when structured data is turned off.
+     *
+     * @return array{types: list<string>, issues: list<array{type: string, path: string, severity: string, message: string}>, json: string}|null
+     */
+    public function schemaSummary(SeoDocument $document): ?array
+    {
+        if (!Feature::StructuredData->enabled() || !Plugin::settings()->structuredDataEnabled) {
+            return null;
+        }
+
+        $types = [];
+        foreach ($document->jsonLd as $node) {
+            $type = $node['@type'] ?? null;
+            foreach (is_array($type) ? $type : [$type] as $t) {
+                if (is_string($t) && $t !== 'ImageObject' && !in_array($t, $types, true)) {
+                    $types[] = $t;
+                }
+            }
+        }
+
+        return [
+            'types' => $types,
+            'issues' => array_map(static fn(SchemaIssue $issue): array => [
+                'type' => $issue->type,
+                'path' => $issue->path,
+                'severity' => $issue->severity->value,
+                'message' => $issue->message,
+            ], SchemaValidator::validate($document->jsonLd)),
+            'json' => (string)json_encode(
+                ['@context' => 'https://schema.org', '@graph' => $document->jsonLd],
+                JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE,
+            ),
+        ];
+    }
+}

@@ -1,0 +1,11 @@
+{#
+    Above the field's inputs: what the checks find on this page, and where its
+    defaults are. Variables: findings, defaultsUrl (null if this user can't
+    see them), allowAdminChanges (the defaults are view-only without).
+#}
+<div class="lh-seo-field-top">
+    <div data-why="issues">{% include 'livehand-seo/_field/_issues' with { findings: findings } only %}</div>
+    {% if defaultsUrl %}
+        <a href="{{ cpUrl(defaultsUrl) }}">{{ allowAdminChanges ? 'Edit the defaults for this entry type'|t('livehand-seo') : 'See the defaults for this entry type'|t('livehand-seo') }}</a>
+    {% endif %}
+</div>

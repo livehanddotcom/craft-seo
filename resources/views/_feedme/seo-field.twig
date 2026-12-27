@@ -1,0 +1,77 @@
+{#
+    Feed Me's mapping for a LiveHand SEO field: a row per part of the field.
+    Rendered by Feed Me, with its variables (name, handle, field, feed,
+    feedData, parentPath inside Matrix). Parts left unmapped keep what each
+    page has.
+#}
+{% set prefixPath = parentPath is defined ? parentPath : [handle] %}
+{% set flagParts = ['noindex', 'nofollow', 'excludeFromSitemap'] %}
+
+<tr class="complex-field complex-field-header">
+    <td class="col-field" colspan="3">
+        <div class="field">
+            <div class="heading">
+                <label>{{ name }}</label>
+                <div class="instructions">
+                    <p>{{ 'Only the parts you map change; the others keep what each page has. Social image: an existing image’s ID or filename. Switches: yes or no.'|t('livehand-seo') }}</p>
+                </div>
+            </div>
+            <div class="additional-mapping-fields">
+                {% namespace 'fieldMapping[' ~ prefixPath|join('][') ~ ']' %}
+                    <input type="hidden" name="field" value="{{ className(field) }}">
+                {% endnamespace %}
+            </div>
+        </div>
+    </td>
+</tr>
+
+{# The same parts, in the same order, as SeoFieldMapping. #}
+{% set parts = {
+    title: 'SEO title'|t('livehand-seo'),
+    description: 'SEO description'|t('livehand-seo'),
+    canonical: 'Canonical URL'|t('livehand-seo'),
+    ogTitle: 'Social title'|t('livehand-seo'),
+    ogDescription: 'Social description'|t('livehand-seo'),
+    ogImageRef: 'Social image'|t('livehand-seo'),
+    noindex: 'Hide from search engines (noindex)'|t('livehand-seo'),
+    nofollow: 'Don’t follow links (nofollow)'|t('livehand-seo'),
+    excludeFromSitemap: 'Leave out of the sitemap'|t('livehand-seo'),
+} %}
+{% for key, label in parts %}
+    {% set path = prefixPath|merge(['fields', key]) %}
+    {% set default = key in flagParts ? {
+        type: 'select',
+        options: [
+            { value: '', label: 'Keep each page’s value'|t('livehand-seo') },
+            { value: 'yes', label: 'Yes'|t('livehand-seo') },
+            { value: 'no', label: 'No'|t('livehand-seo') },
+        ],
+    } : { type: 'text' } %}
+
+    {% set input = 'fieldMapping[' ~ path|join('][') ~ ']' %}
+    {% set saved = hash_get(feed.fieldMapping, path|join('.')) ?? {} %}
+    <tr>
+        <td class="col-field">{{ label }}</td>
+        <td class="col-map">
+            <select name="{{ input }}[node]" class="selectize fullwidth" aria-label="{{ label }}">
+                {% for option in feedData %}
+                    <option value="{{ option.value }}"{% if option.value == (saved.node ?? 'noimport') %} selected{% endif %}>{{ option.label }}</option>
+                {% endfor %}
+            </select>
+        </td>
+        <td class="col-default">
+            {% set caption = 'Default for {label}'|t('livehand-seo', {label: label}) %}
+            {% if default.type == 'select' %}
+                <craft-select>
+                    <select slot="input" name="{{ input }}[default]" aria-label="{{ caption }}">
+                        {% for option in default.options %}
+                            <option value="{{ option.value }}"{% if option.value == (saved.default ?? '') %} selected{% endif %}>{{ option.label }}</option>
+                        {% endfor %}
+                    </select>
+                </craft-select>
+            {% else %}
+                <input class="text fullwidth" name="{{ input }}[default]" aria-label="{{ caption }}" value="{{ saved.default ?? '' }}">
+            {% endif %}
+        </td>
+    </tr>
+{% endfor %}

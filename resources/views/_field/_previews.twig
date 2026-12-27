@@ -1,0 +1,39 @@
+{#
+    How the page looks in search results and when it's shared. The element's
+    script (web/assets/field) keeps this and the length meters in step with
+    what the editor types.
+
+    Variables: preview (Documents::preview()), handle (of the field), page.
+#}
+<livehand-seo-field data-handle="{{ handle }}" data-preview="{{ preview|json_encode }}" data-element="{{ page }}">
+    <div class="lh-seo-previews">
+        <section class="lh-seo-preview lh-seo-preview--serp" aria-label="{{ 'Search result preview'|t('livehand-seo') }}">
+            <p class="lh-seo-preview__heading" aria-hidden="true">{{ 'Search result'|t('livehand-seo') }}</p>
+            <p class="lh-seo-badge" data-preview="noindex" hidden>{{ 'Hidden from search engines'|t('livehand-seo') }}</p>
+            <div class="lh-seo-serp">
+                <div class="lh-seo-serp__site" data-preview="site"></div>
+                <div class="lh-seo-serp__url" data-preview="url"></div>
+                <div class="lh-seo-serp__title" data-preview="title"></div>
+                <div class="lh-seo-serp__description" data-preview="description"></div>
+            </div>
+        </section>
+
+        <details class="lh-seo-preview lh-seo-preview--social">
+            <summary class="lh-seo-preview__heading">{{ 'Social share preview'|t('livehand-seo') }}</summary>
+            <div class="lh-seo-card">
+                <div class="lh-seo-card__image" data-preview-image>
+                    {% if preview.image %}
+                        <img src="{{ preview.image }}" alt="" width="1200" height="630" loading="lazy">
+                    {% else %}
+                        <span>{{ 'No social image'|t('livehand-seo') }}</span>
+                    {% endif %}
+                </div>
+                <div class="lh-seo-card__body">
+                    <div class="lh-seo-card__host">{{ preview.url ? preview.url|split('/')[2] ?? '' : preview.siteName }}</div>
+                    <div class="lh-seo-card__title" data-preview="og-title"></div>
+                    <div class="lh-seo-card__description" data-preview="og-description"></div>
+                </div>
+            </div>
+        </details>
+    </div>
+</livehand-seo-field>

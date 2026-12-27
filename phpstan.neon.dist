@@ -1,0 +1,13 @@
+parameters:
+    level: 5
+    stubFiles:
+        - phpstan/craft-request.stub
+    scanFiles:
+        - phpstan/feed-me.php
+    paths:
+        - src
+        - database/migrations
+        - routes
+    excludePaths:
+        analyse:
+            - src/Engine

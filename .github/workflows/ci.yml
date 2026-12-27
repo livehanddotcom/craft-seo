@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: ['1.x', '2.x']
+    branches: ['2.x']
   pull_request:
 
 permissions:
@@ -13,27 +13,77 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  lint:
-    name: Lint (PHP ${{ matrix.php }})
+  craft:
+    name: Craft 6 / PHP 8.5 / ${{ matrix.image }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        php: ['8.2', '8.3', '8.4', '8.5']
+        include:
+          - driver: mysql
+            image: mysql:8.0
+            port: 3306
+          - driver: mysql
+            image: mysql:8.4
+            port: 3306
+          - driver: pgsql
+            image: postgres:16
+            port: 5432
+    services:
+      database:
+        image: ${{ matrix.image }}
+        env:
+          MYSQL_ROOT_PASSWORD: test
+          MYSQL_USER: craft
+          MYSQL_PASSWORD: test
+          MYSQL_DATABASE: craft
+          POSTGRES_USER: craft
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: craft
+        ports:
+          - ${{ matrix.port }}:${{ matrix.port }}
+    env:
+      DB_CONNECTION: ${{ matrix.driver }}
+      DB_PORT: ${{ matrix.port }}
+      DB_HOST: 127.0.0.1
+      DB_USERNAME: craft
+      DB_PASSWORD: test
+      DB_DATABASE: craft
+      CACHE_STORE: file
+      SESSION_DRIVER: file
+      APP_ENV: testing
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
+        with:
+          path: plugin
+          persist-credentials: false
       - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
         with:
-          php-version: ${{ matrix.php }}
+          php-version: '8.5'
+          extensions: intl, mbstring, bcmath, gd, pdo_mysql, pdo_pgsql
+          tools: composer:v2, phpstan:2
           coverage: none
-
-      - name: Syntax check
-        run: find src -name '*.php' -print0 | xargs -0 -n1 -P4 php -l > /dev/null
-
-      - name: Validate composer.json
-        if: matrix.php == '8.2'
-        run: composer validate --no-check-publish --no-check-lock
+      - name: Validate plugin
+        working-directory: plugin
+        run: |
+          composer validate --no-check-publish --no-check-lock
+          find src database routes bin -name '*.php' -print0 | xargs -0 -n1 php -l > /dev/null
+      - name: Install Craft and exercise plugin migrations
+        run: |
+          composer create-project craftcms/craft site '^6.0@beta' --no-install --no-scripts --no-interaction
+          cd site
+          cp .env.example .env
+          composer config repositories.livehand '{"type":"path","url":"../plugin","options":{"versions":{"livehand/craft-seo":"2.x-dev"}}}'
+          composer require livehand/craft-seo:2.x-dev --no-update
+          composer install --no-interaction --prefer-dist
+          php artisan key:generate
+          php craft install --username=admin --email=ci@example.test --password="$(openssl rand -hex 20)" --siteName=Test --siteUrl=http://localhost/ --language=en-US --timezone=UTC -n
+          php craft plugin:install livehand-seo -n
+          php craft plugin:uninstall livehand-seo -n
+          php craft plugin:install livehand-seo -n
+      - name: PHPStan
+        working-directory: plugin
+        run: phpstan analyse --autoload-file=../site/vendor/autoload.php --memory-limit=1G --no-progress
 
   engine-copy:
     name: Engine copy is current
@@ -60,5 +110,5 @@ jobs:
           path: engine-php
           persist-credentials: false
 
-      - name: Compare src/engine with the engine repository
+      - name: Compare src/Engine with the engine repository
         run: craft/bin/sync-engine.sh --check

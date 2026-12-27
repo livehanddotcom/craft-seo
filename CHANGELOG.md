@@ -1,5 +1,39 @@
 # Release Notes for LiveHand SEO
 
+## 2.0.0-beta.1 - 2026-12-26
+
+The first version for Craft 6. Like Craft 6, it's a beta, so try it on a copy of your site first. It needs Craft 6.0.0-beta.6 or later and PHP 8.5. On Craft 5, stay on 1.x.
+
+It does everything 1.1.0 does, except for a few integrations that will follow. This is new:
+
+### Upgrading
+- Your settings, SEO values, redirects, 404s and reports come along. The steps are in the README, under “Upgrading from Craft 5”.
+- Your 1.x license covers this version too, if your site updates while its year of updates is running.
+- If a category group's SEO defaults still need an entry type, the upgrade stops and says so. Nothing gets lost.
+- Your Feed Me feeds keep working, with Feed Me 6.19 or later. They can now also fill an SEO field in a Content Block or in the blocks of a Matrix field.
+- Commerce, Digital Products, Calendar, Campaign, Shopify, Neo and Blitz will follow in later 2.x versions. Your settings for them stay in project config.
+
+### Speed
+- The plugin does less work on each page view and each save. A page with an entry takes one database lookup, other pages none.
+- A page's tags, sitemap entry and text for AI tools are stored together.
+- An edit is right on the next visit, also without a queue worker. If the stored tags are older than the entry, that visit makes new ones.
+
+### Control panel
+- The screens and the SEO field are made for Craft 6's new control panel, in light and dark.
+
+### Tags
+- Craft's generated fields work as tokens, so a title or description can have logic written in Twig.
+- A description that comes from a rich text has only the words people read. The code of a script or style sheet and the labels of a form are left out.
+
+### Moving from SEOmatic
+- The import lists the rules you added to SEOmatic's robots.txt, so you can add the ones you still need.
+
+### For developers
+- `APP_ENV` says whether the site is in production, instead of `CRAFT_ENVIRONMENT`. Set it on every server: without it, a staging site counts as production.
+- If you've added a route for `/robots.txt`, `/sitemap.xml` or another file of the plugin, your route always answers.
+- Pages carry cache tags for Craft's HTTP cache package, which isn't released yet. For other caches, listen for `PagesChangedEvent`.
+- On a live site, set up cron and a queue worker, as Craft 6 recommends. Without them, some background work waits until someone uses the control panel or visits the site. The Doctor says when Craft's scheduler isn't running.
+
 ## 1.1.0 - 2026-12-24
 
 ### Crawlers and AI

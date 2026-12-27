@@ -1,0 +1,191 @@
+{% macro field(c, input) %}
+    <div class="field" {% if c.id ?? null %}id="{{ c.id }}-field"{% endif %}>
+        <div class="heading"><label {% if c.id ?? null %}for="{{ c.id }}"{% endif %}>{{ c.label }}</label></div>
+        {% if c.instructions ?? null %}<div class="instructions" {% if c.id ?? null %}id="{{ c.id }}-help"{% endif %}>{{ c.instructions|md }}</div>{% endif %}
+        <div class="input">{{ input }} {{ c.unit ?? '' }}</div>
+        {% if c.tip ?? null %}{{ _self.note(c.tip, 'light') }}{% endif %}
+        {% if c.warning ?? null %}{{ _self.note(c.warning, 'warning') }}{% endif %}
+        {% for error in c.errors ?? [] %}<p class="error">{{ error }}</p>{% endfor %}
+    </div>
+{% endmacro %}
+
+{# Markdown, as in Craft’s own fields. Plain text is escaped first; HTML marked as safe stays HTML. #}
+{% macro note(text, class) %}
+    {% set safe %}{{ text }}{% endset %}
+    <p class="{{ class }}">{{ safe|md(flavor='pre-encoded', inlineOnly=true) }}</p>
+{% endmacro %}
+
+{% macro attributes(c) %}
+    {% if c.id ?? null %}id="{{ c.id }}"{% endif %} {% if c.name ?? null %}name="{{ c.name }}"{% endif %}
+    {% for key,value in c.inputAttributes.data ?? {} %} data-{{ key }}="{{ value }}"{% endfor %}
+    {% for key,value in c.inputAttributes.aria ?? {} %} aria-{{ key }}="{{ value }}"{% endfor %}
+    {% for key,value in c.inputAttributes ?? {} %}{% if key starts with 'data-' or key starts with 'aria-' %} {{ key }}="{{ value }}"{% endif %}{% endfor %}
+    {% if c.labelledBy ?? null %}aria-labelledby="{{ c.labelledBy }}"{% endif %}
+    {% if c.describedBy ?? null %}aria-describedby="{{ c.describedBy }}"{% endif %}
+    {% if c.instructions ?? null %}aria-describedby="{{ c.id }}-help"{% endif %}
+    {% if c.disabled ?? false %}disabled{% endif %}
+    {% for key, value in c.data ?? {} %} data-{{ key }}="{{ value }}"{% endfor %}
+{% endmacro %}
+
+{% macro lightswitchField(c) %}
+    {% set input %}
+        <input type="hidden" name="{{ c.name }}" value="0"{% if c.disabled ?? false %} disabled{% endif %}>
+        <input type="checkbox" role="switch" {{ _self.attributes(c) }} value="1"{% if c.on %} checked{% endif %}
+            {% if c.toggle ?? null %}data-lh-toggle="{{ c.toggle }}" aria-controls="{{ c.toggle }}"{% endif %}>
+    {% endset %}
+    {{ _self.field(c, input) }}
+{% endmacro %}
+
+{% macro text(c) %}
+        <input class="text {{ (c.class ?? []) is iterable ? (c.class ?? [])|join(' ') : c.class }}" type="{{ c.type ?? 'text' }}" {{ _self.attributes(c) }} value="{{ c.value ?? '' }}"
+            {% for key in ['size','min','max','maxlength','placeholder'] %}{% if attribute(c,key) is defined %} {{ key }}="{{ attribute(c,key) }}"{% endif %}{% endfor %}>
+{% endmacro %}
+
+{% macro textField(c) %}
+    {{ _self.field(c, _self.text(c)) }}
+{% endmacro %}
+
+{% macro select(c) %}
+        <select {{ _self.attributes(c) }}>
+            {% for key, option in c.options %}
+                {% if option.optgroup is defined %}
+                    <optgroup label="{{ option.optgroup }}">
+                {% else %}
+                {% set value = option.value ?? key %}
+                <option value="{{ value }}"{% if value == (c.value ?? '') %} selected{% endif %}>{{ option.label ?? option }}</option>
+            {% endif %}
+            {% endfor %}
+        </select>
+{% endmacro %}
+
+{% macro selectField(c) %}
+    {{ _self.field(c, _self.select(c)) }}
+{% endmacro %}
+
+{% macro elementSelectField(c) %}
+    {{ livehandSeoAssetSelect(c) }}
+{% endmacro %}
+
+{% macro checkbox(c) %}
+    <label><input type="checkbox" name="{{ c.name }}" value="{{ c.value ?? 1 }}"{% if c.id ?? null %} id="{{ c.id }}"{% endif %}{% if c.checked ?? false %} checked{% endif %}{% if c.disabled ?? false %} disabled{% endif %}> {{ c.label }}</label>
+{% endmacro %}
+
+{% macro textarea(c) %}
+        <textarea class="text fullwidth {{ (c.class ?? []) is iterable ? (c.class ?? [])|join(' ') : c.class }}" {{ _self.attributes(c) }} rows="{{ c.rows ?? 3 }}" placeholder="{{ c.placeholder ?? '' }}">{{ c.value ?? '' }}</textarea>
+{% endmacro %}
+
+{% macro textareaField(c) %}
+    {{ _self.field(c, _self.textarea(c)) }}
+{% endmacro %}
+
+{% macro checkboxSelectField(c) %}
+    {% set input %}
+        <div id="{{ c.id }}">
+            {% if c.showAllOption ?? false %}
+                <label><input type="checkbox" {% if c.disabled ?? false %}disabled{% endif %} onchange="this.closest('div').querySelectorAll('input[name]').forEach(el => el.checked = this.checked)"> {{ 'All'|t('app') }}</label>
+            {% endif %}
+            {% for key, option in c.options %}
+                {% set value = option.value ?? key %}
+                <div>{{ _self.checkbox({name:c.name ~ '[]', value:value, label:option.label ?? option, checked:value in (c.values ?? []), disabled:c.disabled ?? false}) }}</div>
+            {% endfor %}
+        </div>
+    {% endset %}
+    {{ _self.field(c,input) }}
+{% endmacro %}
+
+{% macro tableRow(c, row, key) %}
+    <tr {% if not c.static and (c.allowReorder ?? false) %}draggable="true"{% endif %}>
+        {% for handle,col in c.cols %}
+            {% set name = c.name ~ '[' ~ key ~ '][' ~ handle ~ ']' %}
+            {% set config = {name:name, value:row[handle] ?? '', disabled:c.static, inputAttributes:{aria:{label:col.heading}}} %}
+            {% if col.type == 'heading' %}
+                <th scope="row">{{ row[handle] ?? '' }}{% if row.countLabel ?? null %}<div class="light smalltext">{{ row.countLabel }}</div>{% endif %}</th>
+            {% else %}
+                <td>
+                {% if col.type == 'select' %}
+                    {{ _self.select(config|merge({options:col.options})) }}
+                {% elseif col.type == 'lightswitch' %}
+                    <input type="hidden" name="{{ name }}" value="0" {% if c.static %}disabled{% endif %}>
+                    <input type="checkbox" role="switch" {{ _self.attributes(config) }} value="1" {% if row[handle] ?? false %}checked{% endif %}>
+                {% else %}
+                    {{ _self.text(config|merge({type:col.type in ['date','number'] ? col.type : 'text',placeholder:col.placeholder ?? '',class:col.code ?? false ? 'code' : ''})) }}
+                {% endif %}
+                </td>
+            {% endif %}
+        {% endfor %}
+        {% if not c.static %}
+            <td class="nowrap">
+                {% if c.allowReorder ?? false %}
+                    <button type="button" class="btn" data-row="up" aria-label="{{ 'Move up'|t('app') }}">↑</button>
+                    <button type="button" class="btn" data-row="down" aria-label="{{ 'Move down'|t('app') }}">↓</button>
+                {% endif %}
+                {% if c.allowDelete ?? false %}
+                    <button type="button" class="btn" data-row="remove">{{ 'Delete'|t('app') }}</button>
+                {% endif %}
+            </td>
+        {% endif %}
+    </tr>
+{% endmacro %}
+
+{% macro editableTable(c) %}
+    <div id="{{ c.id }}" class="lh-editable">
+        <table class="data fullwidth">
+            <thead><tr>{% for col in c.cols %}<th scope="col">{{ col.heading }}</th>{% endfor %}{% if not c.static %}<th></th>{% endif %}</tr></thead>
+            <tbody>
+                {% for key,row in c.rows %}{{ _self.tableRow(c,row,key) }}{% endfor %}
+            </tbody>
+        </table>
+        {% if not c.static and (c.allowAdd ?? false) %}
+            <template>{{ _self.tableRow(c,{},'__new__') }}</template>
+            <button type="button" class="btn" data-row="add">{{ c.addRowLabel }}</button>
+        {% endif %}
+    </div>
+    {% if not c.static %}
+    <script>
+    (() => {
+        const root = document.currentScript.previousElementSibling;
+        const body = root.querySelector('tbody');
+        let counter = 0, drag;
+        root.addEventListener('click', e => {
+            const button = e.target.closest('[data-row]');
+            if (!button) return;
+            const row = button.closest('tr');
+            switch (button.dataset.row) {
+                case 'add':
+                    const fragment = root.querySelector('template').content.cloneNode(true);
+                    const key = 'new' + (++counter);
+                    fragment.querySelectorAll('[name]').forEach(input => input.name = input.name.replace('__new__', key));
+                    body.append(fragment);
+                    body.lastElementChild.querySelector('input')?.focus();
+                    break;
+                case 'remove':
+                    (row.nextElementSibling?.querySelector('input') || root.querySelector('[data-row=add]'))?.focus();
+                    row.remove();
+                    break;
+                case 'up':
+                    row.previousElementSibling?.before(row);
+                    button.focus();
+                    break;
+                case 'down':
+                    row.nextElementSibling?.after(row);
+                    button.focus();
+            }
+        });
+        body.addEventListener('dragstart', e => { drag = e.target.closest('tr'); });
+        body.addEventListener('dragend', () => { drag = null; });
+        body.addEventListener('dragover', e => { if (drag) e.preventDefault(); });
+        body.addEventListener('drop', e => {
+            const row = e.target.closest('tr');
+            if (!drag || !row || drag === row) return;
+            e.preventDefault();
+            if (drag.rowIndex < row.rowIndex) row.after(drag);
+            else row.before(drag);
+        });
+    })();
+    </script>
+    {% endif %}
+{% endmacro %}
+
+{% macro editableTableField(c) %}
+    {{ _self.field(c, _self.editableTable(c)) }}
+{% endmacro %}

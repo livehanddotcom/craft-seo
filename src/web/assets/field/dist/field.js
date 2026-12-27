@@ -1,15 +1,12 @@
 /**
- * <livehand-seo-field>: live search and social previews for the SEO field.
+ * The SEO field and the plugin's two boxes in the entry editor.
  *
- * Reads the server-computed defaults from data-preview, listens to the
- * field's inputs and updates the previews and length meters as the editor
- * types. Blank inputs show the value the defaults would produce.
+ * Craft saves a draft shortly after each edit and then replaces our HTML with
+ * the draft's. That's how the issues, the defaults and every "Why this value?"
+ * follow an edit, also one in another field (e.g. the entry title). In between,
+ * this script keeps the previews and length meters in step with the typing.
  *
- * After each Craft autosave it fetches fresh defaults for the draft, so
- * defaults built from other fields (e.g. the entry title) follow edits.
- *
- * Text is written with textContent. The only HTML inserted is the
- * server-rendered (escaped) "Why this value?" fragment.
+ * Text is written with textContent. No HTML is inserted.
  */
 (() => {
   if (customElements.get('livehand-seo-field')) {
@@ -70,124 +67,98 @@
     }
   };
 
+  // What somebody opened in our HTML, by the part of the page around it, which Craft leaves in place.
+  const kept = new WeakMap();
+  const FOLDED = ['livehand-seo-field', 'livehand-seo-checks', '[data-why]'].map((ours) => `${ours} details`).join();
+  const nameOf = (details) => details.closest('[data-finding]')?.dataset.finding
+    ?? details.closest('[data-why]')?.dataset.why
+    ?? details.className;
+
+  // After Craft replaced our HTML: what was open is open again, and the
+  // keyboard focus is back on the same link or button if it was lost.
+  const keep = (around) => {
+    let state = kept.get(around);
+    if (!state) {
+      state = { open: new Map(), focused: null };
+      kept.set(around, state);
+      around.addEventListener('toggle', ({ target }) => {
+        if (target.matches(FOLDED)) state.open.set(nameOf(target), target.open);
+      }, true);
+      around.addEventListener('focusin', ({ target }) => {
+        state.focused = target;
+      });
+      around.addEventListener('focusout', ({ target }) => setTimeout(() => {
+        // Gone with the old HTML: that's the one to find again.
+        if (target.isConnected && state.focused === target) state.focused = null;
+      }));
+      return;
+    }
+    around.querySelectorAll(FOLDED).forEach((details) => {
+      details.open = state.open.get(nameOf(details)) ?? details.open;
+    });
+    const { focused } = state;
+    if (focused && !focused.isConnected && (document.activeElement ?? document.body) === document.body) {
+      [...around.querySelectorAll(focused.localName)].find((el) => el.isEqualNode(focused))?.focus({ preventScroll: true });
+    }
+  };
+
+  /** <livehand-seo-field>: the previews. The meters and explanations are outside it, each below its own input. */
   class LiveHandSeoField extends HTMLElement {
     connectedCallback() {
-      if (this.ready) {
-        return;
-      }
-      this.ready = true;
-
       try {
         this.data = JSON.parse(this.dataset.preview || '{}');
       } catch {
         this.data = {};
       }
       this.defaults = this.data.defaults || {};
-
       this.inputs = {};
-      this.querySelectorAll('[data-seo-input]').forEach((el) => {
-        this.inputs[el.dataset.seoInput] = el;
-      });
-
-      const update = () => this.update();
-      this.addEventListener('input', update);
-      this.addEventListener('change', update);
-
+      // Only this field: a nested entry on the same screen can have one too.
+      this.block = this.closest('craft-content-block-input') || this.closest('form') || document.body;
+      this.onEdit = () => {
+        this.bindInputs();
+        this.update();
+      };
+      this.block.addEventListener('input', this.onEdit);
+      this.block.addEventListener('change', this.onEdit);
       this.text('url', displayUrl(this.data.url));
       this.text('site', this.data.siteName || '');
-      this.update();
-      this.connectEditor();
-    }
-
-    /**
-     * Craft creates the element editor after the field renders, so look for
-     * it briefly (as Craft's own fields do), then refresh after autosaves.
-     */
-    connectEditor(attempt = 0) {
-      const editor = window.jQuery ? window.jQuery(this).closest('form').data('elementEditor') : null;
-      if (!editor) {
-        if (attempt < 20) {
-          setTimeout(() => this.connectEditor(attempt + 1), 150);
-        }
-        return;
-      }
-      this.editor = editor;
-      editor.on('afterSaveDraft', () => this.refresh());
-    }
-
-    async refresh() {
-      const settings = this.editor?.settings;
-      if (!settings || !window.Craft?.sendActionRequest) {
-        return;
-      }
-
-      const request = (this.requestId = (this.requestId || 0) + 1);
-      try {
-        const { data } = await Craft.sendActionRequest('GET', 'livehand-seo/preview/data', {
-          params: {
-            elementType: settings.elementType,
-            elementId: settings.elementId,
-            draftId: settings.draftId || '',
-            siteId: settings.siteId,
-          },
-        });
-        if (request === this.requestId && data?.preview) {
-          this.applyPreview(data.preview, data.why || {});
-          // The sidebar's SEO checks box follows the same refresh.
-          document.dispatchEvent(new CustomEvent('livehand-seo:preview', {
-            detail: { elementId: settings.elementId, siteId: settings.siteId, why: data.why || {} },
-          }));
-        }
-      } catch {
-        // Keep the current preview; the next autosave tries again.
-      }
-    }
-
-    applyPreview(preview, why) {
-      this.data = preview;
-      this.defaults = preview.defaults || {};
-      const d = this.defaults;
-
-      // Social placeholders are set by update().
-      this.placeholder('title', d.title);
-      this.placeholder('description', d.description);
-      this.placeholder('canonical', preview.url);
-
-      Object.entries(why).forEach(([key, html]) => {
-        const holder = this.querySelector(`[data-why="${key}"]`);
-        if (holder) {
-          const wasOpen = holder.querySelector('details')?.open;
-          holder.innerHTML = html; // server-rendered, escaped
-          const details = holder.querySelector('details');
-          if (details && wasOpen) {
-            details.open = true;
-          }
+      // Craft puts the other parts of the field in place next, and only then draws the page.
+      requestAnimationFrame(() => {
+        if (this.isConnected) {
+          keep(this.block);
+          this.onEdit();
         }
       });
-
-      this.setImage(preview.image);
-      this.text('url', displayUrl(preview.url));
-      this.update();
     }
 
-    setImage(url) {
-      const holder = this.querySelector('[data-preview-image]');
-      if (!holder) {
-        return;
-      }
-      const img = holder.querySelector('img');
-      if (url) {
-        if (img) {
-          img.src = url;
-        } else {
-          const el = document.createElement('img');
-          Object.assign(el, { src: url, alt: '', width: 1200, height: 630, loading: 'lazy' });
-          holder.replaceChildren(el);
+    disconnectedCallback() {
+      this.block.removeEventListener('input', this.onEdit);
+      this.block.removeEventListener('change', this.onEdit);
+    }
+
+    bindInputs() {
+      this.inputs = {};
+      const prefix = '[' + this.dataset.handle + '][';
+      const scan = root => {
+        for (const el of root.querySelectorAll('*')) {
+          if (el.shadowRoot) scan(el.shadowRoot);
+          if (el.name?.includes?.(prefix) && el.matches('input,textarea,select')) {
+            const key = el.name.split(prefix).pop().split(']')[0];
+            this.inputs[key] = el;
+          }
         }
-      } else if (img) {
-        const span = document.createElement('span');
-        span.textContent = window.Craft ? Craft.t('livehand-seo', 'No social image') : 'No social image';
-        holder.replaceChildren(span);
+      };
+      scan(this.block);
+      this.block.querySelectorAll('[data-meter]').forEach((meter) => this.describe(this.inputs[meter.dataset.meter], meter));
+    }
+
+    // Screen readers read the meter with the input's instructions.
+    describe(input, meter) {
+      if (!input) return;
+      meter.id = `${input.id}-meter`;
+      const ids = (input.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
+      if (!ids.includes(meter.id)) {
+        input.setAttribute('aria-describedby', [...ids, meter.id].join(' '));
       }
     }
 
@@ -243,14 +214,14 @@
     }
 
     meter(key, text, usingDefault) {
-      const el = this.querySelector(`[data-meter="${key}"]`);
+      const el = this.block.querySelector(`[data-meter="${key}"]`);
       if (!el) {
         return;
       }
       const limit = LIMITS[key];
       const width = measure(text, limit.font);
       const chars = [...text].length;
-      const t = (message, params = {}) => (window.Craft
+      const t = (message, params = {}) => (window.Craft?.t
         ? Craft.t('livehand-seo', message, params)
         : message.replace(/\{(\w+)\}/g, (match, name) => (name in params ? String(params[name]) : match)));
 
@@ -296,5 +267,57 @@
     }
   }
 
+  // The last number of issues in each sidebar.
+  const counts = new WeakMap();
+
+  /** <livehand-seo-checks>: "SEO issues" in the sidebar. "Show details" opens the field's tab and goes to its list. */
+  class LiveHandSeoChecks extends HTMLElement {
+    connectedCallback() {
+      const sidebar = this.parentElement;
+      keep(sidebar);
+      this.onclick = (event) => {
+        if (event.target.closest('[data-show-in-field]')) {
+          this.showInField();
+        }
+      };
+      const count = this.querySelector('[data-lh-seo-checks-count]');
+      const before = counts.get(sidebar);
+      counts.set(sidebar, count?.dataset.lhSeoChecksCount);
+      if (count && before !== undefined && before !== count.dataset.lhSeoChecksCount) {
+        // Read out the new number, not the whole box. Screen readers only notice a change in an element they know already.
+        setTimeout(() => {
+          this.querySelector('[data-lh-seo-checks-status]').textContent = (count.dataset.lhSeoChecksMessage || count.textContent).trim();
+        }, 500);
+      }
+    }
+
+    async showInField() {
+      const field = [...document.querySelectorAll('livehand-seo-field')].find((el) => el.dataset.element === this.dataset.element);
+      const list = field?.block.querySelector('.lh-seo-issues');
+      if (!list) {
+        return;
+      }
+      const pane = field.closest('[role="tabpanel"]');
+      const tab = pane?.id && document.querySelector(`[role="tab"][aria-controls="${CSS.escape(pane.id)}"]`);
+      if (tab && tab.getAttribute('aria-selected') !== 'true') {
+        tab.click();
+        // Craft shows the tab a moment later. Nothing in it can be focused before.
+        for (let i = 0; i < 20 && !list.offsetParent; i++) {
+          await new Promise(requestAnimationFrame);
+        }
+      }
+      // The first finding opened, so its why and fix show without another click.
+      // Not a length issue: the meter under its input already says it.
+      const first = list.querySelector('.lh-seo-issues__item:not(.lh-seo-issues__item--meter) details');
+      if (first) {
+        first.open = true;
+      }
+      list.setAttribute('tabindex', '-1');
+      list.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      list.focus({ preventScroll: true });
+    }
+  }
+
   customElements.define('livehand-seo-field', LiveHandSeoField);
+  customElements.define('livehand-seo-checks', LiveHandSeoChecks);
 })();

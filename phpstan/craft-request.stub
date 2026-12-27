@@ -1,0 +1,36 @@
+<?php
+
+namespace Illuminate\Http;
+
+// Craft registers these methods in Http\Mixins\RequestMixin.
+/**
+ * @method bool isCpRequest()
+ * @method bool isSiteRequest()
+ * @method bool isPreview()
+ * @method ?string siteToken()
+ * @method ?string getToken()
+ * @method bool isActionRequest()
+ */
+class Request {}
+
+namespace Illuminate\Database;
+
+/**
+ * @method bool isMysql()
+ * @method bool isPgsql()
+ * @method bool isSqlite()
+ */
+class Connection {}
+
+namespace Illuminate\Http\Client;
+
+class PendingRequest {}
+
+namespace Illuminate\Support\Facades;
+
+/**
+ * @method static \Illuminate\Http\Client\PendingRequest create(array<string, mixed> $options = [])
+ * @method static \Illuminate\Http\Client\PendingRequest withOptions(array<string, mixed> $options)
+ * @method static \Illuminate\Http\Client\PendingRequest acceptJson()
+ */
+class Http {}

@@ -1,6 +1,8 @@
 <?php
 
-namespace livehand\seo;
+declare(strict_types=1);
+
+namespace LiveHand\Seo;
 
 /**
  * Every gated capability of the plugin.
@@ -45,6 +47,11 @@ enum Feature: string
     case SetupWizard = 'setup-wizard';
     case WhiteLabel = 'white-label';
     case SettingsTransfer = 'settings-transfer';
+
+    public function enabled(): bool
+    {
+        return Plugin::getInstance()->hasFeature($this);
+    }
 
     /** The lowest edition that includes this feature. */
     public function minimumEdition(): string

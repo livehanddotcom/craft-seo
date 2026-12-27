@@ -1,0 +1,30 @@
+{#
+    Says that the Doctor is running, and reloads the page when it's done.
+    Without a worker, each request to Craft's queue runs one job, so this
+    page sends them until it's the Doctor's turn.
+#}
+<p class="lh-seo-doctor-running" data-lh-seo-doctor-running role="status">
+    <span class="spinner" aria-hidden="true"></span>
+    {{ 'Checking the live site… This page updates when it’s done.'|t('livehand-seo') }}
+</p>
+<script>
+(function () {
+    const get = (url) => fetch(url, { headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' } });
+    const look = async () => {
+        // The control panel can show another page without loading a new one.
+        if (!document.querySelector('[data-lh-seo-doctor-running]')) {
+            clearInterval(timer);
+            return;
+        }
+        get({{ actionUrl('queue/run')|json_encode|raw }}).catch(() => {});
+        try {
+            const response = await get({{ cpUrl('livehand/seo/doctor/status')|json_encode|raw }});
+            if ((await response.json()).running) return;
+            if (document.querySelector('[data-lh-seo-doctor-running]')) window.location.reload();
+        } catch {}
+        clearInterval(timer);
+    };
+    const timer = setInterval(look, 3000);
+    look();
+})();
+</script>

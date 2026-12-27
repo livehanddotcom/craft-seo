@@ -66,24 +66,24 @@
   font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
-  background: #eef0f2;
-  color: #3f4d5a;
+  background: var(--c-color-neutral-fill-normal);
+  color: var(--c-color-neutral-on-normal);
 }
 
 .lh-seo-finding--critical {
-  background: #fde8e8;
-  color: var(--error-color, #cf1124);
+  background: var(--c-color-danger-fill-normal);
+  color: var(--c-color-danger-on-normal);
 }
 
 .lh-seo-finding--warning {
-  background: #fdf1e3;
-  color: var(--warning-color, #8f4700);
+  background: var(--c-color-warning-fill-normal);
+  color: var(--c-color-warning-on-normal);
 }
 
 .lh-seo-finding--opportunity {
   /* Blue, not green: green reads as "fine" in Craft. */
-  background: #e6eefb;
-  color: #1d4a8f;
+  background: var(--c-color-info-fill-normal);
+  color: var(--c-color-info-on-normal);
 }
 
 .lh-seo-evidence {
@@ -95,18 +95,23 @@
   font-size: 11px;
 }
 
-/* The SEO checks box in the entry sidebar. */
+/* The two boxes in the entry sidebar: "SEO issues" and "Redirects to this page". */
 livehand-seo-checks {
   display: block;
 }
 
-.lh-seo-checks-box {
-  padding: 14px var(--xl, 24px) 16px;
+.lh-seo-checks-box,
+.lh-seo-redirects-box {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--c-color-neutral-border-quiet);
 }
 
-.lh-seo-checks-box__heading {
+.lh-seo-checks-box__heading,
+.lh-seo-redirects-box-heading {
   margin: 0 0 8px;
-  font-size: 13px;
+  font-size: 14px;
+  font-weight: 600;
 }
 
 .lh-seo-checks-box__list {
@@ -142,18 +147,18 @@ livehand-seo-checks {
 }
 
 .lh-seo-verdict--ok {
-  background: #e3f6ea;
-  color: var(--success-color, #0b7a3b);
+  background: var(--c-color-success-fill-normal);
+  color: var(--c-color-success-on-normal);
 }
 
 .lh-seo-verdict--problem {
-  background: #fdf1e3;
-  color: var(--warning-color, #8f4700);
+  background: var(--c-color-warning-fill-normal);
+  color: var(--c-color-warning-on-normal);
 }
 
 .lh-seo-verdict--broken {
-  background: #fde8e8;
-  color: var(--error-color, #cf1124);
+  background: var(--c-color-danger-fill-normal);
+  color: var(--c-color-danger-on-normal);
 }
 
 .lh-seo-doctor-site {
@@ -211,7 +216,7 @@ livehand-seo-checks {
   margin-right: 4px;
 }
 
-/* An AI feature's evidence (templates/_evidence.twig): the same badge, with its reason beside it. */
+/* An AI feature's evidence (resources/views/_evidence.twig): the same badge, with its reason beside it. */
 .lh-seo-ai-evidence {
   display: flex;
   gap: 8px;
@@ -226,6 +231,11 @@ livehand-seo-checks {
   color: var(--text-color, #3f4d5a);
 }
 
+/* "Show details" scrolls here: not right against the edge. */
+.lh-seo-issues {
+  scroll-margin-top: 24px;
+}
+
 /* Focused by "Show details" to move there, not by the keyboard: no ring. */
 .lh-seo-issues:focus:not(:focus-visible) {
   outline: none;
@@ -233,8 +243,8 @@ livehand-seo-checks {
 
 /* LiveHand → Overview and its dashboard widget. */
 .lh-seo-verdict--info {
-  background: #e8eef7;
-  color: var(--link-color, #2563eb);
+  background: var(--c-color-info-fill-normal);
+  color: var(--c-color-info-on-normal);
 }
 
 .lh-seo-overview-summary {
@@ -284,3 +294,19 @@ livehand-seo-checks {
   font-size: inherit;
   margin-bottom: 8px;
 }
+
+.lh-seo-schema-issues { list-style: none; padding: 0; margin: 0 0 12px; }
+.lh-seo-schema-issues li { margin: 4px 0; }
+.lh-seo-schema-ok { margin: 0 0 12px; }
+
+.lh-seo-schema { margin-top: 24px; }
+.lh-seo-schema summary { cursor: pointer; color: var(--link-color); }
+.lh-seo-schema__count { margin-left: 6px; color: var(--error-color); }
+.lh-seo-json { background: var(--gray-050); border-radius: var(--small-border-radius); padding: 12px; overflow-x: auto; font-size: 12px; max-height: 400px; }
+
+.lh-seo-redirects-box p { margin: 0 0 8px; }
+.lh-seo-redirects-box-list { margin: 0 0 8px; padding: 0; list-style: none; }
+.lh-seo-redirects-box-list li { margin: 0 0 6px; }
+.lh-seo-redirects-box-list li.disabled { opacity: 0.6; }
+.lh-seo-redirects-box-list code { overflow-wrap: anywhere; }
+.lh-seo-redirects-box-shadowed { font-size: 12px; }

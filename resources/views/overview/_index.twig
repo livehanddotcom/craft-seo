@@ -1,0 +1,46 @@
+{% if canAddWidget and not hasWidget %}
+        <form method="post" action="{{ cpUrl('livehand/seo/overview/add-widget') }}" data-lh-seo-add-widget>
+            {{ csrfInput() }}
+            <button type="submit" class="btn">{{ 'Add to my dashboard'|t('livehand-seo') }}</button>
+        </form>
+    {% endif %}
+
+    <p class="lh-seo-overview-summary" data-lh-seo-overview-summary="{{ summary.status }}">
+        <span class="lh-seo-verdict lh-seo-verdict--{{ summary.status }}">{{ _self.word(summary.status) }}</span>
+        {{ summary.text }}
+    </p>
+
+    <div class="lh-seo-overview" data-lh-seo-overview>
+        {% for card in cards %}
+            <section class="lh-seo-overview-card" data-lh-seo-overview-card="{{ card.key }}" data-status="{{ card.status }}" aria-labelledby="lh-seo-overview-{{ card.key }}">
+                <h2 id="lh-seo-overview-{{ card.key }}">
+                    <span class="lh-seo-verdict lh-seo-verdict--{{ card.status }}">{{ _self.word(card.status) }}</span>
+                    {{ card.title }}
+                </h2>
+                <p class="lh-seo-overview-card__headline">{{ card.headline }}</p>
+                {% if card.lines|length %}
+                    <ul class="lh-seo-overview-card__lines">
+                        {% for line in card.lines %}
+                            <li>{% if line.url ?? null %}<a href="{{ line.url }}">{{ line.text }}</a>{% else %}{{ line.text }}{% endif %}</li>
+                        {% endfor %}
+                    </ul>
+                {% endif %}
+                {% if card.link %}
+                    <p class="lh-seo-overview-card__link"><a href="{{ card.link.url }}">{{ card.link.label }} →</a></p>
+                {% endif %}
+            </section>
+        {% endfor %}
+    </div>
+
+    {% if not cards|length %}
+        <p class="light">{{ 'Nothing to show yet.'|t('livehand-seo') }}</p>
+    {% endif %}
+
+{% macro word(status) %}
+    {{- {
+        ok: 'OK'|t('livehand-seo'),
+        problem: 'Needs attention'|t('livehand-seo'),
+        broken: 'Broken'|t('livehand-seo'),
+        info: 'Info'|t('livehand-seo'),
+    }[status] ?? status -}}
+{% endmacro %}

@@ -1,0 +1,24 @@
+{% for source, name in sources %}
+    {% set count = imports.sourceCount(source) %}
+    {% if count %}
+        <h2>{{ name }} ({{ count }})</h2>
+        <form method="post" action="{{ cpUrl('livehand/seo/redirects/preview') }}">
+            {{ csrfInput() }}{{ hiddenInput('source', source) }}
+            <button class="btn" type="submit">{{ 'Preview the import'|t('livehand-seo') }}</button>
+        </form>
+    {% endif %}
+{% endfor %}
+{% import 'livehand-seo/_forms' as forms %}
+<h2>{{ 'CSV file'|t('livehand-seo') }}</h2>
+<p>{{ 'Use the file from Export CSV on the Redirects screen or a plain file with the old address, the new address and (optionally) the status code on each line. Old addresses can be full URLs or paths from the domain, like /de/alt.'|t('livehand-seo') }}</p>
+<form method="post" enctype="multipart/form-data" action="{{ cpUrl('livehand/seo/redirects/preview') }}">
+    {{ csrfInput() }}
+    {{ hiddenInput('source', 'csv') }}
+    {% set fileInput %}<input type="file" id="lh-seo-import-file" name="file" accept=".csv,text/csv" required>{% endset %}
+    {{ forms.field({
+        label: 'File'|t('livehand-seo'),
+        instructions: 'UTF-8, up to {size} MB.'|t('livehand-seo', { size: maxMegabytes }),
+        id: 'lh-seo-import-file',
+    }, fileInput) }}
+    <button type="submit" class="btn">{{ 'Preview the CSV import'|t('livehand-seo') }}</button>
+</form>

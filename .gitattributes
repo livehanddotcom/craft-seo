@@ -4,3 +4,5 @@
 /.gitignore export-ignore
 /bin export-ignore
 /CONTRIBUTING.md export-ignore
+/phpstan export-ignore
+/phpstan.neon.dist export-ignore

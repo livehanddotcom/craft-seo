@@ -1,0 +1,32 @@
+{#
+    Setup → Check the live site: runs the Doctor, which fetches the site the
+    way a crawler does. Variables: summary (Doctor::summary()) or null,
+    running, baseUrl, nextUrl.
+#}
+<p>{{ 'The Doctor fetches your live pages, robots.txt and sitemaps the way a crawler does, and checks that they serve what the plugin outputs. It catches templates without the SEO tags, caches serving old copies and server rules that hide pages from search engines.'|t('livehand-seo') }}</p>
+<p class="light">{{ 'It checks {url}. On a local or staging copy that crawlers can’t reach, run it again after going live.'|t('livehand-seo', { url: baseUrl }) }}</p>
+
+<div data-lh-seo-setup-doctor>
+    {% if running %}
+        {% include 'livehand-seo/doctor/_running' only %}
+    {% elseif summary %}
+        <p data-lh-seo-setup-doctor-summary>
+            {{ 'Last checked {date}: {ok} OK, {problem} with problems, {broken} broken.'|t('livehand-seo', {
+                date: summary.dateFinished|date('Y-m-d H:i'),
+                ok: summary.ok,
+                problem: summary.problem,
+                broken: summary.broken,
+            }) }}
+            <a href="{{ cpUrl('livehand/seo/doctor') }}">{{ 'See the report'|t('livehand-seo') }}</a>
+        </p>
+    {% endif %}
+
+    <form method="post" action="{{ cpUrl('livehand/seo/doctor/run') }}" accept-charset="UTF-8" class="lh-seo-setup-doctor-actions">
+        {{ csrfInput() }}<input type="hidden" name="setup" value="1">
+        <button type="submit" class="btn{{ summary ? '' : ' submit' }}"{{ running ? ' disabled' }}>{{ (summary ? 'Run again' : 'Run the Doctor')|t('livehand-seo') }}</button>
+    </form>
+</div>
+
+<style>
+.lh-seo-setup-doctor-actions { display: flex; gap: 8px; margin: 1em 0 8px; }
+</style>

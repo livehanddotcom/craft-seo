@@ -1,0 +1,19 @@
+{% set done = currentStep == 'done' %}
+{% set saves = currentStep not in ['import', 'doctor', 'done'] %}
+{% set saving = done or (saves and not readOnly) %}
+{% if saves and readOnly %}
+    <p class="warning">{{ 'These settings are stored in project config. Change them where admin changes are allowed, then deploy.'|t('livehand-seo') }}</p>
+{% endif %}
+{% if saving %}
+    <form method="post" action="{{ cpUrl('livehand/seo/setup/' ~ (done ? 'close' : 'save-' ~ currentStep)) }}" data-lh-setup>
+        {{ csrfInput() }}
+{% endif %}
+{% include 'livehand-seo/setup/_' ~ currentStep %}
+{% if currentStep == 'doctor' %}
+    <a class="btn{{ summary ? ' submit' }}" href="{{ cpUrl(nextUrl) }}" data-lh-seo-setup-skip>{{ (summary ? 'Continue' : 'Skip')|t('livehand-seo') }}</a>
+{% endif %}
+{% if saving %}
+    {% if not done %}<a class="btn" href="{{ cpUrl(nextUrl) }}" data-lh-seo-setup-skip>{{ 'Skip'|t('livehand-seo') }}</a>{% endif %}
+    <button class="btn submit" type="submit">{{ (done ? 'Finish setup' : 'Save and continue')|t('livehand-seo') }}</button>
+    </form>
+{% endif %}

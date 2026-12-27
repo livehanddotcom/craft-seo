@@ -1,0 +1,11 @@
+{#
+    Below one input of the field: how much room its text takes in search
+    results (titles and descriptions only; the script fills it in), and where
+    its value comes from. Variables: key, entries, canEditDefaults, hasMeter.
+#}
+<div class="lh-seo-field-below">
+    {% if hasMeter %}
+        <p class="lh-seo-meter" data-meter="{{ key }}"></p>
+    {% endif %}
+    <div data-why="{{ key }}">{% include 'livehand-seo/_field/_why' with { key: key, entries: entries, canEditDefaults: canEditDefaults } only %}</div>
+</div>

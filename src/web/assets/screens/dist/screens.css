@@ -1,0 +1,439 @@
+/*
+ * The look of this plugin's parts of the control panel, in Craft's own colours and sizes.
+ *
+ * It loads on every control panel page, so each rule starts at an element of ours:
+ * .lh-seo-screen is around our screens (Cp\ScreenResponse), and the SEO field, the boxes
+ * beside a page and the dashboard widgets have a class or a tag of their own.
+ * :where() keeps a rule weak, so the styles in a template win over it.
+ */
+
+/* The colour names our styles use. Craft's change with the theme, so these do too. */
+[class*="lh-seo-"],
+livehand-seo-field,
+livehand-seo-checks {
+  --text-color: var(--c-text-default);
+  --medium-text-color: var(--c-text-quiet);
+  --light-text-color: var(--c-text-quiet);
+  --link-color: var(--c-text-link);
+  --focus-color: var(--c-color-focus-outline);
+  --error-color: var(--c-color-danger-on-quiet);
+  --warning-color: var(--c-color-warning-on-quiet);
+  --success-color: var(--c-color-success-on-quiet);
+  --notice-color: var(--c-color-info-on-quiet);
+  --hairline-color: var(--c-color-neutral-border-quiet);
+  --gray-050: var(--c-color-neutral-fill-quiet);
+  --gray-100: var(--c-color-neutral-fill-quiet);
+  --gray-200: var(--c-color-neutral-fill-normal);
+  --blue-600: var(--c-color-accent-fill-loud);
+  --body-bg: var(--c-surface-raised);
+  --small-border-radius: var(--c-radius-md);
+  --large-border-radius: var(--c-radius-lg);
+}
+
+/* Text */
+
+:where([class*="lh-seo-"], livehand-seo-field, livehand-seo-checks) .light {
+  color: var(--c-text-quiet);
+  font-weight: normal;
+}
+
+:where([class*="lh-seo-"], livehand-seo-field, livehand-seo-checks) .smalltext {
+  font-size: var(--c-text-sm);
+}
+
+:where([class*="lh-seo-"], livehand-seo-field, livehand-seo-checks) :is(p, div, li, ul, span).error {
+  color: var(--c-color-danger-on-quiet);
+}
+
+:where([class*="lh-seo-"], livehand-seo-field, livehand-seo-checks) :is(p, div, li, ul, span).warning {
+  color: var(--c-color-warning-on-quiet);
+}
+
+:where([class*="lh-seo-"], livehand-seo-field, livehand-seo-checks) :is(p, div, li, ul, span).notice {
+  color: var(--c-color-info-on-quiet);
+}
+
+/* A link in coloured text has the text's colour, so it needs its line. */
+:where([class*="lh-seo-"], livehand-seo-field, livehand-seo-checks) :is(.error, .warning, .notice) a:not(.btn) {
+  color: inherit;
+  text-decoration: underline;
+}
+
+:where([class*="lh-seo-"], livehand-seo-field, livehand-seo-checks) .has-icon:not(.hidden, [hidden]) {
+  display: flex;
+  gap: 0.375rem;
+}
+
+:where([class*="lh-seo-"]) p:is(.warning, .notice):not(.has-icon)::before,
+:where([class*="lh-seo-"], livehand-seo-field, livehand-seo-checks) .has-icon > .icon {
+  --_icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill-rule='evenodd' d='M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0Zm-1 3.5v5.75h2V3.5H7Zm0 7.25v2h2v-2H7Z'/%3E%3C/svg%3E");
+  flex: none;
+  box-sizing: border-box;
+  inline-size: 0.875rem;
+  block-size: 0.875rem;
+  margin-block-start: 0.21875rem;
+  background: currentColor;
+  -webkit-mask: var(--_icon) center / contain no-repeat;
+  mask: var(--_icon) center / contain no-repeat;
+}
+
+:where([class*="lh-seo-"]) p.notice:not(.has-icon)::before,
+:where([class*="lh-seo-"], livehand-seo-field, livehand-seo-checks) .notice.has-icon > .icon {
+  --_icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill-rule='evenodd' d='M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM7 3.25v2h2v-2H7Zm0 3.5v6h2v-6H7Z'/%3E%3C/svg%3E");
+}
+
+:where([class*="lh-seo-"]) p:is(.warning, .notice):not(.has-icon)::before {
+  content: "";
+  display: inline-block;
+  margin: 0;
+  margin-inline-end: 0.375rem;
+  vertical-align: -0.125rem;
+}
+
+:where([class*="lh-seo-"]) .nowrap {
+  white-space: nowrap;
+}
+
+:where([class*="lh-seo-"]) .status {
+  margin-inline-end: 0.375rem;
+}
+
+:where([class*="lh-seo-"]) .badge {
+  display: inline-block;
+  padding: 0 0.375rem;
+  border-radius: var(--c-radius-full);
+  background: var(--c-color-neutral-fill-normal);
+  color: var(--c-color-neutral-on-normal);
+  font-size: var(--c-text-sm);
+  font-weight: normal;
+}
+
+/* The space between things. Craft starts with none. */
+
+:where(.lh-seo-screen) {
+  padding-block-end: 1.5rem;
+}
+
+:where(.lh-seo-screen) :where(p, dl, pre, .bullets, details, .flex) {
+  margin-block: 1rem;
+}
+
+:where(.lh-seo-screen) :where(:where(td, th, li, dd, .flex, .instructions, .pane) > :where(p, pre, details, .flex), craft-field p) {
+  margin-block: 0;
+}
+
+:where(.lh-seo-screen) table + .btn {
+  margin-block-start: 1rem;
+}
+
+:where(.lh-seo-screen) .lh-editable > .btn {
+  margin-block-start: 0.5rem;
+}
+
+:where(.lh-seo-screen) .zilch {
+  padding-block: 2rem;
+}
+
+:where(.lh-seo-screen) :where(p, .instructions) {
+  max-inline-size: 54rem;
+}
+
+:where(.lh-seo-screen) h2 {
+  margin-block: 2rem 0.5rem;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+:where(.lh-seo-screen) h3 {
+  margin-block: 1.5rem 0.5rem;
+  font-weight: 600;
+}
+
+:where(.lh-seo-screen) hr {
+  margin-block: 2rem;
+}
+
+:where(.lh-seo-screen) hr + :where(h2, h3) {
+  margin-block-start: 0;
+}
+
+:where(.lh-seo-screen, .lh-seo-screen > form, .lh-seo-screen > form > fieldset) > :where(:first-child, input[type="hidden"] + :not(input)) {
+  margin-block-start: 0;
+}
+
+:where(.lh-seo-screen) .bullets {
+  padding-inline-start: 1.25rem;
+  list-style: disc;
+}
+
+:where(.lh-seo-screen) summary {
+  cursor: pointer;
+}
+
+:where(.lh-seo-screen) .readable {
+  max-inline-size: 46rem;
+}
+
+:where(.lh-seo-screen) .flex {
+  align-items: center;
+  gap: 0.5rem;
+}
+
+:where(.lh-seo-screen) .flex:not(.flex-nowrap) {
+  flex-wrap: wrap;
+}
+
+/* Craft lets a button break anywhere, so beside a full-width input it would. */
+:where(.lh-seo-screen) .flex > .btn {
+  flex: none;
+}
+
+:where(.lh-seo-screen) .pane {
+  padding: 0.75rem;
+  border: 1px solid var(--c-color-neutral-border-quiet);
+  border-radius: var(--c-radius-lg);
+  box-shadow: var(--c-shadow-overlay);
+}
+
+/* Buttons which choose what the screen shows, and the one with something to correct. */
+
+.lh-seo-screen.lh-seo-screen .btn[aria-pressed="true"] {
+  background: var(--c-color-accent-fill-normal);
+  color: var(--c-color-accent-on-normal);
+  box-shadow: inset 0 0 0 1px var(--c-color-accent-border-normal);
+}
+
+.lh-seo-screen.lh-seo-screen .btn.error {
+  background: var(--c-color-danger-fill-normal);
+  color: var(--c-color-danger-on-normal);
+}
+
+.lh-seo-screen .delete.icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: var(--c-size-control-sm);
+  block-size: var(--c-size-control-sm);
+  border: 0;
+  border-radius: var(--c-radius-md);
+  background: none;
+  color: var(--c-text-quiet);
+  cursor: pointer;
+}
+
+.lh-seo-screen .delete.icon::before {
+  --_icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='m2 2 8 8M10 2l-8 8'/%3E%3C/svg%3E");
+  content: "";
+  inline-size: 0.75rem;
+  block-size: 0.75rem;
+  background: currentColor;
+  -webkit-mask: var(--_icon) center / contain no-repeat;
+  mask: var(--_icon) center / contain no-repeat;
+}
+
+.lh-seo-screen .delete.icon:hover {
+  background: var(--c-color-danger-fill-normal);
+  color: var(--c-color-danger-on-normal);
+}
+
+/* Fields. The class is there twice because Craft's own rule for .field comes later. */
+
+.lh-seo-screen.lh-seo-screen .field {
+  max-inline-size: 54rem;
+  margin-block: 1.5rem;
+}
+
+.lh-seo-screen :is(.field > .heading, legend) {
+  font-weight: 600;
+}
+
+/* A group of fields, such as an address: between a field's label and a section's heading. */
+.lh-seo-screen fieldset:not(.field) > legend {
+  font-size: 1rem;
+}
+
+.lh-seo-screen fieldset:not(.field) > legend + p {
+  margin-block-start: 0.25rem;
+}
+
+.lh-seo-screen .field > .heading > .light {
+  font-weight: normal;
+}
+
+.lh-seo-screen .instructions {
+  color: var(--c-text-quiet);
+}
+
+.lh-seo-screen .field > :is(.input, .flex, table, .lh-editable) {
+  margin-block-start: 0.25rem;
+}
+
+.lh-seo-screen .field > :is(.warning, .notice, .error, .light) {
+  margin-block: 0.25rem 0;
+}
+
+.lh-seo-screen .nested-fields {
+  padding-inline-start: 1.5rem;
+  border-inline-start: 1px solid var(--c-color-neutral-border-quiet);
+}
+
+.lh-seo-screen :is(.field > .input, td) > :is(.text:not([size], [type="number"], [type="date"], [type="time"]), select) {
+  inline-size: 100%;
+}
+
+.lh-seo-screen td > input[type="number"] {
+  inline-size: 6rem;
+}
+
+.lh-seo-screen td > select {
+  min-inline-size: 8rem;
+}
+
+.lh-seo-screen .code {
+  font-family: var(--c-font-mono);
+  font-size: 0.8125rem;
+}
+
+.lh-seo-screen select {
+  box-sizing: border-box;
+  max-inline-size: 100%;
+  min-block-size: var(--c-size-control-md);
+  padding-block: 0;
+  padding-inline: var(--c-form-control-spacing-inline) 1.75rem;
+  border: 1px solid var(--c-form-control-border-color);
+  border-radius: var(--c-form-control-radius);
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%237a8592' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m1.5 3.75 4.5 4.5 4.5-4.5'/%3E%3C/svg%3E") right 0.5rem center / 0.75rem no-repeat;
+  color: var(--c-form-control-text);
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.lh-seo-screen select:dir(rtl) {
+  background-position-x: 0.5rem;
+}
+
+.lh-seo-screen select:disabled {
+  color: var(--c-text-quiet);
+  background-color: var(--c-color-neutral-fill-quiet);
+}
+
+.lh-seo-screen :is(select, input[type="checkbox"], input[type="radio"], .delete.icon):focus-visible {
+  outline: var(--c-focus-outline-width) solid var(--c-color-focus-outline);
+  outline-offset: var(--c-focus-outline-offset);
+}
+
+.lh-seo-screen :is(input[type="checkbox"], input[type="radio"]) {
+  inline-size: 1rem;
+  block-size: 1rem;
+  margin: 0;
+  margin-inline-end: 0.25rem;
+  vertical-align: -0.1875rem;
+  accent-color: var(--c-color-accent-fill-loud);
+}
+
+/* A switch is a checkbox, for the browser and for screen readers, that looks like Craft's. */
+
+.lh-seo-screen input[role="switch"] {
+  --_size: 1.5rem;
+  --_gap: 0.09375rem;
+  position: relative;
+  display: block;
+  box-sizing: border-box;
+  inline-size: calc(var(--_size) * 1.75);
+  block-size: var(--_size);
+  margin: 0;
+  border: 1px solid var(--c-form-control-border-color);
+  border-radius: var(--c-radius-full);
+  background: var(--c-color-neutral-fill-quiet);
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.lh-seo-screen td input[role="switch"] {
+  --_size: 1rem;
+  --_gap: 0.0625rem;
+}
+
+.lh-seo-screen input[role="switch"]::before {
+  content: "";
+  position: absolute;
+  inset-block: var(--_gap);
+  inset-inline-start: var(--_gap);
+  box-sizing: border-box;
+  aspect-ratio: 1;
+  border: 1px solid var(--c-form-control-border-color);
+  border-radius: var(--c-radius-full);
+  background: var(--c-surface-raised);
+}
+
+.lh-seo-screen input[role="switch"]:checked {
+  border-color: transparent;
+  background: var(--c-color-accent-fill-loud);
+}
+
+.lh-seo-screen input[role="switch"]:checked::before {
+  inset-inline: auto var(--_gap);
+  border-color: transparent;
+}
+
+.lh-seo-screen input[role="switch"]:checked::after {
+  --_icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2 6.5 2.75 2.75L10 3'/%3E%3C/svg%3E");
+  content: "";
+  position: absolute;
+  inset-block: 25%;
+  inset-inline-end: calc(var(--_gap) + (var(--_size) - 2px) * 0.215);
+  aspect-ratio: 1;
+  background: var(--c-color-accent-fill-loud);
+  -webkit-mask: var(--_icon) center / contain no-repeat;
+  mask: var(--_icon) center / contain no-repeat;
+}
+
+.lh-seo-screen :is(input[type="checkbox"], input[type="radio"]):disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@media (forced-colors: active) {
+  .lh-seo-screen :is(select, input[role="switch"]) {
+    -webkit-appearance: auto;
+    appearance: auto;
+  }
+
+  .lh-seo-screen input[role="switch"] {
+    inline-size: 1.25rem;
+    block-size: 1.25rem;
+  }
+
+  .lh-seo-screen input[role="switch"]::before,
+  .lh-seo-screen input[role="switch"]:checked::before,
+  .lh-seo-screen input[role="switch"]:checked::after {
+    content: none;
+  }
+
+  :where([class*="lh-seo-"], livehand-seo-field, livehand-seo-checks) .has-icon > .icon,
+  :where([class*="lh-seo-"]) p:is(.warning, .notice):not(.has-icon)::before,
+  .lh-seo-screen .delete.icon::before {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+}
+
+/* Files to upload */
+
+.lh-seo-screen input[type="file"]::file-selector-button {
+  min-block-size: var(--c-size-control-md);
+  margin-inline-end: 0.5rem;
+  padding-inline: var(--c-form-control-spacing-inline);
+  border: 0;
+  border-radius: var(--c-form-control-radius);
+  background: var(--c-color-neutral-fill-normal);
+  color: var(--c-color-neutral-on-normal);
+  font: inherit;
+  cursor: pointer;
+}
+
+/* Craft hides with this class, in a layer which rules like ours win over. */
+.lh-seo-screen.lh-seo-screen .hidden {
+  display: none;
+}
