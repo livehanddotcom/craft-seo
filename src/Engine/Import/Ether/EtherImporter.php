@@ -208,7 +208,7 @@ final class EtherImporter
      * One page's SEO by Ether field value as LiveHand SEO field values.
      *
      * @param mixed $stored the field's stored value (JSON or decoded)
-     * @param Closure(string): ?string $renderEther renders an SEO by Ether object template for the page, as SEO by Ether does; null on error
+     * @param Closure(string, list<string>): ?string $renderEther renders an SEO by Ether object template for the page, as SEO by Ether does, with the texts as the variable TitleSegments::TEXTS; null on error
      * @param Closure(string): string $render renders a token template for the page
      */
     public function fieldValue(mixed $stored, EtherField $field, ?EtherSource $source, EtherSite $site, Closure $renderEther, Closure $render, string $where, ?string $url = null): FieldImport
@@ -222,9 +222,14 @@ final class EtherImporter
         $resolved = $this->resolved[$source->uid ?? ''] ?? $this->resolved[''];
         $segments = $field->titleOr($this->settings);
 
-        // Title: the editor's text in its segments, rendered as SEO by Ether does.
+        // Title: the editor's text in its segments, the templates around it rendered as SEO by Ether does.
         $text = TitleSegments::pageText($data['title'] ?? $data['titleRaw'] ?? null, $segments);
-        $etherTitle = $this->printed($renderEther, TitleSegments::compose($segments, $text), $where, 'Title');
+        [$titleTemplate, $texts] = TitleSegments::compose($segments, $text);
+        $etherTitle = $this->printed($renderEther, $titleTemplate, $where, 'Title', $texts);
+        $code = array_values(array_filter($texts, TitleSegments::hasCode(...)));
+        if ($code !== [] && $etherTitle !== null) {
+            $this->pageNote(Fidelity::Approximate, $where, 'Title', 'The title typed for this page has template code in it. It’s imported as text, the way SEO by Ether shows it since 5.0.1. Check what the title should say.', $code[0]);
+        }
         $title = null;
         if ($etherTitle !== null && ($text !== [] || $resolved['title'] === null)) {
             $ours = $resolved['title'] !== null ? self::clean($render($resolved['title'])) : null;
@@ -306,10 +311,14 @@ final class EtherImporter
 
     // -----------------------------------------------------------------------
 
-    /** Renders an object template for the page as plain text; null (with a note) when it fails. */
-    private function printed(Closure $renderEther, string $template, string $where, string $setting): ?string
+    /**
+     * Renders an object template for the page as plain text; null (with a note) when it fails.
+     *
+     * @param list<string> $texts what an editor typed, for the template to print
+     */
+    private function printed(Closure $renderEther, string $template, string $where, string $setting, array $texts = []): ?string
     {
-        $out = $renderEther($template);
+        $out = $renderEther($template, $texts);
         if (!is_string($out)) {
             $this->pageNote(Fidelity::Unsupported, $where, $setting, 'SEO by Ether’s template failed to render for this page, so nothing was imported for it.', $template);
 

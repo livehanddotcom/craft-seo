@@ -24,6 +24,7 @@ use LiveHand\Seo\Engine\Import\Ether\EtherImporter;
 use LiveHand\Seo\Engine\Import\Ether\EtherSettings;
 use LiveHand\Seo\Engine\Import\Ether\EtherSite;
 use LiveHand\Seo\Engine\Import\Ether\EtherSource;
+use LiveHand\Seo\Engine\Import\Ether\TitleSegments;
 use LiveHand\Seo\Engine\Import\Seomatic\DefaultsImport;
 use LiveHand\Seo\Engine\Import\Seomatic\Fidelity;
 use LiveHand\Seo\Engine\Import\Seomatic\Note;
@@ -230,7 +231,7 @@ class EtherImport extends PluginImport
                     continue;
                 }
                 $etherField = $fields[$field->handle] ?? EtherField::fromSettings((string)$field->handle, self::fieldSettings($field));
-                $renderEther = fn (string $template): ?string => $this->renderEther($template, $element, (string)$field->handle);
+                $renderEther = fn (string $template, array $texts): ?string => $this->renderEther($template, $texts, $element, (string)$field->handle);
                 $import = $importer->fieldValue($value, $etherField, $sources[$sourceKey], $sites[$element->siteId], $renderEther, $render, $where, $element->getUrl());
                 $imported = self::fill($imported, $import->overrides);
                 foreach ($import->notes as $note) {
@@ -275,10 +276,14 @@ class EtherImport extends PluginImport
      * did: in the page's site, in site template mode, with the page's
      * custom fields (except the SEO field), title, type, section, site and
      * author as the object. Null when it fails.
+     *
+     * @param list<string> $texts what an editor typed into the title. Craft
+     *     runs any code in a template, so they're a variable the template
+     *     prints, never a part of it.
      */
-    private function renderEther(string $template, ElementInterface $element, string $etherHandle): ?string
+    private function renderEther(string $template, array $texts, ElementInterface $element, string $etherHandle): ?string
     {
-        $variables = [];
+        $variables = [TitleSegments::TEXTS => $texts];
         foreach ($element->getFieldLayout()?->getCustomFields() ?? [] as $field) {
             if ($field->handle !== $etherHandle && !$field instanceof MissingField) {
                 $variables[(string)$field->handle] = $element->getFieldValue((string)$field->handle);

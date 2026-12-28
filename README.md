@@ -79,7 +79,7 @@ From the control panel: go to **Plugin Store**, search for **LiveHand SEO**, and
 Or with Composer, from your project's folder:
 
 ```sh
-composer require "livehand/craft-seo:^2.0.0-beta.1"
+composer require "livehand/craft-seo:^2.0.0-beta.2"
 php craft plugin/install livehand-seo
 ```
 
@@ -113,7 +113,7 @@ Version 2 keeps your settings, SEO values, redirects, 404s, reports and page dat
 Follow [Craft's upgrade guide](https://craftcms.com/docs/6.x/upgrade). If Craft's upgrade tool says to remove LiveHand SEO, don't uninstall it: that deletes your redirects, 404s and reports. Ask for version 2 instead, before you run `composer update`:
 
 ```sh
-composer require "livehand/craft-seo:^2.0.0-beta.1" --no-update
+composer require "livehand/craft-seo:^2.0.0-beta.2" --no-update
 ```
 
 Check these before you run `php artisan craft:up`:
@@ -727,6 +727,7 @@ The import reports what differs:
 - X shares Facebook's title, description and image.
 - `twitter:site` and `fb:app_id` aren't output.
 - Pages without SEO by Ether's field get the default title, where Ether gave them only the site name.
+- If someone typed template code into a page's title, like `{title}` or `{{ siteName }}`, it's imported as text, the way SEO by Ether shows it since 5.0.1.
 - SEO by Ether's own template reads only a field with the handle `seo`. If your templates didn't pass a field with another handle to `getSeoField()`, that field's values now show up for the first time.
 
 While SEO by Ether is installed, use `{{ livehandSeo.head }}` instead of `{{ seo.head }}` if you place the tags yourself (see [Templates](#templates)). After importing, remove `{% hook 'seo' %}` from your layout, check a few pages, then uninstall SEO by Ether. The import also works with it disabled. Import its redirects separately (see [Importing and exporting](#importing-and-exporting)).
