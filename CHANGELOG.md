@@ -1,5 +1,11 @@
 # Release Notes for LiveHand SEO
 
+## 1.1.2 - 2026-12-27
+
+### Security
+- The import from SEO by Ether ran template code that an editor had typed into a page's SEO title, as soon as an admin opened the import. Such a title is now imported as text, and the import reports it. Sites without data from SEO by Ether aren't affected.
+- If your site still uses SEO by Ether, update that plugin to 5.0.1 or later first.
+
 ## 1.1.1 - 2026-12-26
 
 Fixes only. After the update, the queue refreshes every page's tags, sitemap entry and checks once.

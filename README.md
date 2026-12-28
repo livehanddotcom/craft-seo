@@ -657,6 +657,7 @@ The import reports what differs:
 - X shares Facebook's title, description and image.
 - `twitter:site` and `fb:app_id` aren't output.
 - Pages without SEO by Ether's field get the default title, where Ether gave them only the site name.
+- If someone typed template code into a page's title, like `{title}` or `{{ siteName }}`, it's imported as text, the way SEO by Ether shows it since 5.0.1.
 - SEO by Ether's own template reads only a field with the handle `seo`. If your templates didn't pass a field with another handle to `getSeoField()`, that field's values now show up for the first time.
 
 While SEO by Ether is installed, use `{{ livehandSeo.head }}` instead of `{{ seo.head }}` if you place the tags yourself (see [Templates](#templates)). After importing, remove `{% hook 'seo' %}` from your layout, check a few pages, then uninstall SEO by Ether. The import also works with it disabled. Import its redirects separately (see [Importing and exporting](#importing-and-exporting)).

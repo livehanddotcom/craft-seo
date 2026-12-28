@@ -14,6 +14,9 @@ namespace livehand\seo\engine\Import\Ether;
  */
 final class TitleSegments
 {
+    /** The variable a title's template gets the editor's texts in. A field's handle can't start with "_", so no field hides it. */
+    public const TEXTS = '_texts';
+
     /**
      * Segments as stored, cleaned up: each with a key, a template and
      * whether it's locked.
@@ -79,23 +82,36 @@ final class TitleSegments
     }
 
     /**
-     * A page's title as one object template, as SEO by Ether builds it:
-     * the editor's text (HTML-escaped) in the segments it has, the
-     * templates elsewhere.
+     * A page's title as one object template: the segments' templates, and in
+     * place of the segments the editor filled in, the variable with their
+     * text. The text itself never becomes part of the template: Craft would
+     * run any template code in it, and anyone who may edit a page could have
+     * typed some. (SEO by Ether ran it too, until 5.0.1.)
      *
      * @param list<array{key: string, template: string, locked: bool}> $segments
      * @param array<array-key, string> $text from pageText()
+     * @return array{0: string, 1: list<string>} the template, and the texts to give it as TEXTS
      */
-    public static function compose(array $segments, array $text): string
+    public static function compose(array $segments, array $text): array
     {
-        $parts = [];
+        $template = '';
+        $texts = [];
         foreach ($segments as $segment) {
-            $parts[] = array_key_exists($segment['key'], $text)
-                ? htmlspecialchars($text[$segment['key']], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')
-                : $segment['template'];
+            if (!array_key_exists($segment['key'], $text)) {
+                $template .= $segment['template'];
+                continue;
+            }
+            $template .= '{{ object.' . self::TEXTS . '[' . count($texts) . ']|e }}';
+            $texts[] = $text[$segment['key']];
         }
 
-        return implode('', $parts);
+        return [$template, $texts];
+    }
+
+    /** Whether a text has something in it that Craft would run as template code: {{ … }}, {% … %}, {# … #} or {handle}. */
+    public static function hasCode(string $text): bool
+    {
+        return preg_match('/\{[{%#]|\{\s*\w[^{]*\}/u', $text) === 1;
     }
 
     /**
