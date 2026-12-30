@@ -10,6 +10,10 @@
 {% if rows is empty %}
     <p class="light">{{ 'No sections have pages yet.'|t('livehand-seo') }}</p>
 {% else %}
+    {% set with = rows|filter(r => r.hasField)|length %}
+    {% if with and with < rows|length %}
+        <p data-lh-seo-setup-field-count>{{ '{done} of the {all} entry types with pages have it.'|t('livehand-seo', { done: with, all: rows|length }) }}</p>
+    {% endif %}
     <fieldset class="field" data-lh-seo-setup-field>
         <legend class="h3">{{ 'Entry types'|t('livehand-seo') }}</legend>
         {% if rows|filter(r => not r.hasField)|length %}

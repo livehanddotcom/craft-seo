@@ -42,9 +42,12 @@ final class PageChecks
      * @param array{missing?: list<string>, noAltField?: list<string>} $altGaps the
      *     page's content images without alt text (their names), and the media
      *     libraries those come from that have no place to enter it
+     * @param array{description?: string, image?: string} $fields the names of
+     *     the fields that the defaults take these from, so that an empty one
+     *     can be named
      * @return list<Finding>
      */
-    public static function run(Resolution $resolution, ?string $url, array $altGaps = []): array
+    public static function run(Resolution $resolution, ?string $url, array $altGaps = [], array $fields = []): array
     {
         $document = $resolution->document;
         $trace = $resolution->trace;
@@ -68,7 +71,7 @@ final class PageChecks
 
             $description = trim((string)$document->description);
             if ($description === '') {
-                $findings[] = Finding::of('description.missing');
+                $findings[] = Finding::of('description.missing', isset($fields['description']) ? ['field' => $fields['description']] : []);
             } elseif (($width = PixelWidth::description($description)) > PixelWidth::DESCRIPTION_LIMIT) {
                 $findings[] = Finding::of('description.too-long', ['width' => $width, 'limit' => PixelWidth::DESCRIPTION_LIMIT, 'setOnPage' => $setOnPage(DocumentField::Description)]);
             }
@@ -90,7 +93,7 @@ final class PageChecks
             }
         }
 
-        array_push($findings, ...self::socialImage($document));
+        array_push($findings, ...self::socialImage($document, $fields['image'] ?? null));
 
         return $findings;
     }
@@ -114,7 +117,12 @@ final class PageChecks
         return $value === '' ? null : sha1(mb_strtolower($value));
     }
 
-    /** @return list<Finding> */
+    /**
+     * What's missing in the site's identity isn't this page's: it's on every
+     * page, and gets fixed in one place. Identity::issues() has it.
+     *
+     * @return list<Finding>
+     */
     private static function structuredData(SeoDocument $document): array
     {
         if ($document->jsonLd === []) {
@@ -123,6 +131,9 @@ final class PageChecks
         $required = [];
         $invalid = [];
         foreach (SchemaValidator::validate($document->jsonLd) as $issue) {
+            if ($issue->isAboutIdentity()) {
+                continue;
+            }
             if ($issue->severity === Severity::Critical) {
                 $required[] = $issue;
             } elseif ($issue->severity === Severity::Warning) {
@@ -162,11 +173,11 @@ final class PageChecks
     }
 
     /** @return list<Finding> */
-    private static function socialImage(SeoDocument $document): array
+    private static function socialImage(SeoDocument $document, ?string $field): array
     {
         $image = $document->openGraph?->image;
         if ($image === null) {
-            return [Finding::of('social-image.missing')];
+            return [Finding::of('social-image.missing', $field !== null ? ['field' => $field] : [])];
         }
         if ($image->width === null || $image->height === null || $image->width <= 0 || $image->height <= 0) {
             return []; // size unknown: nothing to judge

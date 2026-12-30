@@ -23,7 +23,7 @@
     },
     noTraining: {
         label: 'Visible, but no training'|t('livehand-seo'),
-        description: 'Can be shown and cited in AI answers, except in the Gemini app, and isn’t used to train AI models. The most common choice.'|t('livehand-seo'),
+        description: 'Can be shown and cited in AI answers, except in the Gemini app, and isn’t used to train AI models.'|t('livehand-seo'),
     },
     blockAi: {
         label: 'Block all AI'|t('livehand-seo'),
@@ -94,11 +94,9 @@
             <span>{{ 'Your templates include robots.txt. This policy replaces it while robots.txt is turned on in the plugin settings.'|t('livehand-seo') }}{% include 'livehand-seo/_settings-link' %}</span>
         </p>
     {% endif %}
+    {% include 'livehand-seo/_search-access' with { note: searchAccess } only %}
     {% if blocksEverything and physical is null %}
-        <p class="notice has-icon">
-            <span class="icon" aria-hidden="true"></span>
-            <span>{{ 'This environment ({env}) isn’t production, so its robots.txt blocks every crawler. The preview below shows what production serves.'|t('livehand-seo', { env: environment }) }}</span>
-        </p>
+        <p>{{ 'The preview below shows what the public site serves.'|t('livehand-seo') }}</p>
     {% endif %}
     {% if error %}
         <p class="error">{{ error }}</p>

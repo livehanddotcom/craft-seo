@@ -75,7 +75,11 @@ final readonly class Robots
         return $this->directives() === ['index', 'follow'];
     }
 
-    /** @return list<string> */
+    /**
+     * The size of the picture is only said for a page that may appear in results.
+     *
+     * @return list<string>
+     */
     public function directives(): array
     {
         $directives = [
@@ -86,7 +90,7 @@ final readonly class Robots
         if ($this->maxSnippet !== null) {
             $directives[] = "max-snippet:{$this->maxSnippet}";
         }
-        if ($this->maxImagePreview !== null) {
+        if ($this->maxImagePreview !== null && $this->index) {
             $directives[] = "max-image-preview:{$this->maxImagePreview}";
         }
         if ($this->maxVideoPreview !== null) {

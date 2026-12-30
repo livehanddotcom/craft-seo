@@ -34,7 +34,7 @@ final class SitemapViewerController extends Screen
             ];
         }
 
-        return $this->screen('sitemaps',Text::t('Sitemaps'))->contentTemplate('livehand-seo/sitemaps/_index', [
+        return $this->screen(Text::t('Sitemaps'))->contentTemplate('livehand-seo/sitemaps/_index', [
             'sites' => $sites,
             'indexNow' => Feature::IndexNow->enabled() ? [
                 'off' => app(\LiveHand\Seo\Background\IndexNow::class)->inactiveReason(),
@@ -78,7 +78,7 @@ final class SitemapViewerController extends Screen
         );
         $siteCrumb = SiteMenu::crumb($withGroup, $site, ['path' => static fn(Site $s): string => "livehand/seo/sitemaps/{$s->handle}/{$name}"]);
 
-        return $this->screen('sitemaps',$group['label'],$siteCrumb)->addCrumb(Text::t('Sitemaps'),'livehand/seo/sitemaps')->contentTemplate('livehand-seo/sitemaps/_group', [
+        return $this->screen($group['label'],$siteCrumb)->addCrumb(Text::t('Sitemaps'),'livehand/seo/sitemaps')->contentTemplate('livehand-seo/sitemaps/_group', [
             'siteCrumb' => $siteCrumb,
             'site' => $site,
             'group' => $group,
@@ -96,7 +96,7 @@ final class SitemapViewerController extends Screen
         $custom = app(Sitemaps::class)->custom($site->uid);
         $readOnly = !app(\CraftCms\Cms\Config\GeneralConfig::class)->allowAdminChanges;
 
-        return $this->screen('sitemaps', Text::t('Custom sitemap URLs for {site}', ['site' => Text::name($site->getName())]), SiteMenu::crumb(app(\CraftCms\Cms\Site\Sites::class)->getAllSites()->all(), $site, ['path' => static fn(Site $s): string => "livehand/seo/sitemaps/{$s->handle}/custom"]))
+        return $this->screen(Text::t('Custom sitemap URLs for {site}', ['site' => Text::name($site->getName())]), SiteMenu::crumb(app(\CraftCms\Cms\Site\Sites::class)->getAllSites()->all(), $site, ['path' => static fn(Site $s): string => "livehand/seo/sitemaps/{$s->handle}/custom"]))
             ->addCrumb(Text::t('Sitemaps'),'livehand/seo/sitemaps')
             ->contentTemplate('livehand-seo/sitemaps/_custom', [
                 'site' => $site,
@@ -165,7 +165,7 @@ final class SitemapViewerController extends Screen
             ];
         }
 
-        return $this->screen('sitemaps', Text::t('Google News sitemap'))
+        return $this->screen(Text::t('Google News sitemap'))
             ->addCrumb(Text::t('Sitemaps'),'livehand/seo/sitemaps')
             ->contentTemplate('livehand-seo/sitemaps/_news', [
                 'sections' => $news->candidateSections(),

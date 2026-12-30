@@ -10,7 +10,11 @@
                     <span class="lh-seo-setup-num" aria-hidden="true">{{ loop.index }}.</span>
                     <span class="lh-seo-setup-label">
                         {{ stepLabels[key] }}
-                        {% if step.optional %}<span class="light">{{ '(optional)'|t('livehand-seo') }}</span>{% endif %}
+                        {% if (step.progress.done ?? 0) and not step.done %}
+                            <span class="light" data-lh-seo-setup-progress>{{ '({done} of {all})'|t('livehand-seo', step.progress) }}</span>
+                        {% elseif step.optional %}
+                            <span class="light">{{ '(optional)'|t('livehand-seo') }}</span>
+                        {% endif %}
                     </span>
                     {% if step.done %}<span class="lh-seo-setup-check" aria-hidden="true">✓</span><span class="visually-hidden">{{ 'Done'|t('livehand-seo') }}</span>{% endif %}
                 </a>

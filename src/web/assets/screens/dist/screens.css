@@ -208,6 +208,17 @@ livehand-seo-checks {
   color: var(--c-color-danger-on-normal);
 }
 
+/* On a coloured note Craft's light grey hardly shows. */
+
+.lh-seo-screen.lh-seo-screen .lh-seo-note .btn {
+  border-color: var(--c-color-neutral-border-normal);
+  background-color: var(--c-surface-default);
+}
+
+.lh-seo-screen.lh-seo-screen .lh-seo-note .btn:hover {
+  background-color: var(--c-color-neutral-fill-quiet);
+}
+
 .lh-seo-screen .delete.icon {
   display: inline-flex;
   align-items: center;
@@ -433,7 +444,8 @@ livehand-seo-checks {
   cursor: pointer;
 }
 
-/* Craft hides with this class, in a layer which rules like ours win over. */
-.lh-seo-screen.lh-seo-screen .hidden {
+/* Craft hides with this class, in a layer which rules like ours win over. Its buttons
+   have a display of their own, which would show them with the hidden attribute too. */
+.lh-seo-screen.lh-seo-screen :is(.hidden, [hidden]) {
   display: none;
 }

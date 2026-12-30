@@ -44,9 +44,9 @@ final class Findings
         ];
     }
 
-    public function forPage(Resolution $resolution, ?string $url, int $siteId, ?int $canonicalId, array $altGaps = []): array
+    public function forPage(Resolution $resolution, ?string $url, int $siteId, ?int $canonicalId, array $altGaps = [], array $fields = []): array
     {
-        $findings = PageChecks::run($resolution, $url, $altGaps);
+        $findings = PageChecks::run($resolution, $url, $altGaps, $fields);
         foreach ($findings as $finding) {
             if ($finding->id === 'canonical.elsewhere' && is_string($finding->data['canonical'] ?? null)) {
                 $target = $this->checkCanonical($finding->data['canonical']);

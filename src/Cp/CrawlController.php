@@ -40,7 +40,7 @@ final class CrawlController extends Screen
             $access[$item->bot->purpose->value][] = $item;
         }
 
-        return $this->screen('crawlers',Text::t('Crawlers & AI'))->contentTemplate('livehand-seo/crawl/_index', [
+        return $this->screen(Text::t('Crawlers & AI'))->contentTemplate('livehand-seo/crawl/_index', [
             'policy' => $policy,
             'extraRules' => $extraRules,
             'error' => $error,
@@ -57,8 +57,8 @@ final class CrawlController extends Screen
             'physicalIssues' => $physical !== null ? RobotsTxtLinter::lint($physical) : [],
             'hasTemplate' => is_file(resource_path('views/robots.txt.twig')),
             'enabled' => Plugin::settings()->robotsTxtEnabled,
+            'searchAccess' => SearchAccess::note(),
             'blocksEverything' => $crawl->blocksEverything(),
-            'environment' => app()->environment(),
             'registryVersion' => BotRegistry::VERSION,
             'robotsHeadersAvailable' => Feature::XRobotsTagRules->enabled(),
             'canChangeSettings' => \CraftCms\Cms\currentUser()?->isAdmin() && app(\CraftCms\Cms\Config\GeneralConfig::class)->allowAdminChanges,
@@ -71,7 +71,7 @@ final class CrawlController extends Screen
         Gate::authorize(Plugin::PERMISSION_SETTINGS);
         $rules = Rules::robots();
 
-        return $this->screen('crawlers',Text::t('Robots headers'))->addCrumb(Text::t('Crawlers & AI'),'livehand/seo/crawlers')
+        return $this->screen(Text::t('Robots headers'))->addCrumb(Text::t('Crawlers & AI'),'livehand/seo/crawlers')
             ->contentTemplate('livehand-seo/crawl/_headers', [
             'rows' => $rows ?? $rules->toArray(),
             'errors' => $errors ?? [],

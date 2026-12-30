@@ -48,7 +48,7 @@ final class NotFoundController extends Screen
             'page' => $page > 1 ? $page : null,
         ], static fn($value): bool => $value !== null);
 
-        return $this->screen('404s', Text::t('404s'), SiteMenu::crumb($sites->getAllSites()->all(), $site, ['allSites' => true]))
+        return $this->screen(Text::t('404s'), SiteMenu::crumb($sites->getAllSites()->all(), $site, ['allSites' => true]))
             ->contentTemplate('livehand-seo/not-found/_index', [
             'rows' => array_map(fn(array $row): array => $this->present($row, !$ignored), $rows),
             'total' => $total,

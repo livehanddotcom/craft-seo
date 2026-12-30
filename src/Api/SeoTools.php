@@ -19,6 +19,7 @@ use LiveHand\Seo\Background\Doctor;
 use LiveHand\Seo\Background\IndexNow;
 use LiveHand\Seo\Cp\BotVerification;
 use LiveHand\Seo\Cp\Dates;
+use LiveHand\Seo\Cp\Identity;
 use LiveHand\Seo\Cp\Sitemaps;
 use LiveHand\Seo\Engine\Sitemap\CustomUrls;
 use LiveHand\Seo\Publishing\Documents;
@@ -140,7 +141,7 @@ final class SeoTools
             'markdownUrl' => $hasMarkdown && Rules::hasMarkdown()
                 ? Markdown::markdownUrl((string)$element->getUrl())
                 : null,
-            'note' => $element === null ? 'No entry lives at this address, so these are the site’s defaults for a page without one (a template or route).' : null,
+            'note' => $element === null ? 'No entry lives at this address, so these are the site’s defaults for a page without one (a template or route). On the page itself, its main heading (h1) goes into the title.' : null,
         ];
     }
 
@@ -157,7 +158,7 @@ final class SeoTools
      */
     #[McpTool(
         name: 'livehand_seo_issues',
-        description: 'Lists SEO issues LiveHand SEO found on the site’s pages (missing or duplicate titles and descriptions, noindex, broken canonicals, structured data problems…) with how many pages have each, most serious first, or the pages with one issue. Filter by site and section.',
+        description: 'Lists SEO issues LiveHand SEO found on the site’s pages (missing or duplicate titles and descriptions, noindex, broken canonicals, structured data problems…) with how many pages have each, most serious first, and what the site’s identity lacks, which is on every page and fixed once; or the pages with one issue. Filter by site and section.',
         annotations: new ToolAnnotations(readOnlyHint: true),
     )]
     #[RequiresPermission(Plugin::PERMISSION_ISSUES)]
@@ -195,6 +196,8 @@ final class SeoTools
                 'section' => $section,
                 'checkedPages' => $findings->checkedCount($siteId),
                 'issues' => $issues,
+                // On every page, and fixed once (LiveHand → Identity).
+                'identity' => array_column(app(Identity::class)->gaps($siteId), 'text'),
             ];
         }
 
@@ -431,9 +434,9 @@ final class SeoTools
         $this->authorize(Plugin::PERMISSION_ISSUES);
         $this->requireFeature(Feature::Doctor);
         $doctor = app(Doctor::class);
-        $report = $doctor->latest();
+        $report = $doctor->current();
         if ($report === null) {
-            return ['checked' => false, 'running' => $doctor->isRunning(false), 'note' => 'The Doctor hasn’t checked the site yet. Run it from ' . Plugin::getInstance()->productName() . ' → Doctor, or with `php craft livehand-seo/doctor`.'];
+            return ['checked' => false, 'running' => $doctor->isRunning(false), 'note' => 'The Doctor hasn’t checked this copy of the site yet. Run it from ' . Plugin::getInstance()->productName() . ' → Doctor, or with `php craft livehand-seo/doctor`.'];
         }
         $urls = [];
         $counts = array_fill_keys(array_keys($report['counts']), 0);

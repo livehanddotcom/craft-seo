@@ -111,7 +111,8 @@ final class Rendered
             return [];
         }
         $findings = [];
-        foreach (PageChecks::run($this->resolution, $url, $this->page->altGaps()) as $finding) {
+        $fields = (new Defaults())->emptyFields($this->page->entry, $this->document);
+        foreach (PageChecks::run($this->resolution, $url, $this->page->altGaps(), $fields) as $finding) {
             $findings[$finding->id] = [
                 'severity' => $finding->severity->value, 'evidence' => $finding->evidence->value,
                 'effort' => $finding->effort->value, 'payload' => json_encode($finding->data, JSON_THROW_ON_ERROR),

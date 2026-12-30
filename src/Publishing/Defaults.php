@@ -22,6 +22,7 @@ use LiveHand\Seo\Cp\MappableFields;
 use CraftCms\Cms\Asset\Elements\Asset;
 use CraftCms\Cms\Field\Matrix;
 use CraftCms\Cms\Field\Table;
+use LiveHand\Seo\Engine\Document\SeoDocument;
 use LiveHand\Seo\Engine\Document\TwitterCard;
 use LiveHand\Seo\Engine\Document\Verification;
 use LiveHand\Seo\Engine\Schema\EntityTemplate;
@@ -154,6 +155,58 @@ final class Defaults
         }
 
         return Paywall::fromSelectors((string)($type['paywallSections'] ?? $site['paywallSections'] ?? ''));
+    }
+
+    /**
+     * For a page without a description or a picture: the names of the fields its defaults take
+     * them from, so that the advice can name the empty one ("Fill in “Summary”").
+     *
+     * @return array{description?: string, image?: string}
+     */
+    public function emptyFields(Entry $element, SeoDocument $document): array
+    {
+        if (trim((string)$document->description) !== '' && $document->openGraph?->image !== null) {
+            return [];
+        }
+        $names = self::fieldNames($element->getFieldLayout(), static fn (): bool => true);
+        $type = $this->typeDefaults($element);
+        $fields = [];
+        foreach ([$type, $this->effectiveSiteDefaults($element->getSite())] as $config) {
+            foreach (self::fieldsIn($config['description'] ?? null) as $path) {
+                if (isset($names[$path])) {
+                    $fields['description'] = $names[$path];
+                    break 2;
+                }
+            }
+        }
+        $image = $type['ogImageField'] ?? null;
+        if (is_string($image) && isset($names[$image])) {
+            $fields['image'] = $names[$image];
+        }
+
+        return $fields;
+    }
+
+    /**
+     * What a template reads of the page itself, by path, in order: "summary" for {entry.summary}.
+     *
+     * @return list<string>
+     */
+    private static function fieldsIn(mixed $template): array
+    {
+        if (!is_string($template) || $template === '') {
+            return [];
+        }
+        try {
+            $values = (new SafeTokenEngine())->compile($template)->dependencies();
+        } catch (TemplateSyntaxError) {
+            return []; // hand-edited project config
+        }
+
+        return array_values(array_map(
+            static fn (string $value): string => substr($value, (int)strpos($value, '.') + 1),
+            array_filter($values, static fn (string $value): bool => str_contains($value, '.') && !str_starts_with($value, 'site.')),
+        ));
     }
 
     public function excludesFromMarkdown(Entry $element): bool

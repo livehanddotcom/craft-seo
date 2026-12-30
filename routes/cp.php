@@ -56,6 +56,7 @@ Route::prefix('livehand/seo/setup')->middleware(RequireFeature::class.':'. Featu
 
 Route::prefix('livehand/seo/issues')->middleware(RequireFeature::class.':'. Feature::LocalChecks->value)->controller(\LiveHand\Seo\Cp\IssuesController::class)->group(function () {
     Route::get('/', 'index')->name('livehand-seo.issues');
+    Route::post('use-field', 'useField');
 });
 
 Route::prefix('livehand/seo/bulk')->middleware(RequireFeature::class.':'. Feature::BulkEditor->value)->controller(\LiveHand\Seo\Cp\BulkController::class)->group(function () {

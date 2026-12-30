@@ -5,6 +5,8 @@
         </form>
     {% endif %}
 
+    {% include 'livehand-seo/_search-access' with { note: access } only %}
+
     <p class="lh-seo-overview-summary" data-lh-seo-overview-summary="{{ summary.status }}">
         <span class="lh-seo-verdict lh-seo-verdict--{{ summary.status }}">{{ _self.word(summary.status) }}</span>
         {{ summary.text }}
@@ -39,6 +41,7 @@
 {% macro word(status) %}
     {{- {
         ok: 'OK'|t('livehand-seo'),
+        better: 'Could be better'|t('livehand-seo'),
         problem: 'Needs attention'|t('livehand-seo'),
         broken: 'Broken'|t('livehand-seo'),
         info: 'Info'|t('livehand-seo'),

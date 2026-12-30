@@ -55,15 +55,36 @@ final class Output
                     $event->output = str_replace($places, $this->finishedTags(), $event->output);
                 }
             }
-            if (!Plugin::settings()->autoInjectHead || request()->attributes->get('livehand.head')
-                || ($end = stripos($event->output, '</head>')) === false) {
+            if (!Plugin::settings()->autoInjectHead || request()->attributes->get('livehand.head')) {
+                $event->output = $this->named($event->output);
                 return;
             }
-            $html = self::withoutTagsIn((string)$this->tags(), substr($event->output, 0, $end));
+            if (($end = stripos($event->output, '</head>')) === false) {
+                return;
+            }
+            $html = self::withoutTagsIn((string)$this->tags(page: $event->output), substr($event->output, 0, $end));
             if ($html !== '') {
                 $event->output = substr_replace($event->output, $html."\n", $end, 0);
             }
         });
+    }
+
+    /**
+     * Names a page without an entry after its main heading, where {{ seo.head }} has output its
+     * tags. The heading comes later in the page, so the template got them without a name. Tags
+     * which a template has changed stay the way it made them.
+     */
+    private function named(string $html): string
+    {
+        if (MatchedElement::get() || stripos($html, '<h1') === false) {
+            return $html;
+        }
+        // A {% cache %} tag can have them from another visit.
+        $unnamed = request()->attributes->get('livehand.tags') ?? (string)$this->tags(false);
+        $position = $unnamed === '' ? false : strpos($html, $unnamed);
+
+        return $position === false ? $html
+            : substr_replace($html, (string)$this->tags(page: $html), $position, strlen($unnamed));
     }
 
     private static function withoutTagsIn(string $head, string $pageHead): string
@@ -92,6 +113,8 @@ final class Output
         request()->attributes->set('livehand.head', true);
         $tags = FailSafe::run(fn () => $this->tags(false) ?? (self::canWait() ? null : $this->tags()), '');
         if ($tags !== null) {
+            request()->attributes->set('livehand.tags', $tags);
+
             return new Markup($tags, 'UTF-8');
         }
         request()->attributes->set('livehand.placeholder', true);
@@ -120,8 +143,11 @@ final class Output
         return true;
     }
 
-    /** @return ?string Null if the page has to be rendered for them, and may not be yet */
-    private function tags(bool $canRender = true): ?string
+    /**
+     * @param ?string $page The finished page. Without an entry it's named after its main heading.
+     * @return ?string Null if the page has to be rendered for them, and may not be yet
+     */
+    private function tags(bool $canRender = true, ?string $page = null): ?string
     {
         $request = request();
         if ($request->isActionRequest() || $request->attributes->get('livehand.status', 200) !== 200) {
@@ -141,14 +167,14 @@ final class Output
         $path = $entry ? '' : app(Sites::class)->getRequestPath($request, $site);
         if (!$isPreview && $number < 2 && !$changes instanceof PageOverrides && !self::isHidden()) {
             // Nearly every visit ends here. An entry takes one query, and other pages none.
-            $head = $entry ? Views::head($entry, $canRender) : TemplatePages::head($site, $path);
+            $head = $entry ? Views::head($entry, $canRender) : TemplatePages::head($site, $path, $page);
             if ($head !== null || $entry) {
                 return $head;
             }
         }
 
         $made = match (true) {
-            !$entry => [TemplatePages::document($site, $path), false],
+            !$entry => [TemplatePages::document($site, $path, $page), false],
             !$isPreview => Views::tags($entry, $canRender),
             default => $canRender ? [(new Documents())->resolve(new Page($entry))->document, false] : null,
         };

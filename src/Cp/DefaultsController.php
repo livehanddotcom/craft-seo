@@ -34,11 +34,15 @@ final class DefaultsController extends Screen
     {
         Gate::authorize(Plugin::PERMISSION_DEFAULTS);
         $defaults = app(Defaults::class);
-        $entryTypes = app(\CraftCms\Cms\Entry\EntryTypes::class)->getAllEntryTypes()->all();
+        // Those of blocks (a question in a list, say) have no pages for these to apply to.
+        $withPages = app(Setup::class)->entryTypesWithPages();
+        $entryTypes = app(\CraftCms\Cms\Entry\EntryTypes::class)->getAllEntryTypes()->filter(static fn(EntryType $type): bool => isset($withPages[(int)$type->id])
+            || $defaults->getEntryTypeDefaults($type->uid) !== []
+            || $defaults->sitesWithOverrides(Defaults::KIND_ENTRY_TYPES, $type->uid) !== [])->all();
         usort($entryTypes, static fn(EntryType $a, EntryType $b): int => strcasecmp($a->name, $b->name));
 
         $imports = request()->user()->isAdmin() ? app(Setup::class)->importSources() : [];
-        return $this->screen('defaults', Text::t('SEO defaults'))->contentTemplate('livehand-seo/defaults/_index', [
+        return $this->screen(Text::t('SEO defaults'))->contentTemplate('livehand-seo/defaults/_index', [
             'sites' => app(\CraftCms\Cms\Site\Sites::class)->getAllSites()->all(),
             'entryTypes' => $entryTypes,
             'defaults' => $defaults,
@@ -232,7 +236,7 @@ final class DefaultsController extends Screen
         $others = array_values(array_filter($sites->getAllSites()->all(), static fn($s): bool => $s->id !== $site->id));
         $readOnly = !self::canEdit();
 
-        return $this->screen('defaults', Text::t('Copy {site}’s defaults to other sites', ['site' => Text::name($site->getName())]))
+        return $this->screen(Text::t('Copy {site}’s defaults to other sites', ['site' => Text::name($site->getName())]))
             ->addCrumb(Text::t('SEO defaults'), 'livehand/seo/defaults')
             ->addCrumb(Text::name($site->getName()), 'livehand/seo/defaults/sites/' . $site->handle)
             ->contentTemplate('livehand-seo/defaults/_copy', [
@@ -342,7 +346,7 @@ final class DefaultsController extends Screen
             $siteCrumb = SiteMenu::crumb(app(\CraftCms\Cms\Site\Sites::class)->getAllSites()->all(), $forSite, ['allSites' => true]);
         }
 
-        return $this->screen('defaults', $title, $siteCrumb)
+        return $this->screen($title, $siteCrumb)
             ->addCrumb(Text::t('SEO defaults'), 'livehand/seo/defaults')
             ->contentTemplate('livehand-seo/defaults/_form', [
                 'tabs' => self::tabs($targetType, $errors, $forSite !== null),

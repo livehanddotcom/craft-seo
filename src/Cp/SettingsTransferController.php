@@ -26,7 +26,6 @@ final class SettingsTransferController extends Screen
 
         return (new ScreenResponse())
             ->title(Text::t('Export or import settings'))
-            ->selectedSubnavItem('seo-defaults')
             ->addCrumb(Plugin::getInstance()->productName(), Plugin::NAV_URL)
             ->addCrumb(Text::t('SEO defaults'), 'livehand/seo/defaults')
             ->contentTemplate('livehand-seo/transfer/_index', [
@@ -108,7 +107,6 @@ final class SettingsTransferController extends Screen
     {
         return (new ScreenResponse())
             ->title($done ? Text::t('Settings imported') : Text::t('Import settings'))
-            ->selectedSubnavItem('seo-defaults')
             ->addCrumb(Plugin::getInstance()->productName(), Plugin::NAV_URL)
             ->addCrumb(Text::t('SEO defaults'), 'livehand/seo/defaults')
             ->addCrumb(Text::t('Export or import settings'), 'livehand/seo/transfer')

@@ -6,6 +6,7 @@ namespace LiveHand\Seo\Redirects;
 
 use LiveHand\Seo\Feature;
 use LiveHand\Seo\Api\GraphQl;
+use LiveHand\Seo\Background\Doctor;
 use LiveHand\Seo\Cp\CraftRedirectRules;
 use CraftCms\Cms\Cms;
 use CraftCms\Cms\Gql\Data\GqlSchema;
@@ -114,11 +115,9 @@ final class RedirectChecks
     private function withLiveIssues(array $report): array
     {
         $found = [];
-        $json = DB::table('livehandseo_doctor_runs')->orderByDesc('dateCreated')->orderByDesc('id')->value('report');
-        $latest = is_string($json) ? json_decode($json, true) : null;
-        foreach ($latest['sites'] ?? [] as $site) {
+        foreach (app(Doctor::class)->current()['sites'] ?? [] as $site) {
             foreach ($site['targets'] ?? [] as $target) {
-                foreach (($target['kind'] ?? '') === 'redirects' ? $target['findings'] : [] as $finding) {
+                foreach (($target['kind'] ?? '') === Doctor::KIND_REDIRECTS ? $target['findings'] : [] as $finding) {
                     $data = $finding['data'] ?? [];
                     if (isset($data['redirectId'], $data['checked'])) {
                         $found[(int)$data['redirectId']] ??= $data;

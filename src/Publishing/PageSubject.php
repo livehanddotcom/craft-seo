@@ -14,8 +14,10 @@ use LiveHand\Seo\Engine\Subject\SubjectKey;
 /**
  * A page with no element behind it: a template Craft routes to directly
  * (a search page, a home page that isn't an entry) or a custom route. It
- * gets the site's defaults: their title with no page title (usually the
- * site name), description, default image and structured data.
+ * gets the site's defaults: their title, description, default image and
+ * structured data. Its own title is the page's main heading, once the page
+ * is rendered (see Output). Without one, the site's title is usually only
+ * the site name.
  */
 final class PageSubject implements Subject
 {
@@ -25,11 +27,14 @@ final class PageSubject implements Subject
     /**
      * @param string $url the page's URL without its query string
      * @param string $path the path within the site, '' for the home page
+     * @param string|null $title the page's main heading, when it's known
      */
     public function __construct(
         private readonly Site $site,
         private readonly string $url,
         private readonly string $path,
+        private readonly Lookups $lookups,
+        private readonly ?string $title = null,
     ) {
     }
 
@@ -51,7 +56,7 @@ final class PageSubject implements Subject
     public function value(string $path): ?string
     {
         if ($path !== 'url' && $path !== 'uri') {
-            return null;
+            return $path === 'title' ? $this->title : null;
         }
         $this->usesAddress = true;
 
@@ -69,7 +74,7 @@ final class PageSubject implements Subject
         if (!str_starts_with($ref, Defaults::IMAGE_REF_ASSET)) {
             return null;
         }
-        return Page::assetImage(substr($ref, strlen(Defaults::IMAGE_REF_ASSET)), $this->site, social: true);
+        return $this->lookups->socialImage(substr($ref, strlen(Defaults::IMAGE_REF_ASSET)), $this->site);
     }
 
     public function localizations(): array

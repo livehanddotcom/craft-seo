@@ -24,9 +24,9 @@ final class BulkController extends Screen
         $title = Text::t('Bulk SEO editor');
         $sites = app(Sites::class);
         if ($view === 'livehand-seo/bulk/_index') {
-            $screen = $this->screen('bulk', $title, SiteMenu::crumb($sites->getEditableSites()->all(), $site, ['param' => 'site']));
+            $screen = $this->screen($title, SiteMenu::crumb($sites->getEditableSites()->all(), $site, ['param' => 'site']));
         } else {
-            $screen = $this->screen('bulk', $sites->isMultiSite()
+            $screen = $this->screen($sites->isMultiSite()
                 ? Text::t('Import SEO titles and descriptions into {site}', ['site' => Text::name($site->getName())])
                 : Text::t('Import SEO titles and descriptions'))
                 ->addCrumb($title, 'livehand/seo/bulk?site='.$site->handle);

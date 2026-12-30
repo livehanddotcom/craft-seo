@@ -57,6 +57,37 @@
   font-size: 12px;
 }
 
+/* What no check can tell, for the person writing the page. */
+.lh-seo-questions {
+  font-size: 13px;
+}
+
+.lh-seo-questions summary {
+  width: max-content;
+  max-width: 100%;
+  cursor: pointer;
+}
+
+.lh-seo-questions ol {
+  margin: 8px 0;
+  padding-left: 20px;
+  list-style: decimal;
+}
+
+.lh-seo-questions li + li {
+  margin-top: 4px;
+}
+
+.lh-seo-questions p {
+  margin: 0;
+  font-size: 12px;
+}
+
+.lh-seo-checks-box .lh-seo-questions {
+  margin: 12px 0 0;
+  font-size: 12px;
+}
+
 /* Severity: colour plus the word, never colour alone. */
 .lh-seo-finding {
   display: inline-block;
@@ -134,6 +165,52 @@ livehand-seo-checks {
   padding: 0;
   border: 0;
   font-size: 12px;
+}
+
+/* What's true of the whole site: what keeps search engines away, a missing address. */
+.lh-seo-note {
+  margin: 16px 0 20px;
+  padding: 12px 16px;
+  border-radius: var(--large-border-radius, 6px);
+}
+
+/* At the top of a screen or a widget there's space already. */
+.lh-seo-note:is(:first-child, input[type="hidden"] + *) {
+  margin-top: 0;
+}
+
+.lh-seo-note p {
+  max-width: 75ch;
+  margin: 0;
+}
+
+.lh-seo-note p + p {
+  margin-top: 6px;
+}
+
+.lh-seo-note a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+.lh-seo-note--broken {
+  background: var(--c-color-danger-fill-quiet);
+}
+
+.lh-seo-note--broken .lh-seo-note__headline {
+  color: var(--c-color-danger-on-quiet);
+}
+
+.lh-seo-note--problem {
+  background: var(--c-color-warning-fill-quiet);
+}
+
+.lh-seo-note--problem .lh-seo-note__headline {
+  color: var(--c-color-warning-on-quiet);
+}
+
+.lh-seo-note--info {
+  background: var(--c-color-info-fill-quiet);
 }
 
 /* LiveHand → Doctor: one light per URL checked, colour plus the word. */
@@ -243,6 +320,12 @@ livehand-seo-checks {
 
 /* LiveHand → Overview and its dashboard widget. */
 .lh-seo-verdict--info {
+  background: var(--c-color-info-fill-normal);
+  color: var(--c-color-info-on-normal);
+}
+
+/* Only suggestions: blue like theirs, since green would say there are none. */
+.lh-seo-verdict--better {
   background: var(--c-color-info-fill-normal);
   color: var(--c-color-info-on-normal);
 }

@@ -42,7 +42,7 @@ final class SiteFilesController extends Screen
             return $this->redirect('livehand/seo/site-files/' . $editable[0]['site']->handle);
         }
 
-        return $this->screen('site-files', Text::t('Site files'))
+        return $this->screen(Text::t('Site files'))
             ->contentTemplate('livehand-seo/site-files/_index', ['sites' => $sites, 'files' => SiteFile::cases()]);
     }
 
@@ -73,7 +73,7 @@ final class SiteFilesController extends Screen
             ];
         }
 
-        return $this->screen('site-files', Text::t('Site files for {site}', ['site' => Text::name($site->getName())]), self::crumbs($siteFiles,$site))
+        return $this->screen(Text::t('Site files for {site}', ['site' => Text::name($site->getName())]), self::crumbs($siteFiles,$site))
             ->addCrumb(Text::t('Site files'),'livehand/seo/site-files')
             ->contentTemplate('livehand-seo/site-files/_edit', [
                 'site' => $site,

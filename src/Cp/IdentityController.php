@@ -16,8 +16,6 @@ use CraftCms\Cms\Site\SiteGroups;
 use LiveHand\Seo\Publishing\Documents;
 use LiveHand\Seo\Engine\Schema\Identity as SchemaIdentity;
 use LiveHand\Seo\Engine\Schema\OpeningHours;
-use LiveHand\Seo\Engine\Schema\SchemaIssue;
-use LiveHand\Seo\Engine\Schema\SchemaValidator;
 
 final class IdentityController extends Screen
 {
@@ -45,19 +43,15 @@ final class IdentityController extends Screen
         $issues = [];
         $identity = $errors === [] && $site !== null ? app(Documents::class)->identity($site) : null;
         if ($identity !== null) {
-            $home = rtrim((string)$site->getBaseUrl(), '/') . '/';
-            $node = $identity->node($home);
-            $issues = array_filter(
-                SchemaValidator::validate([$node]),
-                static fn(SchemaIssue $issue): bool => $issue->path !== 'url',
-            );
+            $node = $identity->node(rtrim((string)$site->getBaseUrl(), '/') . '/');
+            $issues = $service->issues($site);
         }
 
         $logo = $service->logoAsset($config, $site);
         $logoMissing = $logo === null && is_string($config['logo'] ?? null) && $config['logo'] !== '';
         $readOnly = !self::canEdit();
 
-        return $this->screen('identity', Text::t('Identity'), self::groupMenu($groups,$group))
+        return $this->screen(Text::t('Identity'), self::groupMenu($groups,$group))
             ->contentTemplate('livehand-seo/identity/_edit', [
                 'groups' => $groups,
                 'group' => $group,
@@ -69,7 +63,7 @@ final class IdentityController extends Screen
                 'node' => $node,
                 'businessTypes' => SchemaIdentity::BUSINESS_TYPES,
                 'days' => OpeningHours::DAYS,
-                'issues' => array_values($issues),
+                'issues' => $issues,
                 'readOnly' => $readOnly,
             ]);
 

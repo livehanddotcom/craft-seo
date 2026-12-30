@@ -1,7 +1,8 @@
 {#
     Setup → Identity: who the site belongs to, for structured data. Only
-    the essentials; the full Identity screen has the rest. Variables:
-    config, errors, logo, group, siteName, otherGroups, readOnly.
+    the essentials, which for a local business means the address too; the
+    full Identity screen has the rest. Variables: config, errors, logo,
+    group, siteName, otherGroups, readOnly.
 #}
 {% import 'livehand-seo/_forms' as forms %}
 
@@ -34,6 +35,12 @@
     disabled: readOnly,
 }) }}
 
+<fieldset class="lh-seo-address" data-lh-seo-setup-address{{ (config.type ?? 'Organization') != 'LocalBusiness' ? ' hidden' }}>
+    <legend class="h3">{{ 'Address'|t('livehand-seo') }}</legend>
+    <p class="light">{{ 'Google requires it for a local business. It goes into the structured data of every page.'|t('livehand-seo') }}</p>
+    {% include 'livehand-seo/identity/_address' with { address: config.address ?? {}, errors: errors, readOnly: readOnly } only %}
+</fieldset>
+
 {{ forms.elementSelectField({
     label: 'Logo or photo'|t('livehand-seo'),
     instructions: 'Organizations: the logo, at least 112 × 112 pixels and legible on white. People: a photo.'|t('livehand-seo'),
@@ -60,5 +67,18 @@
 }) }}
 </div>
 
-{% if links.identity ?? false %}<p class="light">{{ 'Address, opening hours, contact details and more are on the {link}.'|t('livehand-seo', { link: '<a href="' ~ cpUrl('livehand/seo/identity') ~ '">' ~ 'Identity screen'|t('livehand-seo') ~ '</a>' })|raw }}</p>{% endif %}
+{% css %}
+.lh-seo-address { margin-bottom: 24px; }
+.lh-seo-address legend { margin-bottom: 0; }
+.lh-seo-address legend + p { margin: 4px 0 14px; }
+{% endcss %}
+{% js %}
+(() => {
+    const type = document.getElementById('identity-type');
+    const address = document.querySelector('[data-lh-seo-setup-address]');
+    type?.addEventListener('change', () => { address.hidden = type.value !== 'LocalBusiness'; });
+})();
+{% endjs %}
+
+{% if links.identity ?? false %}<p class="light">{{ 'Opening hours, contact details and more are on the {link}.'|t('livehand-seo', { link: '<a href="' ~ cpUrl('livehand/seo/identity') ~ '">' ~ 'Identity screen'|t('livehand-seo') ~ '</a>' })|raw }}</p>{% endif %}
 {% if readOnly %}<p><a class="btn" href="{{ cpUrl(nextUrl) }}">{{ 'Continue'|t('livehand-seo') }}</a></p>{% endif %}

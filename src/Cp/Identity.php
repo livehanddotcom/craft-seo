@@ -7,10 +7,15 @@ namespace LiveHand\Seo\Cp;
 use CraftCms\Cms\Asset\Elements\Asset;
 use CraftCms\Cms\Site\Data\Site;
 use CraftCms\Cms\Site\Data\SiteGroup;
+use CraftCms\Cms\Site\SiteGroups;
+use CraftCms\Cms\Support\Url;
+use LiveHand\Seo\Engine\Checks\Severity;
 use LiveHand\Seo\Engine\Schema\Identity as SchemaIdentity;
 use LiveHand\Seo\Engine\Schema\IdentityType;
 use LiveHand\Seo\Engine\Schema\OpeningHours;
 use LiveHand\Seo\Engine\Schema\PostalAddress;
+use LiveHand\Seo\Engine\Schema\SchemaIssue;
+use LiveHand\Seo\Publishing\Documents;
 
 final class Identity
 {
@@ -33,6 +38,52 @@ final class Identity
         } else {
             $projectConfig->set($path, $config, 'Update the site identity');
         }
+    }
+
+    /**
+     * What Google's rules say about a site's identity, the most serious first.
+     *
+     * @return list<SchemaIssue>
+     */
+    public function issues(Site $site): array
+    {
+        $issues = (new Documents())->identity($site)?->issues(rtrim((string)$site->getBaseUrl(), '/').'/') ?? [];
+
+        // The address of the site itself comes from its settings, not from here.
+        return array_values(array_filter($issues, static fn (SchemaIssue $issue): bool => $issue->path !== 'url'));
+    }
+
+    /**
+     * What the identities lack that Google requires, each said once. Every
+     * page carries its site's identity, so it's one thing to fix, in one
+     * place, and not a problem of each page.
+     *
+     * @param int|list<int>|null $siteId one site, some of them, or null for the identities of all
+     * @return list<array{text: string, url: string}>
+     */
+    public function gaps(int|array|null $siteId = null): array
+    {
+        if (!Documents::hasStructuredData()) {
+            return [];
+        }
+        $gaps = [];
+        foreach (app(SiteGroups::class)->getAllGroups() as $group) {
+            $site = $group->getSites()->first(static fn (Site $site): bool => $site->hasUrls && ($siteId === null || in_array($site->id, (array)$siteId, true)));
+            foreach ($site ? $this->issues($site) : [] as $issue) {
+                if (!in_array($issue->severity, [Severity::Critical, Severity::Warning], true)) {
+                    continue;
+                }
+                $name = (string)($this->getConfig($group)['displayName'] ?? '');
+                $gaps[] = [
+                    'text' => $issue->path === 'address'
+                        ? Text::t('The address of “{name}” is missing. Google requires one for a local business.', ['name' => $name])
+                        : Text::t('{type}: {message}', ['type' => $name, 'message' => $issue->message]),
+                    'url' => Url::cpUrl("livehand/seo/identity/$group->id"),
+                ];
+            }
+        }
+
+        return $gaps;
     }
 
     public static function clean(array $posted): array

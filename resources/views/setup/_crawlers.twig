@@ -1,9 +1,12 @@
 {#
     Setup → Crawlers & AI: a preset for which AI crawlers may visit. The
     full screen has the individual switches, Content-Signal and extra
-    robots.txt rules, which this step keeps. Variables: presets, current
-    (preset name or 'custom'), physical, enabled, readOnly, nextUrl.
+    robots.txt rules, which this step keeps. Then two plugin settings that
+    help a site get found: large pictures in the results, and IndexNow.
+    Variables: presets, current (preset name or 'custom'), physical,
+    enabled, searchSettings, readOnly, nextUrl.
 #}
+{% import 'livehand-seo/_forms' as forms %}
 {% set presetInfo = {
     maximumVisibility: {
         label: 'Maximum visibility'|t('livehand-seo'),
@@ -11,7 +14,7 @@
     },
     noTraining: {
         label: 'Visible, but no training'|t('livehand-seo'),
-        description: 'Shown and cited in AI answers, except in the Gemini app, and not used to train AI models. The most common choice.'|t('livehand-seo'),
+        description: 'Can be shown and cited in AI answers, except in the Gemini app, and isn’t used to train AI models.'|t('livehand-seo'),
     },
     blockAi: {
         label: 'Block all AI'|t('livehand-seo'),
@@ -49,10 +52,41 @@
     {% endif %}
 </fieldset>
 
+{% set inFile = 'Set in {file}.'|t('livehand-seo', { file: '`config/craft/livehand-seo.php`' }) %}
+<fieldset class="lh-seo-setup-search" data-lh-seo-setup-search>
+    <legend class="h3">{{ 'Search engines'|t('livehand-seo') }}</legend>
+    {{ forms.lightswitchField({
+        label: 'Large pictures in search results'|t('livehand-seo'),
+        instructions: 'Tells search engines they may show a large picture with a page’s result. Google Discover needs this, or AMP, for its large cards.'|t('livehand-seo'),
+        id: 'largeImagePreviews',
+        name: 'largeImagePreviews',
+        on: searchSettings.largeImagePreviews.on,
+        disabled: searchSettings.largeImagePreviews.disabled,
+        warning: searchSettings.largeImagePreviews.inFile ? inFile : null,
+    }) }}
+    {% if searchSettings.indexNow is defined %}
+        {% if searchSettings.indexNow.on %}
+            <p data-lh-seo-setup-indexnow="on">{{ 'Bing and other search engines are told when pages change (IndexNow is on).'|t('livehand-seo') }}{% include 'livehand-seo/_settings-link' %}</p>
+        {% else %}
+            {{ forms.lightswitchField({
+                label: 'Tell Bing about changes (IndexNow)'|t('livehand-seo'),
+                instructions: 'Tells Bing, Yandex and other search engines when a page is added, changed or deleted, so they needn’t find out by themselves. Google doesn’t take part. The plugin makes the key it needs, and tells them only on production.'|t('livehand-seo'),
+                id: 'indexNow',
+                name: 'indexNow',
+                on: false,
+                disabled: searchSettings.indexNow.disabled,
+                warning: searchSettings.indexNow.inFile ? inFile : null,
+            }) }}
+        {% endif %}
+    {% endif %}
+</fieldset>
+
 {% if links.crawlers ?? false %}<p class="light">{{ 'Individual switches, the robots.txt that’s served and what each known crawler gets are on the {link}.'|t('livehand-seo', { link: '<a href="' ~ cpUrl('livehand/seo/crawlers') ~ '">' ~ 'Crawlers & AI screen'|t('livehand-seo') ~ '</a>' })|raw }}</p>{% endif %}
 {% if readOnly %}<p><a class="btn" href="{{ cpUrl(nextUrl) }}">{{ 'Continue'|t('livehand-seo') }}</a></p>{% endif %}
 
 {% css %}
 .lh-seo-setup-preset { margin-bottom: 10px; }
 .lh-seo-setup-preset .instructions { margin-left: 24px; }
+.lh-seo-setup-search { margin: 24px 0; }
+.lh-seo-setup-search legend { margin-bottom: 0; }
 {% endcss %}

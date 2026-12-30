@@ -23,7 +23,7 @@
 
     <form method="post" action="{{ cpUrl('livehand/seo/doctor/run') }}" accept-charset="UTF-8" class="lh-seo-setup-doctor-actions">
         {{ csrfInput() }}<input type="hidden" name="setup" value="1">
-        <button type="submit" class="btn{{ summary ? '' : ' submit' }}"{{ running ? ' disabled' }}>{{ (summary ? 'Run again' : 'Run the Doctor')|t('livehand-seo') }}</button>
+        <button type="submit" class="btn{{ summary ? '' : ' submit' }}"{{ running ? ' disabled' }}>{{ (summary ? 'Check again' : 'Check the live site')|t('livehand-seo') }}</button>
     </form>
 </div>
 

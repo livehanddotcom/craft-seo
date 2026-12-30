@@ -59,9 +59,9 @@
             <p class="light">{{ 'Previous {days} days: {count}'|t('livehand-seo', { count: totals.referralsPrevious|number, days: days }) }}</p>
         </div>
         <div class="lh-seo-ai-tile">
-            <h2>{{ 'AI-ready files fetched'|t('livehand-seo') }}</h2>
+            <h2>{{ 'Markdown pages and llms.txt fetched'|t('livehand-seo') }}</h2>
             <p class="lh-seo-ai-number">{{ (report.kinds.markdown + report.kinds.llms)|number }}</p>
-            <p class="light">{{ 'Markdown pages and llms.txt, by AI crawlers'|t('livehand-seo') }}</p>
+            <p class="light">{{ 'By AI crawlers'|t('livehand-seo') }}</p>
         </div>
         <div class="lh-seo-ai-tile">
             <h2>{{ 'Search engine requests'|t('livehand-seo') }}</h2>
@@ -124,7 +124,7 @@
         { key: 'referrals', label: 'Visits from AI assistants per day'|t('livehand-seo') },
     ] %}
         <h2>{{ series.label }}</h2>
-        <p class="light smalltext lh-seo-ai-ymax" aria-hidden="true">{{ 'Highest day: {max}'|t('livehand-seo', { max: report.dailyMax[series.key]|number }) }}</p>
+        <p class="light smalltext lh-seo-ai-ymax" aria-hidden="true">{{ (report.dailyMax[series.key] ? 'Highest day: {max}' : 'None in the last {days} days.')|t('livehand-seo', { max: report.dailyMax[series.key]|number, days: days }) }}</p>
         <div class="lh-seo-ai-chart" role="img" aria-label="{{ '{label}: {total} from {from} to {to}, at most {max} in a day'|t('livehand-seo', { label: series.label, total: (report.daily|reduce((sum, d) => sum + attribute(d, series.key), 0))|number, from: report.from|date('short'), to: report.to|date('short'), max: report.dailyMax[series.key]|number }) }}">
             {% for d in report.daily %}
                 {% set value = attribute(d, series.key) %}

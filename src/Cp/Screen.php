@@ -16,9 +16,9 @@ use function CraftCms\Cms\currentUserElement;
 
 abstract class Screen
 {
-    protected function screen(string $key, string $title, ?array $siteMenu = null): CpScreenResponse
+    protected function screen(string $title, ?array $siteMenu = null): CpScreenResponse
     {
-        return (new ScreenResponse())->selectedSubnavItem('seo-'.$key)->title($title)
+        return (new ScreenResponse())->title($title)
             ->crumbs($siteMenu ? [$siteMenu] : [])->addCrumb(Plugin::getInstance()->productName(), Plugin::NAV_URL);
     }
 

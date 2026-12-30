@@ -35,7 +35,7 @@ final class Catalog
             'description.duplicate' => self::check(Severity::Opportunity, Evidence::Documented, Effort::QuickEdit, self::GOOGLE . 'appearance/snippet', Scope::Site),
             'description.too-long' => self::check(Severity::Info, Evidence::Heuristic, Effort::QuickEdit, self::GOOGLE . 'appearance/snippet'),
             // Indexing and AI answers
-            'robots.nosnippet' => self::check(Severity::Warning, Evidence::Documented, Effort::QuickEdit, self::GOOGLE . 'appearance/ai-features'),
+            'robots.nosnippet' => self::check(Severity::Warning, Evidence::Documented, Effort::QuickEdit, self::GOOGLE . 'crawling-indexing/robots-meta-tag'),
             'robots.noindex' => self::check(Severity::Info, Evidence::Documented, Effort::QuickEdit, self::GOOGLE . 'crawling-indexing/block-indexing'),
             // Checked against other pages and redirects (see CanonicalTarget). Google only
             // documents the 404 case (in a 2013 post); a redirecting canonical is a rule of thumb.
@@ -52,6 +52,9 @@ final class Catalog
             'social-image.missing' => self::check(Severity::Opportunity, Evidence::Documented, Effort::QuickEdit, 'https://ogp.me/'),
             'social-image.small' => self::check(Severity::Opportunity, Evidence::Documented, Effort::QuickEdit, 'https://developers.facebook.com/docs/sharing/webmasters/images/'),
             'social-image.shape' => self::check(Severity::Info, Evidence::Documented, Effort::QuickEdit, 'https://developers.facebook.com/docs/sharing/webmasters/images/'),
+            // The whole site, kept away from search engines by its own settings (see Crawl\SearchBlocks).
+            'search.blocked' => self::check(Severity::Critical, Evidence::Documented, Effort::DevTask, self::GOOGLE . 'crawling-indexing/block-indexing', Scope::Site),
+            'search.hidden' => self::check(Severity::Info, Evidence::Documented, Effort::DevTask, self::GOOGLE . 'crawling-indexing/block-indexing', Scope::Site),
             // The live site, fetched over HTTP by the Doctor (see Doctor\*). Google doesn't
             // document what stale, conflicting or redirecting tags do, so those are rules of thumb.
             'live.error' => self::check(Severity::Critical, Evidence::Documented, Effort::DevTask, self::GOOGLE . 'crawling-indexing/http-network-errors', Scope::Site),

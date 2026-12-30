@@ -109,25 +109,7 @@
 <fieldset class="lh-seo-address">
     <legend class="h6">{{ 'Address'|t('livehand-seo') }}</legend>
     <p class="instructions">{{ 'Required for a local business. Never output for a person.'|t('livehand-seo') }}</p>
-    {% set address = config.address ?? {} %}
-    {% for field in [
-        { key: 'streetAddress', label: 'Street'|t('livehand-seo') },
-        { key: 'addressLocality', label: 'City'|t('livehand-seo') },
-        { key: 'addressRegion', label: 'State or region'|t('livehand-seo') },
-        { key: 'postalCode', label: 'Postal code'|t('livehand-seo') },
-        { key: 'addressCountry', label: 'Country code'|t('livehand-seo'), size: 4, instructions: 'Two letters, like US or DE.'|t('livehand-seo') },
-    ] %}
-        {{ forms.textField({
-            label: field.label,
-            instructions: field.instructions ?? null,
-            id: 'identity-' ~ field.key,
-            name: 'identity[address][' ~ field.key ~ ']',
-            value: address[field.key] ?? '',
-            size: field.size ?? null,
-            errors: errors[field.key] is defined ? [errors[field.key]] : [],
-            disabled: readOnly,
-        }) }}
-    {% endfor %}
+    {% include 'livehand-seo/identity/_address' with { address: config.address ?? {}, errors: errors, readOnly: readOnly } only %}
 </fieldset>
 
 <fieldset class="lh-seo-business" data-lh-seo-business{{ (config.type ?? 'Organization') != 'LocalBusiness' ? ' hidden' }}>

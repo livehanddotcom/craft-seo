@@ -26,7 +26,7 @@ final class FullTextController extends Screen
         Gate::authorize(Plugin::PERMISSION_SETTINGS);
         $types = array_values(app(FullText::class)->types());
 
-        return $this->screen('llms-txt', Text::t('Full text for AI tools'))->addCrumb('llms.txt','livehand/seo/llms-txt')
+        return $this->screen(Text::t('Full text for AI tools'))->addCrumb('llms.txt','livehand/seo/llms-txt')
             ->contentTemplate('livehand-seo/full-text/_index', [
             'pageTypes' => array_values(array_filter($types, static fn(array $type): bool => !$type['isBlock'])),
             'blockTypes' => array_values(array_filter($types, static fn(array $type): bool => $type['isBlock'])),

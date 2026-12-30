@@ -33,8 +33,11 @@ final class Navigation
     public static function items(): array
     {
         $items = [];
-        if (app(Setup::class)->shouldOffer()) {
-            $items[] = (new NavItem())->label(Text::t('Set up'))->href('livehand/seo/setup')->id('seo-setup');
+        $setup = app(Setup::class);
+        if ($setup->shouldOffer()) {
+            // Badged after the install, until it's been opened.
+            $items[] = (new NavItem())->label(Text::t('Set up'))->href('livehand/seo/setup')->id('seo-setup')
+                ->badgeCount($setup->isNew() ? 1 : 0);
         }
         $features = [
             'doctor' => Feature::Doctor->enabled(),
@@ -66,16 +69,18 @@ final class Navigation
             return;
         }
         $plugin = Plugin::getInstance();
+        // On the "LiveHand" item too, which is folded on other screens.
+        $badgeCount = array_sum(array_map(static fn (NavItem $item): int => $item->badgeCount, $items));
         foreach ($event->navItems as $item) {
             if (in_array($item->href, [Plugin::NAV_URL, Url::cpUrl(Plugin::NAV_URL)], true)) {
                 if ($plugin->isRenamed()) {
                     $item->label($plugin->cpName());
                 }
-                $item->subnav(array_merge($item->subnav ?: [], $items));
+                $item->subnav(array_merge($item->subnav ?: [], $items))->badgeCount($item->badgeCount + $badgeCount);
                 return;
             }
         }
         $event->navItems[] = (new NavItem())->label($plugin->productName())
-            ->href(Plugin::NAV_URL)->icon(dirname(__DIR__).'/icon-mask.svg')->subnav($items);
+            ->href(Plugin::NAV_URL)->icon(dirname(__DIR__).'/icon-mask.svg')->subnav($items)->badgeCount($badgeCount);
     }
 }

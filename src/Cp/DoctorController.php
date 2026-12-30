@@ -13,11 +13,17 @@ final class DoctorController extends Screen
     public function index(Doctor $doctor)
     {
         Gate::authorize(Plugin::PERMISSION_ISSUES);
-        $report = $doctor->latest();
+        $access = SearchAccess::note();
+        $latest = $doctor->latest();
+        $report = $latest !== null && Doctor::isAboutThisCopy($latest) ? $latest : null;
         if ($report !== null) {
-            $report['sites'] = array_map(static function (array $site): array {
-                $site['targets'] = array_map(static function (array $target) use ($site): array {
+            $report['sites'] = array_map(static function (array $site) use ($access): array {
+                $site['targets'] = array_map(static function (array $target) use ($site, $access): array {
                     $target['findings'] = array_map([FindingText::class, 'present'], $target['findings'] ?? []);
+                    if ($access !== null && ($target['kind'] ?? null) === Doctor::KIND_SEARCH) {
+                        // Said at the top of the screen, as it is now.
+                        $target['findings'] = array_map(static fn (array $finding): array => ['detail' => null] + $finding, $target['findings']);
+                    }
                     $element = isset($target['elementId']) ? app(\CraftCms\Cms\Element\Elements::class)->getElementById((int)$target['elementId'], null, (int)$site['siteId']) : null;
                     $target['editUrl'] = $element && $element->canView(\CraftCms\Cms\currentUserElement()) ? $element->getCpEditUrl() : null;
 
@@ -28,8 +34,14 @@ final class DoctorController extends Screen
             }, $report['sites'] ?? []);
         }
 
-        return $this->screen('doctor', Text::t('Doctor'))->contentTemplate('livehand-seo/doctor/_index', [
+        return $this->screen(Text::t('Doctor'))->contentTemplate('livehand-seo/doctor/_index', [
+            'access' => $access,
             'report' => $report,
+            // The database came from another copy of the site, with that copy's report.
+            'otherCopy' => $latest !== null && $report === null ? [
+                'url' => $latest['sites'][0]['baseUrl'] ?? '',
+                'dateFinished' => $latest['dateFinished'] ?? null,
+            ] : null,
             'running' => $doctor->isRunning(),
             'queueWarning' => $doctor->queueWarning(),
             'schedulerWarning' => $doctor->schedulerWarning(),

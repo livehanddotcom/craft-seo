@@ -13,6 +13,8 @@ final class Settings extends PluginSettings
     public bool $sitemapsEnabled = true;
     public bool $structuredDataEnabled = true;
     public bool $foundVideos = true;
+    /** On in new installs, see Cp\NewInstall. */
+    public bool $largeImagePreviews = false;
     public bool $robotsTxtEnabled = true;
     public bool $llmsTxtEnabled = true;
     public bool $llmsFullTxt = false;

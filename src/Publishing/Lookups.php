@@ -35,10 +35,37 @@ final class Lookups
     /** @var ?array<int,array<int,list<int>>> The entries and Content Blocks nested in them, by owner and field ID */
     private ?array $nested = null;
 
+    /**
+     * @param array<string,?array<string,mixed>> $images What images() gave another time
+     * @param array<int,string> $groups The groups of sites which are known, as group() gives them
+     */
+    public function __construct(array $images = [], private array $groups = [])
+    {
+        $this->images = array_map(static fn (?array $image) => [$image ? Image::fromArray($image) : null], $images);
+    }
+
+    /** @return array<string,?array<string,mixed>> The images looked up so far, to keep them */
+    public function images(): array
+    {
+        return array_map(static fn (array $found) => $found[0]?->toArray(), $this->images);
+    }
+
+    /** The UID of a site's group, which Craft asks the database for once in each request. */
+    public function group(Site $site): string
+    {
+        return $this->groups[$site->id] ??= $site->getGroup()->uid;
+    }
+
     /** @param string $ref The ID or UID of an asset */
     public function socialImage(string $ref, Site $site): ?Image
     {
         return ($this->images["$site->id:$ref"] ??= [Page::assetImage($ref, $site, true)])[0];
+    }
+
+    /** @param string $ref The UID of an asset */
+    public function logo(string $ref, Site $site): ?Image
+    {
+        return ($this->images["$site->id:logo:$ref"] ??= [Page::assetImage($ref, $site)])[0];
     }
 
     /** @return ?array{id: int, url: ?string, title: string} */

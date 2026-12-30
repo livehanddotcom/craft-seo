@@ -248,9 +248,8 @@ final class SettingsTransfer
             $changed = array_filter($values, fn($value, $key) => $value != $current->$key, ARRAY_FILTER_USE_BOTH);
             $add($areaSettings, Text::t('Settings'), $changed === [] ? self::STATUS_SAME : self::STATUS_CHANGE, $notes);
             if ($apply && $changed !== []) {
-                // Craft stores only the keys it's given, so merge into what's stored.
-                $stored = app(ProjectConfig::class)->get('plugins.' . $plugin->handle . '.settings');
-                app(Plugins::class)->savePluginSettings($plugin, array_merge(is_array($stored) ? $stored : [], $changed));
+                // Craft stores the others as they are.
+                app(Plugins::class)->savePluginSettings($plugin, $changed);
             }
         }
 

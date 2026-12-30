@@ -1,7 +1,8 @@
 {#
     What the SEO checks find on this page, in its edit sidebar. With an SEO
     field on the screen: a count, the most serious few and a button to the
-    field's full list. Without one: the full list here.
+    field's full list. Without one: the full list here, with the questions
+    the field would have.
     Variables: findings (presented by FindingText), hasField, shown, page.
 #}
 <livehand-seo-checks data-element="{{ page }}">
@@ -32,6 +33,7 @@
                 <p class="light smalltext lh-seo-checks-box__ok" data-lh-seo-checks-count="0">{{ 'Nothing to fix on this page.'|t('livehand-seo') }}</p>
             {% endif %}
         </div>
+        {% if not hasField %}{% include 'livehand-seo/_questions' only %}{% endif %}
         {# Read out only when the count changes after an autosave, not the whole box each time. #}
         <p class="visually-hidden" role="status" data-lh-seo-checks-status></p>
     </section>

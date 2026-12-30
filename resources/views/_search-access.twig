@@ -1,0 +1,13 @@
+{#
+    What keeps search engines away from this site, and how to change it.
+    Shows nothing when nothing here does. Variables: note
+    (SearchAccess::note()) or null.
+#}
+{% if note %}
+    <div class="lh-seo-note lh-seo-note--{{ note.status }}" data-lh-seo-access="{{ note.status }}">
+        <p class="lh-seo-note__headline"><strong>{{ note.headline }}</strong></p>
+        {% for reason in note.reasons %}
+            <p>{{ reason.text }} {% if reason.url %}<a href="{{ reason.url }}">{{ reason.fix }}</a>{% else %}{{ reason.fix }}{% endif %}</p>
+        {% endfor %}
+    </div>
+{% endif %}

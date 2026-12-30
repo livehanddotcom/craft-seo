@@ -32,6 +32,7 @@ use LiveHand\Seo\Plugin;
 use CraftCms\Cms\Element\ElementHelper;
 use LiveHand\Seo\Cp\FindingText;
 use LiveHand\Seo\Engine\Checks\Finding;
+use LiveHand\Seo\Engine\Document\Robots;
 use LiveHand\Seo\Cp\Findings;
 use LiveHand\Seo\Cp\Text;
 use LiveHand\Seo\Engine\Document\SeoDocument;
@@ -49,6 +50,8 @@ use LiveHand\Seo\Engine\Resolve\TraceEntry;
 final class Documents
 {
     private const LAYER_SITE_DEFAULTS = 'Site defaults';
+    /** The plugin setting that asks for large pictures in search results. */
+    private const LAYER_LARGE_PREVIEWS = 'Large image previews';
     private ?SafeTokenEngine $tokenEngine = null;
     /** @var array<int,SiteContext> */
     private array $contexts = [];
@@ -57,11 +60,9 @@ final class Documents
     /** @var array<string,array{site: list<Layer>, type: list<Layer>, image: DefaultImage, robots: list<Layer>, schema: ?SchemaSettings}> */
     private array $layers = [];
     private ?RobotsHeaderRules $robots = null;
-    public readonly Lookups $lookups;
 
-    public function __construct(public readonly Defaults $defaults = new Defaults())
+    public function __construct(public readonly Defaults $defaults = new Defaults(), public readonly Lookups $lookups = new Lookups())
     {
-        $this->lookups = new Lookups();
     }
 
     public function page(Entry $entry): Page
@@ -84,11 +85,10 @@ final class Documents
 
     private function createContext(Site $site): SiteContext
     {
-        $group = $site->getGroup();
-        $chosen = Plugin::settings()->xDefaultSites[$group->uid] ?? '';
+        $chosen = Plugin::settings()->xDefaultSites[$this->lookups->group($site)] ?? '';
         // A disabled site has no pages to send anyone to.
         $target = $chosen && $chosen !== 'none' ? app(Sites::class)->getAllSites(false)->firstWhere('uid', $chosen) : null;
-        $xDefault = $chosen !== 'none' && ($target && $target->groupId === $group->id
+        $xDefault = $chosen !== 'none' && ($target && $target->groupId === $site->groupId
             ? $site->uid === $chosen : (bool)$site->primary);
 
         return new SiteContext((string)$site->id, $site->handle, $this->defaults->siteName($site),
@@ -128,18 +128,35 @@ final class Documents
     public function templatePage(Site $site, PageSubject $subject): SeoDocument
     {
         $defaults = Defaults::layerConfig($this->defaults->effectiveSiteDefaults($site));
-        $layers = [new SubjectLayer(), ...$this->templateLayer(self::LAYER_SITE_DEFAULTS, $defaults),
+        $layers = [new SubjectLayer(), ...self::settingsLayers(), ...$this->templateLayer(self::LAYER_SITE_DEFAULTS, $defaults),
             new DefaultImage($defaults[TemplateLayer::IMAGE_KEY])];
-        if (Feature::StructuredData->enabled() && Plugin::settings()->structuredDataEnabled) {
+        if (self::hasStructuredData()) {
             $layers[] = new StructuredDataLayer(new SchemaSettings($this->identity($site), PageType::WebPage, null));
         }
 
         return (new LayeredResolver($layers))->resolve($subject, $this->context($site))->document;
     }
 
+    /**
+     * What the plugin settings say about every page. Below all defaults: those, the SEO field
+     * and the robots header rules can say otherwise.
+     *
+     * @return list<Layer>
+     */
+    private static function settingsLayers(): array
+    {
+        return Plugin::settings()->largeImagePreviews
+            ? [new TemplateLayer(self::LAYER_LARGE_PREVIEWS, [], new Robots(maxImagePreview: 'large'))] : [];
+    }
+
     public static function templateUrl(Site $site, string $path): string
     {
         return rtrim((string)$site->getBaseUrl(), '/').'/'.ltrim($path, '/');
+    }
+
+    public static function hasStructuredData(): bool
+    {
+        return Feature::StructuredData->enabled() && Plugin::settings()->structuredDataEnabled;
     }
 
     public function identity(Site $site): ?Identity
@@ -149,10 +166,10 @@ final class Documents
 
     private function findIdentity(Site $site): ?Identity
     {
-        $config = (array)app(ProjectConfig::class)->get('livehandSeo.identity.'.$site->getGroup()->uid);
+        $config = (array)app(ProjectConfig::class)->get('livehandSeo.identity.'.$this->lookups->group($site));
         $config['name'] = $config['displayName'] ?? null;
 
-        return Identity::fromArray($config, isset($config['logo']) ? Page::assetImage($config['logo'], $site) : null);
+        return Identity::fromArray($config, isset($config['logo']) ? $this->lookups->logo((string)$config['logo'], $site) : null);
     }
 
     /**
@@ -194,12 +211,11 @@ final class Documents
         $this->robots ??= Rules::robots();
 
         return [
-            'site' => $this->templateLayer(self::LAYER_SITE_DEFAULTS, $siteDefaults),
+            'site' => [...self::settingsLayers(), ...$this->templateLayer(self::LAYER_SITE_DEFAULTS, $siteDefaults)],
             'type' => $this->templateLayer(self::entryTypeLayerName($type), $typeConfig),
             'image' => new DefaultImage([...($typeConfig[TemplateLayer::IMAGE_KEY] ?? []), ...$siteDefaults[TemplateLayer::IMAGE_KEY]]),
             'robots' => $this->robots->rules !== [] ? [new RobotsRulesLayer($this->robots)] : [],
-            'schema' => Feature::StructuredData->enabled() && Plugin::settings()->structuredDataEnabled
-                ? $this->schemaSettings($element, $type) : null,
+            'schema' => self::hasStructuredData() ? $this->schemaSettings($element, $type) : null,
         ];
     }
 
@@ -326,7 +342,8 @@ final class Documents
 
         return array_map(
             static fn(Finding $finding): array => FindingText::present($finding->toArray()),
-            app(Findings::class)->forPage($full, $element->getUrl(), $element->siteId, $element->getCanonicalId(), $altGaps),
+            app(Findings::class)->forPage($full, $element->getUrl(), $element->siteId, $element->getCanonicalId(), $altGaps,
+                $this->defaults->emptyFields($element, $full->document)),
         );
     }
 
@@ -338,7 +355,7 @@ final class Documents
      */
     public function schemaSummary(SeoDocument $document): ?array
     {
-        if (!Feature::StructuredData->enabled() || !Plugin::settings()->structuredDataEnabled) {
+        if (!self::hasStructuredData()) {
             return null;
         }
 
@@ -354,12 +371,16 @@ final class Documents
 
         return [
             'types' => $types,
+            // Not the identity's: every page has it, and it's fixed in one place (Cp\Identity::gaps()).
             'issues' => array_map(static fn(SchemaIssue $issue): array => [
                 'type' => $issue->type,
                 'path' => $issue->path,
                 'severity' => $issue->severity->value,
                 'message' => $issue->message,
-            ], SchemaValidator::validate($document->jsonLd)),
+            ], array_values(array_filter(
+                SchemaValidator::validate($document->jsonLd),
+                static fn(SchemaIssue $issue): bool => !$issue->isAboutIdentity(),
+            ))),
             'json' => (string)json_encode(
                 ['@context' => 'https://schema.org', '@graph' => $document->jsonLd],
                 JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE,

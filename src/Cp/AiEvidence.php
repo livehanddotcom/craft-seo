@@ -21,7 +21,7 @@ final class AiEvidence
     public const EXPERIMENTAL = 'experimental';
 
     /** When the levels below were last checked against published sources. */
-    public const REVIEWED = '2026-12-23';
+    public const REVIEWED = '2026-12-30';
 
     /**
      * The feature's level, its label and a one-line reason; null for a

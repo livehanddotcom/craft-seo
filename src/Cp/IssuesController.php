@@ -5,17 +5,106 @@ declare(strict_types=1);
 namespace LiveHand\Seo\Cp;
 
 use LiveHand\Seo\Feature;
+use CraftCms\Cms\Config\GeneralConfig;
+use CraftCms\Cms\Database\Table;
+use CraftCms\Cms\Entry\Data\EntryType;
+use CraftCms\Cms\Entry\EntryTypes;
 use CraftCms\Cms\Http\Responses\CpScreenResponse;
 use CraftCms\Cms\Site\Data\Site;
 use CraftCms\Cms\Support\Url;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use LiveHand\Seo\Engine\Checks\Catalog;
 use LiveHand\Seo\Plugin;
+use LiveHand\Seo\Publishing\Defaults;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
+use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 
 final class IssuesController extends Screen
 {
     public const PAGE_SIZE = 50;
+
+    /** Issues a field of the entry type can fix on all of its pages, and the default that names the field. */
+    private const FIELD_CHECKS = ['description.missing' => 'description', 'social-image.missing' => 'ogImageField'];
+
+    /** How many entry types an issue's page suggests a field for: counting their content takes time. */
+    private const MAX_SUGGESTIONS = 10;
+
+    /**
+     * Takes the description or the picture of every page of an entry type
+     * from one of its fields: one setting instead of an edit on each page.
+     */
+    public function useField()
+    {
+        Gate::authorize(Plugin::PERMISSION_ISSUES);
+        Gate::authorize(Plugin::PERMISSION_DEFAULTS);
+        if (!self::canEditDefaults()) {
+            throw new AccessDeniedHttpException('SEO defaults can only be changed where admin changes are allowed.');
+        }
+        $entryType = app(EntryTypes::class)->getEntryTypeByUid(Input::text($this->required('entryType')))
+            ?? throw new BadRequestHttpException('Unknown entry type');
+        $checkId = Input::text($this->required('check'));
+        $suggestion = self::suggestion($checkId, $entryType);
+        // As it was offered: the content may have changed since.
+        if ($suggestion === null || $suggestion['value'] !== Input::text($this->required('value'))) {
+            $this->setFailFlash(Text::t('That field no longer fits. Nothing was changed.'));
+        } else {
+            $defaults = app(Defaults::class);
+            $defaults->saveEntryTypeDefaults($entryType->uid, [$suggestion['key'] => $suggestion['value']] + $defaults->getEntryTypeDefaults($entryType->uid));
+            $this->setSuccessFlash(Text::t('Defaults saved. Pages are being updated in the background.'));
+        }
+
+        return redirect(Url::cpUrl('livehand/seo/issues', array_filter(['check' => $checkId, 'forSite' => Input::text(request()->input('forSite'))])));
+    }
+
+    /**
+     * The field that would fill this gap on an entry type's pages, unless
+     * its defaults name one already.
+     *
+     * @return array{key: string, value: string, field: string, text: string}|null
+     */
+    private static function suggestion(string $checkId, EntryType $entryType): ?array
+    {
+        $key = self::FIELD_CHECKS[$checkId] ?? null;
+        $stored = $key !== null ? app(Defaults::class)->getEntryTypeDefaults($entryType->uid) : [];
+
+        return $key !== null && ($stored[$key] ?? '') === '' ? ContentUse::suggestions($entryType)[$key] ?? null : null;
+    }
+
+    /**
+     * For a missing description or picture: the entry types whose pages lack
+     * it though one of their fields has it, the ones with the most pages first.
+     *
+     * @return list<array{entryType: EntryType, pages: int, suggestion: array{key: string, value: string, field: string, text: string}}>
+     */
+    private function suggestions(string $checkId, ?Site $site): array
+    {
+        if (!isset(self::FIELD_CHECKS[$checkId])) {
+            return [];
+        }
+        $counts = DB::table('livehandseo_findings', 'findings')
+            ->join(Table::ENTRIES.' as entries', 'entries.id', '=', 'findings.elementId')
+            ->where('findings.checkId', $checkId)
+            ->when($site, fn ($query) => $query->where('findings.siteId', $site->id))
+            ->select('entries.typeId')->selectRaw('count(*) as pages')
+            ->groupBy('entries.typeId')->orderByDesc('pages')->limit(self::MAX_SUGGESTIONS)
+            ->pluck('pages', 'typeId');
+        $found = [];
+        foreach ($counts as $typeId => $pages) {
+            $entryType = app(EntryTypes::class)->getEntryTypeById((int)$typeId);
+            $suggestion = $entryType !== null ? self::suggestion($checkId, $entryType) : null;
+            if ($suggestion !== null) {
+                $found[] = ['entryType' => $entryType, 'pages' => (int)$pages, 'suggestion' => $suggestion];
+            }
+        }
+
+        return $found;
+    }
+
+    private static function canEditDefaults(): bool
+    {
+        return app(GeneralConfig::class)->allowAdminChanges;
+    }
 
     public function index(): CpScreenResponse
     {
@@ -43,7 +132,7 @@ final class IssuesController extends Screen
             'checkedCount' => $findings->checkedCount($site?->id),
         ];
 
-        $screen = (new ScreenResponse())->selectedSubnavItem('seo-issues')
+        $screen = (new ScreenResponse())
             ->crumbs(array_filter([SiteMenu::crumb($editable, $site, ['allSites' => $allEditable])]))
             ->addCrumb(Plugin::getInstance()->productName(), Plugin::NAV_URL);
         if (!isset(Catalog::all()[$checkId])) {
@@ -52,7 +141,10 @@ final class IssuesController extends Screen
                 $rows[] = FindingText::presentCheck($id) + ['count' => $count];
             }
 
-            return $screen->title(Text::t('SEO issues'))->contentTemplate('livehand-seo/issues/_index', $variables + ['rows' => $rows]);
+            return $screen->title(Text::t('SEO issues'))->contentTemplate('livehand-seo/issues/_index', $variables + [
+                'rows' => $rows,
+                'gaps' => app(Identity::class)->gaps($site?->id),
+            ]);
         }
 
         $total = $findings->pages($checkId, $site?->id, 0, 0)['total'];
@@ -80,6 +172,9 @@ final class IssuesController extends Screen
             ->addCrumb(Text::t('SEO issues'), 'livehand/seo/issues'.($site ? '?forSite='.$site->handle : ''))
             ->contentTemplate('livehand-seo/issues/_check', $variables + [
             'check' => FindingText::presentCheck($checkId),
+            'suggestions' => $this->suggestions($checkId, $site),
+            'canUseField' => Gate::allows(Plugin::PERMISSION_DEFAULTS),
+            'canEditDefaults' => self::canEditDefaults(),
             'bulkUrl' => $this->bulkUrl($checkId, $site),
             'pages' => $pages,
             'total' => $total,

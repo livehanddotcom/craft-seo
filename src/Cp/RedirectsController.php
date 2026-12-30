@@ -60,7 +60,7 @@ final class RedirectsController extends Screen
         $rows = app(Redirects::class)->list($site?->id, $search, self::PER_PAGE, ($page - 1) * self::PER_PAGE, $leadingTo, $ids)['rows'];
         $pages = $this->pages($rows);
 
-        return $this->screen('redirects', Text::t('Redirects'), SiteMenu::crumb($sites->getAllSites()->all(), $site, ['allSites' => true]))
+        return $this->screen(Text::t('Redirects'), SiteMenu::crumb($sites->getAllSites()->all(), $site, ['allSites' => true]))
             ->contentTemplate('livehand-seo/redirects/_index', [
             'rows' => array_map(fn(array $row): array => $this->present($row, $pages[$row['id']] ?? null, $report), $rows),
             'health' => $report !== null ? $this->health($report) : null,
@@ -111,7 +111,6 @@ final class RedirectsController extends Screen
         // Everything is in the form itself: in a narrow window, Craft lays a side panel over it.
         return (new ScreenResponse())
             ->title($row === null ? Text::t('New redirect') : Text::t('Edit redirect'))
-            ->selectedSubnavItem('seo-redirects')
             ->addCrumb(Plugin::getInstance()->productName(), Plugin::NAV_URL)
             ->addCrumb(Text::t('Redirects'), 'livehand/seo/redirects')
             ->contentTemplate('livehand-seo/redirects/_edit', [
@@ -349,7 +348,6 @@ final class RedirectsController extends Screen
         Gate::authorize(Plugin::PERMISSION_REDIRECTS);
         return (new ScreenResponse())
             ->title(Text::t('Import redirects'))
-            ->selectedSubnavItem('seo-redirects')
             ->addCrumb(Plugin::getInstance()->productName(), Plugin::NAV_URL)
             ->addCrumb(Text::t('Redirects'), 'livehand/seo/redirects')
             ->contentTemplate('livehand-seo/redirects/_import', [
@@ -394,7 +392,6 @@ final class RedirectsController extends Screen
 
         return (new ScreenResponse())
             ->title(Text::t('Import redirects'))
-            ->selectedSubnavItem('seo-redirects')
             ->addCrumb(Plugin::getInstance()->productName(), Plugin::NAV_URL)
             ->addCrumb(Text::t('Redirects'), 'livehand/seo/redirects')
             ->addCrumb(Text::t('Import'), 'livehand/seo/redirects/import')

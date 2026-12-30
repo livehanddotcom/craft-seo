@@ -1,0 +1,24 @@
+{#
+    The address fields of an identity, on the Identity screen and in the
+    setup. Variables: address, errors (keyed by field), readOnly.
+#}
+{% import 'livehand-seo/_forms' as forms %}
+
+{% for field in [
+    { key: 'streetAddress', label: 'Street'|t('livehand-seo') },
+    { key: 'addressLocality', label: 'City'|t('livehand-seo') },
+    { key: 'addressRegion', label: 'State or region'|t('livehand-seo') },
+    { key: 'postalCode', label: 'Postal code'|t('livehand-seo') },
+    { key: 'addressCountry', label: 'Country code'|t('livehand-seo'), size: 4, instructions: 'Two letters, like US or DE.'|t('livehand-seo') },
+] %}
+    {{ forms.textField({
+        label: field.label,
+        instructions: field.instructions ?? null,
+        id: 'identity-' ~ field.key,
+        name: 'identity[address][' ~ field.key ~ ']',
+        value: address[field.key] ?? '',
+        size: field.size ?? null,
+        errors: errors[field.key] is defined ? [errors[field.key]] : [],
+        disabled: readOnly,
+    }) }}
+{% endfor %}

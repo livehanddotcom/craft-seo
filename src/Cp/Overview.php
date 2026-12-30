@@ -20,6 +20,8 @@ use LiveHand\Seo\Redirects\RedirectChecks;
 final class Overview
 {
     public const STATUS_OK = 'ok';
+    /** Nothing's wrong, but something could be better. */
+    public const STATUS_BETTER = 'better';
     public const STATUS_PROBLEM = 'problem';
     public const STATUS_BROKEN = 'broken';
     /** Nothing to judge yet (a check that hasn't run, a card that only informs). */
@@ -30,7 +32,8 @@ final class Overview
 
     private const FAILURES_KEY = 'livehand-seo:job-failures';
 
-    public function cards(): array
+    /** @param array{status: string, headline: string}|null $access what keeps search engines away (SearchAccess::note()) */
+    public function cards(?array $access): array
     {
         $user = \Illuminate\Support\Facades\Auth::user();
         if (!$user instanceof User || !Plugin::canViewOverview()) {
@@ -42,7 +45,7 @@ final class Overview
             $this->issuesCard($user),
             $this->redirectsCard($user),
             $this->crawlersCard($user),
-            $this->sitemapsCard($user),
+            $this->sitemapsCard($user, $access),
             $this->pluginCard($user),
         ]));
     }
@@ -51,15 +54,23 @@ final class Overview
      * The headline over all cards: how many need attention.
      *
      * @param list<array{status: string}> $cards
+     * @param array{status: string}|null $access what keeps search engines away, shown above it (SearchAccess::note())
      * @return array{status: string, text: string}
      */
-    public static function summary(array $cards): array
+    public static function summary(array $cards, ?array $access = null): array
     {
-        $broken = count(array_filter($cards, static fn(array $card): bool => $card['status'] === self::STATUS_BROKEN));
-        $problems = count(array_filter($cards, static fn(array $card): bool => $card['status'] === self::STATUS_PROBLEM));
-        $attention = $broken + $problems;
+        $count = static fn (string $status): int => count(array_filter($cards, static fn (array $card): bool => $card['status'] === $status));
+        $broken = $count(self::STATUS_BROKEN);
+        $attention = $broken + $count(self::STATUS_PROBLEM);
         if ($attention === 0) {
-            return ['status' => self::STATUS_OK, 'text' => Text::t('All good: nothing needs your attention.')];
+            return [
+                'status' => ($access['status'] ?? null) === self::STATUS_BROKEN ? self::STATUS_BROKEN : self::STATUS_OK,
+                'text' => match (true) {
+                    $access !== null => Text::t('Nothing else needs your attention.'),
+                    $count(self::STATUS_BETTER) > 0 => Text::t('Nothing needs your attention, but some things could be better.'),
+                    default => Text::t('All good: nothing needs your attention.'),
+                },
+            ];
         }
 
         return [
@@ -94,7 +105,7 @@ final class Overview
         $title = Text::t('Live site check');
         if ($summary === null) {
             return self::card('doctor', $title, self::STATUS_INFO,
-                Text::t('The Doctor hasn’t checked the live site yet.'),
+                Text::t('The Doctor hasn’t checked this copy of the site yet.'),
                 [], Text::t('Open the Doctor'), 'livehand/seo/doctor');
         }
         $status = $summary['broken'] > 0 ? self::STATUS_BROKEN : ($summary['problem'] > 0 ? self::STATUS_PROBLEM : self::STATUS_OK);
@@ -123,9 +134,12 @@ final class Overview
         $counts = app(Findings::class)->counts($siteId);
         $title = Text::t('Page issues');
         $checked = $scope(DB::table(Pages::TABLE))->count();
+        // What the identity lacks is on every page, and fixed in one place.
+        $canAdd = $user->can(Plugin::PERMISSION_DEFAULTS);
+        $lines = array_map(static fn (array $gap): array => ['text' => $gap['text'], 'url' => $canAdd ? $gap['url'] : null], app(Identity::class)->gaps($siteId));
         if ($checked === 0) {
-            return self::card('issues', $title, self::STATUS_INFO,
-                Text::t('No pages have been checked yet.'), [], Text::t('Open SEO issues'), 'livehand/seo/issues');
+            return self::card('issues', $title, $lines !== [] ? self::STATUS_PROBLEM : self::STATUS_INFO,
+                Text::t('No pages have been checked yet.'), $lines, Text::t('Open SEO issues'), 'livehand/seo/issues');
         }
 
         $bySeverity = [];
@@ -135,12 +149,16 @@ final class Overview
         }
         $critical = $bySeverity[Severity::Critical->value] ?? 0;
         $warnings = $bySeverity[Severity::Warning->value] ?? 0;
-        $status = $critical > 0 ? self::STATUS_BROKEN : ($warnings > 0 ? self::STATUS_PROBLEM : self::STATUS_OK);
+        $status = match (true) {
+            $critical > 0 => self::STATUS_BROKEN,
+            $warnings > 0, $lines !== [] => self::STATUS_PROBLEM,
+            $counts !== [] => self::STATUS_BETTER,
+            default => self::STATUS_OK,
+        };
         $headline = $counts === []
             ? Text::t('Nothing to fix on the {count, number} pages checked.', ['count' => $checked])
             : Text::t('Kinds of issue found on the {count, number} pages checked: {critical, number} critical, {warnings, number} {warnings, plural, =1{warning} other{warnings}}, {others, number} {others, plural, =1{suggestion} other{suggestions}}.', ['critical' => $critical, 'warnings' => $warnings, 'others' => count($counts) - $critical - $warnings, 'count' => $checked]);
 
-        $lines = [];
         foreach (array_slice($counts, 0, 3, true) as $id => $count) {
             $lines[] = [
                 'text' => Text::t('{issue}: {count, plural, =1{1 page} other{# pages}}', ['issue' => FindingText::label($id), 'count' => $count]),
@@ -226,28 +244,33 @@ final class Overview
         }
 
         // Crawlers asking for missing pages is normal; the 404 and Doctor cards flag what to fix.
-        return self::card('crawlers', Text::t('Crawlers'), self::STATUS_OK,
+        // No visits at all is neither good nor bad: a new site, or one nobody links to yet.
+        return self::card('crawlers', Text::t('Crawlers'), array_sum($totals) > 0 ? self::STATUS_OK : self::STATUS_INFO,
             Text::t('Search engines visited {count, plural, =1{once} other{# times}} this week.', ['count' => $totals['search'] ?? 0]),
             $lines, Text::t('Open AI traffic'), 'livehand/seo/ai-traffic');
     }
 
-    /** @return array<string, mixed>|null */
-    private function sitemapsCard(User $user): ?array
+    /**
+     * @param array{status: string, headline: string}|null $access what keeps search engines away (SearchAccess::note())
+     * @return array<string, mixed>|null
+     */
+    private function sitemapsCard(User $user, ?array $access): ?array
     {
         if (!$user->can(Plugin::PERMISSION_DEFAULTS) || !Feature::Sitemaps->enabled() || !Plugin::settings()->sitemapsEnabled) {
             return null;
         }
         $listed = Pages::listed(null)->count();
         $hidden = Pages::live(null)->where('p.indexable', false)->count();
-        $status = self::STATUS_OK;
+        $status = $access['status'] ?? self::STATUS_OK;
         $lines = [
+            ['text' => $access['headline'] ?? Text::t('Nothing here blocks search engines.')],
             ['text' => Text::t('Kept out of search on purpose: {count, plural, =1{1 page} other{# pages}}', ['count' => $hidden])],
         ];
         $indexNow = app(\LiveHand\Seo\Background\IndexNow::class);
         if ($indexNow->isActive()) {
             $last = $indexNow->recent(1)[0] ?? null;
             if ($last !== null) {
-                if (!$last['ok']) {
+                if (!$last['ok'] && $status !== self::STATUS_BROKEN) {
                     $status = self::STATUS_PROBLEM;
                 }
                 $lines[] = ['text' => $last['ok']

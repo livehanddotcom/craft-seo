@@ -30,7 +30,7 @@ final class AiTrafficController extends Screen
         $report = $traffic->report($site?->id, $days);
         $report['pages'] = self::landingPages($report['pages'], $site ?? $sites->getPrimarySite());
 
-        return $this->screen('ai-traffic', Text::t('AI traffic'), SiteMenu::crumb($sites->getAllSites()->all(), $site, ['allSites' => true]))
+        return $this->screen(Text::t('AI traffic'), SiteMenu::crumb($sites->getAllSites()->all(), $site, ['allSites' => true]))
             ->contentTemplate('livehand-seo/ai-traffic/_index', [
             'report' => $report,
             'days' => $days,

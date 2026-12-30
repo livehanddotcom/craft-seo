@@ -35,7 +35,7 @@ final class ImportController extends Screen
     public function index(string $source)
     {
         $import = $this->source($source);
-        $screen = $this->screen('defaults', Text::t('Import from {source}', ['source' => $import::SOURCE_NAME]))
+        $screen = $this->screen(Text::t('Import from {source}', ['source' => $import::SOURCE_NAME]))
             ->addCrumb(Text::t('SEO defaults'), 'livehand/seo/defaults');
         if (!$import->hasData()) {
             return $screen->contentTemplate('livehand-seo/import/_nothing', [

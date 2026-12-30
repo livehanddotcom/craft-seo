@@ -6,8 +6,13 @@ namespace LiveHand\Seo\Cp;
 
 use LiveHand\Seo\Feature;
 use CraftCms\Cms\Entry\Data\EntryType;
+use CraftCms\Cms\Field\Fields;
+use CraftCms\Cms\Field\Matrix;
 use CraftCms\Cms\FieldLayout\FieldLayoutTab;
 use CraftCms\Cms\FieldLayout\LayoutElements\CustomField;
+use CraftCms\Cms\Plugin\Plugins;
+use CraftCms\Cms\Section\Data\Section;
+use CraftCms\Cms\Section\Sections;
 use CraftCms\Cms\Site\Data\SiteGroup;
 use CraftCms\Cms\User\Contracts\CraftUser as User;
 use LiveHand\Seo\Field\SeoField;
@@ -25,13 +30,17 @@ final class Setup
     public const STEP_DOCTOR = 'doctor';
     public const STEP_DONE = 'done';
 
-    /** User preference: {closed: bool, confirmed: list<string>}. */
+    /** User preference: {closed: bool, confirmed: list<string>, opened: bool}. */
     public const PREFERENCE = 'livehandSeoSetup';
+
+    /** For how many days after the install the navigation marks a setup nobody has opened. */
+    private const NEW_DAYS = 14;
 
     /**
      * The steps this user can see, in order, with whether each is done.
+     * A step done for a part has how much of it: "1 of 5".
      *
-     * @return array<string, array{done: bool, optional: bool}>
+     * @return array<string, array{done: bool, optional: bool, progress?: array{done: int, all: int}}>
      */
     public function steps(?User $user = null): array
     {
@@ -63,11 +72,12 @@ final class Setup
 
     /**
      * The steps other than import, which looks for other plugins' data and
-     * so isn't run on every control panel page.
+     * so isn't run on every control panel page. Without the optional one
+     * neither, which looks at every entry type.
      *
-     * @return array<string, array{done: bool, optional: bool}>
+     * @return array<string, array{done: bool, optional: bool, progress?: array{done: int, all: int}}>
      */
-    private function requiredSteps(User $user): array
+    private function requiredSteps(User $user, bool $withOptional = true): array
     {
         $confirmed = $this->preference($user)['confirmed'];
         $steps = [];
@@ -76,8 +86,10 @@ final class Setup
             $steps[self::STEP_DEFAULTS] = ['done' => $this->hasDefaults() || in_array(self::STEP_DEFAULTS, $confirmed, true), 'optional' => false];
         }
         // Adding a field changes entry types, which only admins can do.
-        if ($user->isAdmin()) {
-            $steps[self::STEP_FIELD] = ['done' => $this->hasSeoField(), 'optional' => true];
+        if ($user->isAdmin() && $withOptional) {
+            $types = $this->seoFieldStatus();
+            $progress = ['done' => count(array_filter(array_column($types, 'hasField'))), 'all' => count($types)];
+            $steps[self::STEP_FIELD] = ['done' => $types !== [] && $progress['done'] === $progress['all'], 'optional' => true, 'progress' => $progress];
         }
         if ($user->can(Plugin::PERMISSION_SETTINGS)) {
             $steps[self::STEP_CRAWLERS] = ['done' => $this->hasCrawlPolicy(), 'optional' => false];
@@ -98,8 +110,8 @@ final class Setup
     public function isComplete(?User $user = null): bool
     {
         $user ??= \CraftCms\Cms\currentUser();
-        foreach ($user !== null ? $this->requiredSteps($user) : [] as $key => $step) {
-            if ($key !== self::STEP_DOCTOR && !$step['optional'] && !$step['done']) {
+        foreach ($user !== null ? $this->requiredSteps($user, withOptional: false) : [] as $key => $step) {
+            if ($key !== self::STEP_DOCTOR && !$step['done']) {
                 return false;
             }
         }
@@ -126,6 +138,30 @@ final class Setup
         return !$this->isComplete($user);
     }
 
+    /**
+     * Whether to point this user to the setup: the plugin was installed here
+     * a short while ago, and they haven't opened it yet.
+     */
+    public function isNew(?User $user = null): bool
+    {
+        $user ??= \CraftCms\Cms\currentUser();
+        if ($user === null || $this->preference($user)['opened'] || !$this->shouldOffer($user)) {
+            return false;
+        }
+        $installed = app(Plugins::class)->getStoredPluginInfo('livehand-seo')['installDate'] ?? null;
+
+        return $installed instanceof \DateTimeInterface && $installed > now()->subDays(self::NEW_DAYS);
+    }
+
+    /** Remembers that this user has seen the setup. */
+    public function open(User $user): void
+    {
+        $preference = $this->preference($user);
+        if (!$preference['opened']) {
+            $this->savePreference($user, ['opened' => true] + $preference);
+        }
+    }
+
     /** Remembers that this user finished or skipped setup, so the nav stops offering it. */
     public function close(User $user): void
     {
@@ -142,17 +178,23 @@ final class Setup
         }
     }
 
-    /** @return array{closed: bool, confirmed: list<string>} */
+    /** Whether this user has saved the step before, whatever they chose. */
+    public function isConfirmed(User $user, string $step): bool
+    {
+        return in_array($step, $this->preference($user)['confirmed'], true);
+    }
+
+    /** @return array{closed: bool, confirmed: list<string>, opened: bool} */
     private function preference(User $user): array
     {
         $value = app(\CraftCms\Cms\User\Users::class)->getUserPreference((int)$user->getCraftUserId(), self::PREFERENCE);
         $value = is_array($value) ? $value : [];
         $confirmed = is_array($value['confirmed'] ?? null) ? array_values(array_filter($value['confirmed'], 'is_string')) : [];
 
-        return ['closed' => ($value['closed'] ?? false) === true, 'confirmed' => $confirmed];
+        return ['closed' => ($value['closed'] ?? false) === true, 'confirmed' => $confirmed, 'opened' => ($value['opened'] ?? false) === true];
     }
 
-    /** @param array{closed: bool, confirmed: list<string>} $preference */
+    /** @param array{closed: bool, confirmed: list<string>, opened: bool} $preference */
     private function savePreference(User $user, array $preference): void
     {
         app(\CraftCms\Cms\User\Users::class)->saveUserPreferences($user, [self::PREFERENCE => $preference]);
@@ -165,6 +207,53 @@ final class Setup
     }
 
     /**
+     * Entry types whose entries have pages, by section. One that's shared
+     * between sections is listed once, with the first.
+     *
+     * @return list<array{section: Section, entryType: EntryType}>
+     */
+    public function pageTypes(): array
+    {
+        $types = [];
+        foreach (app(Sections::class)->getAllSections() as $section) {
+            foreach ($section->getSiteSettings() as $settings) {
+                if (!$settings->hasUrls) {
+                    continue;
+                }
+                foreach ($section->getEntryTypes() as $entryType) {
+                    $types[$entryType->id] ??= ['section' => $section, 'entryType' => $entryType];
+                }
+                break;
+            }
+        }
+
+        return array_values($types);
+    }
+
+    /**
+     * The entry types whose entries can have pages: those in a section, and
+     * those of a Matrix field that gives its entries addresses.
+     *
+     * @return array<int, true> by ID
+     */
+    public function entryTypesWithPages(): array
+    {
+        $ids = [];
+        foreach ($this->pageTypes() as ['entryType' => $entryType]) {
+            $ids[(int)$entryType->id] = true;
+        }
+        foreach (app(Fields::class)->getFieldsByType(Matrix::class) as $field) {
+            if (array_filter(array_column($field->siteSettings, 'uriFormat')) !== []) {
+                foreach ($field->getEntryTypes() as $entryType) {
+                    $ids[(int)$entryType->id] = true;
+                }
+            }
+        }
+
+        return $ids;
+    }
+
+    /**
      * Entry types whose entries have pages, each with whether its layout
      * has an SEO field.
      *
@@ -172,22 +261,10 @@ final class Setup
      */
     public function seoFieldStatus(): array
     {
-        $types = [];
-        foreach (app(\CraftCms\Cms\Section\Sections::class)->getAllSections() as $section) {
-            $hasUrls = false;
-            foreach ($section->getSiteSettings() as $settings) {
-                $hasUrls = $hasUrls || $settings->hasUrls;
-            }
-            if (!$hasUrls) {
-                continue;
-            }
-            foreach ($section->getEntryTypes() as $entryType) {
-                $types[$entryType->id] ??= [
-                    'entryType' => $entryType,
-                    'hasField' => self::layoutHasSeoField($entryType),
-                ];
-            }
-        }
+        $types = array_map(static fn(array $type): array => [
+            'entryType' => $type['entryType'],
+            'hasField' => self::layoutHasSeoField($type['entryType']),
+        ], $this->pageTypes());
         usort($types, static fn(array $a, array $b): int => strcasecmp($a['entryType']->name, $b['entryType']->name));
 
         return $types;
@@ -201,7 +278,7 @@ final class Setup
     /** The first SEO field on the site, if there is one. */
     public function existingSeoField(): ?SeoField
     {
-        return SeoField::first(app(\CraftCms\Cms\Field\Fields::class)->getAllFields());
+        return SeoField::first(app(Fields::class)->getAllFields());
     }
 
     /**
@@ -239,7 +316,7 @@ final class Setup
 
     private function createSeoField(): SeoField
     {
-        $fields = app(\CraftCms\Cms\Field\Fields::class);
+        $fields = app(Fields::class);
         $handle = 'seo';
         for ($i = 2; $fields->getFieldByHandle($handle) !== null; $i++) {
             $handle = 'seo' . $i;
@@ -254,17 +331,6 @@ final class Setup
         }
 
         return $field;
-    }
-
-    private function hasSeoField(): bool
-    {
-        foreach ($this->seoFieldStatus() as $row) {
-            if ($row['hasField']) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private function hasIdentity(): bool

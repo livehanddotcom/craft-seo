@@ -45,7 +45,7 @@ final class DoctorWidget extends Widget
         }
 
         $doctor = app(Doctor::class);
-        $report = $doctor->latest();
+        $report = $doctor->current();
         return ['html' => \CraftCms\Cms\template('livehand-seo/_widgets/doctor', [
             'report' => $report, 'items' => $report ? self::needingAttention($report) : [],
             'running' => $doctor->isRunning(), 'shown' => 5,

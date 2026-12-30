@@ -38,7 +38,7 @@
 
 {% macro text(c) %}
         <input class="text {{ (c.class ?? []) is iterable ? (c.class ?? [])|join(' ') : c.class }}" type="{{ c.type ?? 'text' }}" {{ _self.attributes(c) }} value="{{ c.value ?? '' }}"
-            {% for key in ['size','min','max','maxlength','placeholder'] %}{% if attribute(c,key) is defined %} {{ key }}="{{ attribute(c,key) }}"{% endif %}{% endfor %}>
+            {% for key in ['size','min','max','maxlength','placeholder'] %}{% if attribute(c,key) is defined and attribute(c,key) is not null %} {{ key }}="{{ attribute(c,key) }}"{% endif %}{% endfor %}>
 {% endmacro %}
 
 {% macro textField(c) %}
@@ -67,7 +67,7 @@
 {% endmacro %}
 
 {% macro checkbox(c) %}
-    <label><input type="checkbox" name="{{ c.name }}" value="{{ c.value ?? 1 }}"{% if c.id ?? null %} id="{{ c.id }}"{% endif %}{% if c.checked ?? false %} checked{% endif %}{% if c.disabled ?? false %} disabled{% endif %}> {{ c.label }}</label>
+    <label><input type="checkbox" name="{{ c.name }}" value="{{ c.value ?? 1 }}"{% if c.id ?? null %} id="{{ c.id }}"{% endif %}{% if c.checked ?? false %} checked{% endif %}{% if c.disabled ?? false %} disabled{% endif %}{% if c.describedBy ?? null %} aria-describedby="{{ c.describedBy }}"{% endif %}> {{ c.label }}</label>
 {% endmacro %}
 
 {% macro textarea(c) %}

@@ -38,7 +38,7 @@ final class SettingsRequest extends FormRequest
             'settings.notFoundRetentionDays' => ['integer','between:1,3650'],
             'settings.cpName' => ['string','max:40','regex:/^[^\r\n<>]*$/'],
         ];
-        foreach (['autoInjectHead','doctorDaily','sitemapsEnabled','structuredDataEnabled','foundVideos','robotsTxtEnabled',
+        foreach (['autoInjectHead','doctorDaily','sitemapsEnabled','structuredDataEnabled','foundVideos','largeImagePreviews','robotsTxtEnabled',
             'llmsTxtEnabled','llmsFullTxt','markdownPages','markdownAcceptHeader','redirectsEnabled','autoRedirects',
             'notFoundLog','notFoundIgnoreProbes','aiTraffic','verifyBots','noindexNonProduction'] as $key) {
             $rules["settings.$key"] = ['boolean'];

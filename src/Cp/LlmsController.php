@@ -53,7 +53,7 @@ final class LlmsController extends Screen
         $built = app(Files::class)->buildLlms($site, $settings);
 
         $menu = SiteMenu::crumb($sites->getAllSites()->all(),$site,['param'=>'site']);
-        return $this->screen('llms-txt',Text::t('llms.txt'),$menu)->contentTemplate('livehand-seo/llms/_index', [
+        return $this->screen(Text::t('llms.txt'),$menu)->contentTemplate('livehand-seo/llms/_index', [
             'site' => $site,
             'settings' => $settings,
             'errors' => $errors ?? [],

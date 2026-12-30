@@ -23,13 +23,15 @@ final class OverviewController
     public function index(Dashboard $dashboard): CpScreenResponse
     {
         abort_unless(Plugin::canViewOverview(), 403);
-        $cards = (new Overview())->cards();
+        $access = SearchAccess::note();
+        $cards = (new Overview())->cards($access);
 
-        return (new ScreenResponse())->title(Text::t('Overview'))->selectedSubnavItem('seo-overview')
+        return (new ScreenResponse())->title(Text::t('Overview'))
             ->addCrumb(Plugin::getInstance()->productName(), Plugin::NAV_URL)
             ->contentTemplate('livehand-seo/overview/_index', [
                 'cards' => $cards,
-                'summary' => Overview::summary($cards),
+                'access' => $access,
+                'summary' => Overview::summary($cards, $access),
                 'hasWidget' => $dashboard->doesUserHaveWidget(OverviewWidget::class),
                 'canAddWidget' => OverviewWidget::isSelectable(),
             ]);

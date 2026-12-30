@@ -21,12 +21,23 @@ final readonly class SchemaIssue
     /**
      * @param string $type the node's @type, e.g. "Article"
      * @param string $path the property, e.g. "itemListElement[2].item"; empty for the node itself
+     * @param string|null $nodeId the node's @id, which tells the site's identity from what the page is about
      */
     public function __construct(
         public string $type,
         public string $path,
         public Severity $severity,
         public string $message,
+        public ?string $nodeId = null,
     ) {
+    }
+
+    /**
+     * Whether it's about who the site belongs to. Every page has that node,
+     * so what it lacks is one problem of the site, not one of each page.
+     */
+    public function isAboutIdentity(): bool
+    {
+        return $this->nodeId !== null && str_ends_with($this->nodeId, Identity::ID_FRAGMENT);
     }
 }

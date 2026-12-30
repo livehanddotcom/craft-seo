@@ -13,7 +13,6 @@ use CraftCms\Cms\Field\Contracts\FieldInterface;
 use CraftCms\Cms\Field\Fields;
 use CraftCms\Cms\Field\MissingField;
 use CraftCms\Cms\Plugin\Plugins;
-use CraftCms\Cms\ProjectConfig\ProjectConfig;
 use CraftCms\Cms\ProjectConfig\ProjectConfigHelper;
 use CraftCms\Cms\Section\Sections;
 use CraftCms\Cms\Site\Sites;
@@ -241,9 +240,8 @@ abstract class PluginImport
 
         $separator = $import->titleSeparator;
         if ($separator !== null && $separator !== Plugin::settings()->titleSeparator) {
-            // Craft stores only the keys it's given, so merge into what's stored.
-            $stored = app(ProjectConfig::class)->get('plugins.livehand-seo.settings');
-            app(Plugins::class)->savePluginSettings($plugin, array_merge(is_array($stored) ? $stored : [], ['titleSeparator' => $separator]));
+            // Craft stores the others as they are.
+            app(Plugins::class)->savePluginSettings($plugin, ['titleSeparator' => $separator]);
         }
 
         return $notes;

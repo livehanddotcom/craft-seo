@@ -7,6 +7,7 @@ namespace LiveHand\Seo;
 use CraftCms\Cms\Dashboard\Widgets\Widget;
 use CraftCms\Cms\View\TemplateMode;
 use LiveHand\Seo\Cp\Overview;
+use LiveHand\Seo\Cp\SearchAccess;
 use LiveHand\Seo\Cp\Text;
 
 final class OverviewWidget extends Widget
@@ -47,9 +48,10 @@ final class OverviewWidget extends Widget
             return [];
         }
 
-        $cards = (new Overview())->cards();
+        $access = SearchAccess::note();
+        $cards = (new Overview())->cards($access);
 
         return ['html' => \CraftCms\Cms\template('livehand-seo/_widgets/overview',
-            ['cards' => $cards, 'summary' => Overview::summary($cards)], TemplateMode::Cp)];
+            ['cards' => $cards, 'access' => $access, 'summary' => Overview::summary($cards, $access)], TemplateMode::Cp)];
     }
 }

@@ -116,7 +116,7 @@ final class SettingsChanged
                             }
                         }
                     } elseif (in_array($name, ['autoInjectHead', 'titleSeparator', 'structuredDataEnabled',
-                        'foundVideos', 'llmsFullTxt', 'markdownPages', 'markdownAcceptHeader',
+                        'foundVideos', 'largeImagePreviews', 'llmsFullTxt', 'markdownPages', 'markdownAcceptHeader',
                         'noindexNonProduction', 'productionEnvironments'], true)) {
                         $all = true;
                         if (in_array($name, ['autoInjectHead','noindexNonProduction','productionEnvironments','markdownPages','markdownAcceptHeader'], true)) {

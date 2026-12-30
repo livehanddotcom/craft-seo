@@ -99,6 +99,7 @@ class Plugin extends CraftPlugin
             Redirects\NotFoundLog::class, Redirects\ElementChanges::class] as $service) {
             $this->app->scoped($service);
         }
+        $this->app['router']->pushMiddlewareToGroup('craft.cp', Cp\NewInstall::class);
         // Our files answer where no route of the site does. Routes of our own would compete with those.
         $this->app['events']->listen(\Illuminate\Routing\Events\RouteMatched::class, static function ($event): void {
             // A long-lived server keeps the route, and one time is enough.
@@ -178,6 +179,11 @@ class Plugin extends CraftPlugin
         PageTemplateRendered::class => Output::class,
         TwigCreated::class => Output::class,
     ];
+
+    protected function afterInstall(): void
+    {
+        Cp\NewInstall::finish($this);
+    }
 
     protected function schedule(\Illuminate\Console\Scheduling\Schedule $schedule): void
     {

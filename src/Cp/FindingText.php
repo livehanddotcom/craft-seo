@@ -40,6 +40,8 @@ final class FindingText
             'social-image.missing' => Text::t('No social image'),
             'social-image.small' => Text::t('Social image too small'),
             'social-image.shape' => Text::t('Social image will be cropped'),
+            'search.blocked' => Text::t('Search engines are kept away'),
+            'search.hidden' => Text::t('Kept from search engines'),
             'live.error' => Text::t('Page doesn’t load'),
             'live.tags-missing' => Text::t('SEO tags aren’t in the page'),
             'live.noindex-added' => Text::t('Something else hides the page from search engines'),
@@ -86,6 +88,9 @@ final class FindingText
                 . ($setOnPage ? Text::t('Shorten the SEO title on this page.') : Text::t('It comes from the defaults: shorten the entry’s title, or set an SEO title on this page.')),
             'description.too-long' => self::tooLong($data) . ' '
                 . ($setOnPage ? Text::t('Shorten the SEO description on this page.') : Text::t('It comes from the defaults: set a shorter SEO description on this page.')),
+            // Only for a page whose defaults take it from a field.
+            'description.missing' => ($data['field'] ?? '') !== '' ? Text::t('The defaults take it from “{field}”, which is empty here.', ['field' => (string)$data['field']]) : null,
+            'social-image.missing' => ($data['field'] ?? '') !== '' ? Text::t('The defaults take it from “{field}”, which has none here.', ['field' => (string)$data['field']]) : null,
             'title.duplicate', 'description.duplicate' => trim(
                 (isset($data['value']) && $data['value'] !== '' ? '“' . $data['value'] . '”. ' : '')
                 . Text::t('{count, plural, =1{1 other page has it.} other{# other pages have it.}}', self::numbers($data, ['count']))
@@ -107,12 +112,13 @@ final class FindingText
                 . (($data['noAltField'] ?? '') !== '' ? ' ' . Text::t('These volumes have no Alternative Text field to fill in: {volumes}.', ['volumes' => (string)$data['noAltField']]) : ''),
             'social-image.small' => Text::t('{width}×{height} px. Large share cards need at least {minWidth}×{minHeight}.', self::numbers($data, ['width', 'height', 'minWidth', 'minHeight'])),
             'social-image.shape' => Text::t('{width}×{height} px. Large share cards are 1.91:1, like 1200×630.', self::numbers($data, ['width', 'height'])),
+            'search.blocked', 'search.hidden' => SearchAccess::text($data),
             'live.error', 'robots-txt.error', 'sitemap.error', 'llms-txt.error', 'site-file.error' => self::fetchError($data),
             // No parameters, so the braces are shown as they are.
             'live.tags-missing' => Text::t('None of the plugin’s tags are in the HTML this page serves.') . ' '
                 . Text::t('Check that the template outputs {{ seo.head }} or has a </head> tag (for automatic insertion), and that no cache serves an old copy.'),
             'live.noindex-added' => ($data['source'] ?? null) === 'header'
-                ? Text::t('The server sends an X-Robots-Tag header with noindex. Look for it in the web server, CDN or another plugin.')
+                ? Text::t('The server sends an X-Robots-Tag header with noindex. Look for it in the web server, the CDN, another plugin, or Craft’s own setting {setting}.', ['setting' => 'disallowRobots'])
                 : Text::t('The page has a robots meta tag with noindex that the plugin didn’t output. Look for it in the template or another plugin.'),
             'live.duplicate-title' => Text::t('{count} title elements. The template likely outputs its own as well as the plugin’s: remove the template’s.', self::numbers($data, ['count'])),
             'live.tags-differ' => Text::t('Differs from what the plugin outputs: {tags}.', ['tags' => (string)($data['tags'] ?? '')]) . ' '
@@ -177,6 +183,8 @@ final class FindingText
             'social-image.missing' => Text::t('Links to this page shared on social networks and in chat apps will show without a picture.'),
             'social-image.small' => Text::t('Small images are shown as a thumbnail beside the link instead of a large card.'),
             'social-image.shape' => Text::t('Images far from the 1.91:1 shape are cropped in large share cards, which can cut off what matters.'),
+            'search.blocked' => Text::t('Search engines leave out what they may not read or show, and AI answers built on them do too. Until this changes, no page of the site can be found there.'),
+            'search.hidden' => Text::t('Right for a test copy, or a site that isn’t ready yet. On the public site it keeps pages out of search results.'),
             'live.error' => Text::t('Search engines can’t read a page that doesn’t load. Google crawls a site more slowly while it returns server errors, and drops pages that keep returning them.'),
             'live.tags-missing' => Text::t('Search engines, AI assistants and social networks read the tags in the HTML a page serves. Tags the plugin works out but the page doesn’t output have no effect.'),
             'live.noindex-added' => Text::t('When robots rules conflict, Google follows the more restrictive one, so the page is left out of search results.'),
@@ -210,8 +218,22 @@ final class FindingText
     /**
      * What to do about it, in a sentence: shown with the why on issue
      * pages, in the SEO field and in the Doctor.
+     *
+     * @param array<string, mixed> $data the finding's, when it's about one page
      */
-    public static function toFix(string $id): string
+    public static function toFix(string $id, array $data = []): string
+    {
+        $field = (string)($data['field'] ?? '');
+
+        return match (true) {
+            $field !== '' && $id === 'description.missing' => Text::t('Fill in “{field}”, or write an SEO description in the page’s SEO field.', ['field' => $field]),
+            $field !== '' && $id === 'social-image.missing' => Text::t('Choose a picture in “{field}”, or a social image in the page’s SEO field.', ['field' => $field]),
+            default => self::toFixAnywhere($id),
+        };
+    }
+
+    /** The same for every page that has the problem. */
+    private static function toFixAnywhere(string $id): string
     {
         return match ($id) {
             'title.missing' => Text::t('Enter an SEO title in the page’s SEO field, or set a title template for its entry type in SEO defaults.'),
@@ -232,6 +254,8 @@ final class FindingText
             'social-image.missing' => Text::t('Choose a social image in the page’s SEO field, or an image field or default image for its entry type in SEO defaults.'),
             'social-image.small' => Text::t('Use an image at least 1200 × 630 pixels.'),
             'social-image.shape' => Text::t('Use a landscape image close to 1200 × 630, or set a focal point on the image so the crop keeps what matters.'),
+            'search.blocked' => Text::t('Change the setting named, then run the Doctor again.'),
+            'search.hidden' => Text::t('Nothing, if it’s on purpose. Otherwise change the setting named.'),
             'live.error' => Text::t('Open the address to see the error, and check the site’s logs.'),
             'live.tags-missing' => Text::t('Make sure the page’s layout template outputs the tags: turn on “Add SEO tags to pages automatically” in the plugin settings, or add {{ seo.head }} to the <head>.'),
             'live.noindex-added' => Text::t('Find what adds the other robots rule (the template, a header from the web server or another plugin) and remove it.'),
@@ -300,7 +324,7 @@ final class FindingText
             'label' => self::label($finding['id']),
             'detail' => self::detail($finding['id'], $finding['data']),
             'why' => self::why($finding['id']),
-            'toFix' => self::toFix($finding['id']),
+            'toFix' => self::toFix($finding['id'], $finding['data']),
             'severityLabel' => self::severity($finding['severity']),
             'evidenceLabel' => self::evidence($finding['evidence']),
             'evidenceHelp' => self::evidenceHelp($finding['evidence']),

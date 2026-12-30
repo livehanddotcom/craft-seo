@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 namespace LiveHand\Seo\Engine\Schema;
 
+use LiveHand\Seo\Engine\Checks\Severity;
 use LiveHand\Seo\Engine\Document\Image;
 use LiveHand\Seo\Engine\Support\Arr;
 
@@ -195,6 +196,21 @@ final readonly class Identity
         }
 
         return $node;
+    }
+
+    /**
+     * What Google asks for that this identity doesn't have, the most serious first.
+     *
+     * @param string $homeUrl the site's home URL, with a trailing slash
+     * @return list<SchemaIssue>
+     */
+    public function issues(string $homeUrl): array
+    {
+        $order = array_flip(array_column(Severity::cases(), 'value'));
+        $issues = SchemaValidator::validate([$this->node($homeUrl)]);
+        usort($issues, static fn (SchemaIssue $a, SchemaIssue $b): int => $order[$a->severity->value] <=> $order[$b->severity->value]);
+
+        return $issues;
     }
 
     /**

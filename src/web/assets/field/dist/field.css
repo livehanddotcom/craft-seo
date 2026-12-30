@@ -102,14 +102,13 @@ summary.lh-seo-preview__heading {
   white-space: nowrap;
 }
 
+/* Wraps where the screen is narrower than Google's column: what's cut is cut by its length, in field.js. */
 .lh-seo-serp__title {
   margin: 4px 0 2px;
   font-size: 20px;
   line-height: 1.3;
   color: var(--_title);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .lh-seo-serp__description {
