@@ -11,6 +11,7 @@ use craft\elements\Entry;
 use craft\helpers\Db;
 use craft\helpers\Json;
 use craft\helpers\Queue;
+use craft\helpers\UrlHelper;
 use craft\models\Site;
 use DateTime;
 use DateTimeImmutable;
@@ -35,6 +36,8 @@ use livehand\seo\engine\Doctor\Verdict;
 use livehand\seo\engine\SiteFiles\SiteFile;
 use livehand\seo\helpers\ElementUrls;
 use livehand\seo\helpers\HttpTransport;
+use livehand\seo\helpers\SearchAccess;
+use livehand\seo\helpers\SiteContexts;
 use livehand\seo\jobs\RunDoctor;
 use livehand\seo\Plugin;
 use livehand\seo\sources\PageSources;
@@ -45,11 +48,13 @@ use yii\queue\Queue as YiiQueue;
  * The Doctor: fetches the live site over HTTP, as a crawler would, and
  * checks that what it serves is what the plugin outputs.
  *
- * Per site it checks a sample of pages (the homepage, then the most
- * recently updated page of each section, category group, product type
- * and other page type, since templates differ by those), the sitemap and llms.txt. Per host it
- * checks robots.txt and HTTPS. Only the site's own URLs are requested
- * (see SafeFetcher). Each run's report is stored; the last few are kept.
+ * First, from the settings alone, whether search engines may look at the
+ * site at all (see SearchAccess). Then per site a sample of pages (the
+ * homepage, then the most recently updated page of each section, category
+ * group, product type and other page type, since templates differ by those),
+ * the sitemap and llms.txt. Per host it checks robots.txt and HTTPS. Only
+ * the site's own URLs are requested (see SafeFetcher). Each run's report is
+ * stored; the last few are kept.
  */
 class Doctor extends Component
 {
@@ -57,6 +62,8 @@ class Doctor extends Component
     public const TRIGGER_CP = 'cp';
     public const TRIGGER_CONSOLE = 'console';
 
+    /** Whether the site's own settings keep search engines away: read, not fetched. */
+    public const KIND_SEARCH = 'search';
     public const KIND_PAGE = 'page';
     public const KIND_REDIRECTS = 'redirects';
     public const KIND_ROBOTS = 'robots';
@@ -68,7 +75,7 @@ class Doctor extends Component
     private const KEEP_RUNS = 10;
     private const JOB_CACHE_KEY = 'livehand-seo:doctor:job';
     private const LOCK = 'livehand-seo:doctor';
-    private const SUMMARY_CACHE_KEY = 'livehand-seo:doctor:summary';
+    private const SUMMARY_CACHE_KEY = 'livehand-seo:doctor:latest';
     private const AUTO_STARTED_CACHE_KEY = 'livehand-seo:doctor:auto-started';
     /** How old the latest report may be before the daily run starts another. */
     private const DAILY_SECONDS = 86400;
@@ -76,13 +83,13 @@ class Doctor extends Component
     private ?Transport $transport = null;
     private ?Transport $elsewhere = null;
 
-    /** For tests: answer requests without the network. */
     /** For tests: the client for other sites a redirect leads to (see PublicTransport). */
     public function setElsewhereTransport(?Transport $transport): void
     {
         $this->elsewhere = $transport;
     }
 
+    /** For tests: answer requests without the network. */
     public function setTransport(?Transport $transport): void
     {
         $this->transport = $transport;
@@ -122,6 +129,11 @@ class Doctor extends Component
                 if ($redirects !== null) {
                     $sites[$id][] = $redirects;
                 }
+            }
+            // About all sites, and it matters most: once, before everything else.
+            $first = array_key_first($sites);
+            if ($first !== null) {
+                array_unshift($sites[$first], self::checkSearchAccess($first));
             }
 
             $report = $this->report($sites, $skipped, $started);
@@ -177,21 +189,60 @@ class Doctor extends Component
     }
 
     /**
-     * The latest report's counts and date, cached: read on every control
-     * panel page for the nav badge and the daily run.
+     * The latest report, unless it's about another copy of the site.
      *
-     * @return array{ok: int, problem: int, broken: int, dateFinished: string}|null
+     * @return array<string, mixed>|null
+     */
+    public function current(): ?array
+    {
+        $report = $this->latest();
+
+        return $report !== null && self::isAboutThisCopy($report) ? $report : null;
+    }
+
+    /**
+     * The latest report's counts and date, cached: read on every control
+     * panel page for the nav badge and the daily run. Null when there's
+     * none about this copy of the site.
+     *
+     * @return array{ok: int, problem: int, broken: int, dateFinished: string, environment: string|null, sites: list<array{siteId: int, baseUrl: string}>}|null
      */
     public function summary(): ?array
     {
         $cache = Craft::$app->getCache();
+        /** @var array{ok: int, problem: int, broken: int, dateFinished: string, environment: string|null, sites: list<array{siteId: int, baseUrl: string}>}|array{}|false $summary */
         $summary = $cache->get(self::SUMMARY_CACHE_KEY);
         if (!is_array($summary)) {
-            $summary = self::summarize($this->latest());
-            $cache->set(self::SUMMARY_CACHE_KEY, $summary ?? [], 0);
+            $summary = self::summarize($this->latest()) ?? [];
+            $cache->set(self::SUMMARY_CACHE_KEY, $summary, 0);
         }
 
-        return $summary === [] ? null : $summary;
+        return $summary !== [] && self::isAboutThisCopy($summary) ? $summary : null;
+    }
+
+    /**
+     * Whether a report is about this copy of the site. A database copied
+     * from another server (production to a laptop, staging to production)
+     * brings that server's report along, which says nothing about this one:
+     * it was made in another environment, or its sites had other hosts.
+     *
+     * @param array<string, mixed> $report a report, or its summary
+     */
+    public static function isAboutThisCopy(array $report): bool
+    {
+        // Reports made before 1.2.0 don't say in which environment.
+        if (is_string($report['environment'] ?? null) && $report['environment'] !== SiteContexts::environment()) {
+            return false;
+        }
+        $host = static fn(mixed $url): string => strtolower((string)parse_url((string)$url, PHP_URL_HOST));
+        foreach (is_array($report['sites'] ?? null) ? $report['sites'] : [] as $checked) {
+            $site = Craft::$app->getSites()->getSiteById((int)($checked['siteId'] ?? 0), true);
+            if ($site !== null && $host($site->getBaseUrl()) !== $host($checked['baseUrl'] ?? '')) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /** URLs the latest report found broken: the nav badge. */
@@ -244,7 +295,7 @@ class Doctor extends Component
 
     /**
      * @param array<string, mixed>|null $report
-     * @return array{ok: int, problem: int, broken: int, dateFinished: string}|null
+     * @return array{ok: int, problem: int, broken: int, dateFinished: string, environment: string|null, sites: list<array{siteId: int, baseUrl: string}>}|null
      */
     private static function summarize(?array $report): ?array
     {
@@ -258,6 +309,34 @@ class Doctor extends Component
             'problem' => (int)($counts['problem'] ?? 0),
             'broken' => (int)($counts['broken'] ?? 0),
             'dateFinished' => (string)($report['dateFinished'] ?? ''),
+            'environment' => is_string($report['environment'] ?? null) ? $report['environment'] : null,
+            'sites' => array_values(array_map(static fn(array $site): array => [
+                'siteId' => (int)($site['siteId'] ?? 0),
+                'baseUrl' => (string)($site['baseUrl'] ?? ''),
+            ], is_array($report['sites'] ?? null) ? $report['sites'] : [])),
+        ];
+    }
+
+    /**
+     * Whether the site's own settings keep search engines away, as a row
+     * of the report. Nothing is requested for it.
+     *
+     * @return array<string, mixed>
+     */
+    private static function checkSearchAccess(int $siteId): array
+    {
+        $finding = SearchAccess::check();
+        $findings = $finding !== null ? [$finding] : [];
+
+        return [
+            'kind' => self::KIND_SEARCH,
+            'label' => Craft::t('livehand-seo', 'Search engines'),
+            'url' => (string)Craft::$app->getSites()->getSiteById($siteId, true)?->getBaseUrl(),
+            'elementId' => null,
+            'status' => null,
+            'seconds' => null,
+            'verdict' => Verdict::of($findings)->value,
+            'findings' => array_map(static fn(Finding $f): array => $f->toArray(), $findings),
         ];
     }
 
@@ -265,7 +344,7 @@ class Doctor extends Component
      * What to fetch, in report order: per site its pages, then per host
      * robots.txt and HTTPS, then the site's sitemap and llms.txt.
      *
-     * @return array{0: list<array{siteId: int, kind: string, label: string, url: string, elementId?: int, expected?: string|null, file?: bool}>, 1: list<string>}
+     * @return array{0: list<array{siteId: int, kind: string, label: string, url: string, elementId?: int, expected?: string|null, file?: bool, hasOwnTags?: bool}>, 1: list<string>}
      */
     private function plan(?int $siteId, int $maxPages): array
     {
@@ -288,7 +367,21 @@ class Doctor extends Component
             }
             $id = (int)$site->id;
 
-            foreach ($this->samplePages($site, $maxPages) as $element) {
+            // A home page with no entry behind it is a template of its own,
+            // which may set its own title and description on purpose.
+            $hasPlainHome = self::hasPlainHome($site);
+            if ($hasPlainHome) {
+                $plan[] = [
+                    'siteId' => $id,
+                    'kind' => self::KIND_PAGE,
+                    'label' => Craft::t('livehand-seo', 'Homepage'),
+                    'url' => UrlHelper::siteUrl('', null, null, $id),
+                    'expected' => $documents->getRenderer()->render($documents->pageDocument($site, '')),
+                    'hasOwnTags' => true,
+                ];
+            }
+
+            foreach ($this->samplePages($site, $maxPages - (int)$hasPlainHome) as $element) {
                 $url = $element->getUrl();
                 $head = $documents->headHtml($element);
                 if ($url === null || $head === null) {
@@ -337,7 +430,7 @@ class Doctor extends Component
     }
 
     /**
-     * @param array{siteId: int, kind: string, label: string, url: string, elementId?: int, expected?: string|null, file?: bool, siteFile?: string} $target
+     * @param array{siteId: int, kind: string, label: string, url: string, elementId?: int, expected?: string|null, file?: bool, siteFile?: string, hasOwnTags?: bool} $target
      * @return array<string, mixed>
      */
     private function check(SafeFetcher $fetcher, array $target): array
@@ -355,7 +448,14 @@ class Doctor extends Component
         } else {
             $fetch = $fetcher->fetch($target['url'], $target['kind'] === self::KIND_ROBOTS ? RobotsTxtDiagnosis::MAX_HOPS : SafeFetcher::MAX_HOPS);
             $findings = match ($target['kind']) {
-                self::KIND_PAGE => PageDiagnosis::run($fetch, (string)($target['expected'] ?? ''), $links),
+                self::KIND_PAGE => PageDiagnosis::run(
+                    $fetch,
+                    (string)($target['expected'] ?? ''),
+                    $links,
+                    // Craft's own noindex is on every page: said once (see checkSearchAccess()).
+                    isHiddenByCms: Craft::$app->getConfig()->getGeneral()->disallowRobots,
+                    hasOwnTags: $target['hasOwnTags'] ?? false,
+                ),
                 self::KIND_ROBOTS => RobotsTxtDiagnosis::run($fetch, (string)($target['expected'] ?? ''), $target['file'] ?? false),
                 self::KIND_LLMS => LlmsTxtDiagnosis::run($fetch, (string)($target['expected'] ?? ''), $target['file'] ?? false),
                 self::KIND_SITE_FILE => SiteFileDiagnosis::run($fetch, SiteFile::from((string)($target['siteFile'] ?? '')), (string)($target['expected'] ?? ''), new DateTimeImmutable(), $target['file'] ?? false),
@@ -484,7 +584,7 @@ class Doctor extends Component
     /**
      * @param array<int, list<array<string, mixed>>> $targetsBySite
      * @param list<string> $skipped names of sites without an absolute base URL
-     * @return array{dateStarted: string, dateFinished: string, counts: array<string, int>, skipped: list<string>, sites: list<array{siteId: int, name: string, baseUrl: string, targets: list<array<string, mixed>>}>}
+     * @return array{dateStarted: string, dateFinished: string, environment: string, counts: array<string, int>, skipped: list<string>, sites: list<array{siteId: int, name: string, baseUrl: string, targets: list<array<string, mixed>>}>}
      */
     private function report(array $targetsBySite, array $skipped, DateTime $started): array
     {
@@ -506,6 +606,7 @@ class Doctor extends Component
         return [
             'dateStarted' => $started->format(DATE_ATOM),
             'dateFinished' => (new DateTime())->format(DATE_ATOM),
+            'environment' => SiteContexts::environment(),
             'counts' => $counts,
             'skipped' => $skipped,
             'sites' => $sites,
@@ -559,6 +660,16 @@ class Doctor extends Component
     }
 
     /**
+     * Whether the site's home page is a template with no entry (or other
+     * element) behind it. Not on a headless site: another app serves that.
+     */
+    private static function hasPlainHome(Site $site): bool
+    {
+        return !Craft::$app->getConfig()->getGeneral()->headlessMode
+            && Craft::$app->getElements()->getElementByUri(Element::HOMEPAGE_URI, (int)$site->id, true) === null;
+    }
+
+    /**
      * The homepage, then the most recently updated live page of each
      * section, category group, product type and other element type with SEO data.
      *
@@ -566,6 +677,9 @@ class Doctor extends Component
      */
     private function samplePages(Site $site, int $max): array
     {
+        if ($max < 1) {
+            return [];
+        }
         $pages = [];
         $add = static function(?ElementInterface $element) use (&$pages): void {
             if ($element instanceof Element && !isset($pages[$element->id])) {

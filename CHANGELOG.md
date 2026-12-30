@@ -1,5 +1,46 @@
 # Release Notes for LiveHand SEO
 
+## 1.2.0 - 2026-12-30
+
+After the update, the queue refreshes every page's tags, sitemap entry and checks once.
+
+### Whether search engines may show the site
+- If the site's own settings keep search engines away, the overview, the Doctor and Crawlers & AI say so first, with each cause and how to change it. The plugin looks at the environment, Craft's `disallowRobots` setting, the SEO defaults, the robots headers and `robots.txt`. On a test copy it's only a note.
+- If Craft's `disallowRobots` is on, the Doctor says it once. Before, it reported it for every page.
+
+### Setup
+- For each entry type with pages, the setup fills in the fields that fit best as the description and the social image, and says why, such as "“Summary” is filled in on 26 of 30 pages". Nothing changes until you save.
+- It asks for the address of a local business, and whether the pages of an entry type are blog posts, events or another kind of page.
+- You can turn on large pictures in search results and IndexNow there. The plugin makes the key that IndexNow needs.
+- The last step counts what the site has now, such as how many pages have a description.
+- After an install in the control panel, the plugin points to the setup.
+
+### SEO issues
+- If pages have no description or social image, but their entry type has a field with one, the issue offers that field. One click uses it for every page of the type.
+- What the identity lacks, such as the address of a local business, is said once instead of on every page.
+- If the defaults take a description or a social image from a field that's empty on a page, the issue names the field.
+- The overview has a new light, **Could be better**, for when nothing is wrong but the checks have suggestions.
+
+### Writing pages
+- Under the checks in the SEO field are three questions to ask yourself before you publish. No check can answer them.
+- A title of the right width now "should fit in Google's results", because Google decides that itself.
+
+### Tags
+- **Large pictures in search results** is a new plugin setting (`max-image-preview:large`). Google Discover needs this, or AMP, for its large cards. It's on for new installs. On a site you update, turn it on yourself.
+- A page without an entry, such as a search page, has its main heading in its title. Before, all such pages were called the same, unless their template had a title of its own.
+
+### Doctor
+- The Doctor also checks a home page that's only a template.
+- A report that came with a database from another copy of the site is no longer shown as this one's.
+
+### Control panel
+- The SEO defaults screen no longer lists entry types without pages, such as the blocks of a Matrix field, unless they have defaults.
+
+### Fixed
+- Importing settings, or a title separator from another SEO plugin, could lose the choice for the hreflang `x-default` link.
+- If someone opened a page without an entry while a changed SEO setting was being saved, that page could keep its old tags for a day.
+- The last step of the setup linked to screens you may not have permission to open.
+
 ## 1.1.2 - 2026-12-27
 
 ### Security

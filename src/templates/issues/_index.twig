@@ -1,7 +1,8 @@
 {#
     LiveHand → SEO issues: each issue the checks found, most serious first,
-    with how many pages have it. Variables: rows (presented checks plus
-    count), site, sites, checkedCount.
+    with how many pages have it, and above them what the site's identity
+    lacks. Variables: rows (presented checks plus count), gaps
+    (Identity::gaps()), site, sites, checkedCount.
 #}
 {% extends 'livehand-seo/issues/_layout' %}
 
@@ -43,6 +44,7 @@
             {% endif %}
         </section>
     {% endfor %}
+    {% include 'livehand-seo/_identity-gaps' with { gaps: gaps } %}
     <p>{{ 'Issues found on your pages, most serious first. Pages are checked when they’re saved, when their defaults change, and after plugin updates.'|t('livehand-seo') }}</p>
 
     {% if rows|length %}

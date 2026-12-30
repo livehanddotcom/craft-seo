@@ -140,7 +140,7 @@ class RedirectChecks extends Component
     private function withLiveIssues(array $report): array
     {
         $found = [];
-        foreach (Plugin::getInstance()->getDoctor()->latest()['sites'] ?? [] as $site) {
+        foreach (Plugin::getInstance()->getDoctor()->current()['sites'] ?? [] as $site) {
             foreach ($site['targets'] ?? [] as $target) {
                 foreach (($target['kind'] ?? '') === Doctor::KIND_REDIRECTS ? $target['findings'] : [] as $finding) {
                     $data = $finding['data'] ?? [];

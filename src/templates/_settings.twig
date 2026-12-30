@@ -29,6 +29,14 @@
 }) }}
 
 {{ forms.lightswitchField({
+    label: 'Large pictures in search results'|t('livehand-seo'),
+    instructions: 'Tells search engines they may show a large picture with a page’s result. Google Discover needs this, or AMP, for its large cards. It’s on for new installs.'|t('livehand-seo'),
+    id: 'largeImagePreviews',
+    name: 'largeImagePreviews',
+    on: settings.largeImagePreviews,
+}) }}
+
+{{ forms.lightswitchField({
     label: 'Structured data'|t('livehand-seo'),
     instructions: 'Adds JSON-LD that describes each page, the site and who it belongs to. Turn this off if your templates already output their own.'|t('livehand-seo'),
     id: 'structuredDataEnabled',

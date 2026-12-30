@@ -13,7 +13,7 @@ namespace livehand\seo\engine\Crawl;
  */
 final class BotRegistry
 {
-    public const VERSION = '2026-12-23';
+    public const VERSION = '2026-12-30';
 
     /**
      * The name for robots.txt rules on AI training that every AI company can

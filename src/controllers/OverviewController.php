@@ -4,6 +4,7 @@ namespace livehand\seo\controllers;
 
 use Craft;
 use craft\web\Controller;
+use livehand\seo\helpers\SearchAccess;
 use livehand\seo\Plugin;
 use livehand\seo\services\Overview;
 use livehand\seo\widgets\OverviewWidget;
@@ -36,10 +37,12 @@ class OverviewController extends Controller
         $overview = Plugin::getInstance()->getOverview();
         // Opened on purpose: worth fresh numbers (the widget uses the cached ones).
         $cards = $overview->cards(null, true);
+        $access = SearchAccess::note();
 
         return $this->renderTemplate('livehand-seo/overview/_index', [
             'cards' => $cards,
-            'summary' => Overview::summary($cards),
+            'access' => $access,
+            'summary' => Overview::summary($cards, $access),
             'hasWidget' => OverviewWidget::isOnDashboard(),
             'canAddWidget' => OverviewWidget::isSelectable(),
         ]);

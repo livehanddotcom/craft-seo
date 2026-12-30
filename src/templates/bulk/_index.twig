@@ -214,7 +214,7 @@
         return Math.round(ctx.measureText(text).width);
     };
     const t = {
-        width: {{ 'Fits in Google results'|t('livehand-seo')|json_encode|raw }},
+        width: {{ 'Should fit in Google’s results'|t('livehand-seo')|json_encode|raw }},
         over: {{ 'Too long: Google will likely cut off the end'|t('livehand-seo')|json_encode|raw }},
         px: {{ 'About {px} of {max} px wide'|t('livehand-seo')|json_encode|raw }},
         usesDefault: {{ 'Uses the default'|t('livehand-seo')|json_encode|raw }},

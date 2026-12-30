@@ -1,7 +1,10 @@
 {#
     LiveHand → Doctor: the latest report of the live site as a crawler
-    fetches it, and a button to check again. Variables: report (from
-    Doctor::latest(), findings presented by FindingText) or null, running.
+    fetches it, and a button to check again. Variables: access
+    (SearchAccess::note()), report (from Doctor::current(), findings
+    presented by FindingText) or null, otherCopy (url and dateFinished of a
+    report that came with the database from another copy of the site) or
+    null, running.
 #}
 {% extends '_layouts/cp.twig' %}
 
@@ -29,6 +32,8 @@
 {% endblock %}
 
 {% block content %}
+    {% include 'livehand-seo/_search-access' with { note: access } only %}
+
     <p>{{ 'The Doctor fetches your live pages, robots.txt and sitemaps the way a crawler does, and checks that they serve what the plugin outputs. It catches templates without the SEO tags, caches serving old copies, themes adding their own tags, and server or CDN rules that hide pages from search engines.'|t('livehand-seo') }}</p>
 
     {% if currentUser.admin and proxyNotes|length %}
@@ -70,7 +75,7 @@
                 {% endif %}
                 {% if fine|length %}
                     <details class="lh-seo-doctor-ok"{{ flagged is empty ? ' open' }}>
-                        <summary>{{ '{count, plural, =1{1 URL serves what the plugin outputs} other{# URLs serve what the plugin outputs}}'|t('livehand-seo', { count: fine|length }) }}</summary>
+                        <summary>{{ '{count, plural, =1{1 check is OK} other{# checks are OK}}'|t('livehand-seo', { count: fine|length }) }}</summary>
                         <table class="data fullwidth lh-seo-doctor-table">
                             {{ _self.head() }}
                             <tbody>
@@ -85,6 +90,11 @@
         {% for name in report.skipped ?? [] %}
             <p class="warning">{{ '{site} wasn’t checked: its base URL isn’t a full URL (with https:// and a domain).'|t('livehand-seo', { site: name }) }}</p>
         {% endfor %}
+    {% elseif otherCopy and not running %}
+        <p data-lh-seo-doctor-other-copy>{{ 'The last report, from {date}, is about another copy of this site ({url}). It came with the database. Run the Doctor to check this one.'|t('livehand-seo', {
+            date: otherCopy.dateFinished|datetime('short'),
+            url: otherCopy.url,
+        }) }}</p>
     {% elseif not running %}
         <p class="light" data-lh-seo-doctor-empty>{{ 'The Doctor hasn’t run yet.'|t('livehand-seo') }}</p>
     {% endif %}
@@ -166,7 +176,7 @@
                     {% endfor %}
                 </ul>
             {% else %}
-                <span class="light">{{ 'Serves what the plugin outputs.'|t('livehand-seo') }}</span>
+                <span class="light">{{ (target.kind == 'search' ? 'Nothing here blocks search engines.' : 'Serves what the plugin outputs.')|t('livehand-seo') }}</span>
             {% endif %}
         </td>
     </tr>

@@ -1,15 +1,16 @@
 {#
     Dashboard widget: the overview's headline and one line per area.
-    Variables: cards, summary.
+    Variables: cards, access (SearchAccess::note()), summary.
 #}
 {% do view.registerAssetBundle('livehand\\seo\\web\\assets\\findings\\FindingsAsset') %}
 
 <div class="lh-seo-overview-widget" data-lh-seo-overview-widget>
+    {% include 'livehand-seo/_search-access' with { note: access } only %}
     <p class="lh-seo-overview-summary" data-lh-seo-overview-summary="{{ summary.status }}">{{ summary.text }}</p>
     <ul class="lh-seo-doctor-widget__list">
         {% for card in cards %}
             <li data-lh-seo-overview-card="{{ card.key }}" data-status="{{ card.status }}">
-                <span class="lh-seo-verdict lh-seo-verdict--{{ card.status }}">{{ {ok: 'OK'|t('livehand-seo'), problem: 'Needs attention'|t('livehand-seo'), broken: 'Broken'|t('livehand-seo'), info: 'Info'|t('livehand-seo')}[card.status] ?? card.status }}</span>
+                <span class="lh-seo-verdict lh-seo-verdict--{{ card.status }}">{{ {ok: 'OK'|t('livehand-seo'), better: 'Could be better'|t('livehand-seo'), problem: 'Needs attention'|t('livehand-seo'), broken: 'Broken'|t('livehand-seo'), info: 'Info'|t('livehand-seo')}[card.status] ?? card.status }}</span>
                 {% if card.link %}<a href="{{ card.link.url }}"><strong>{{ card.title }}</strong></a>{% else %}<strong>{{ card.title }}</strong>{% endif %}
                 <div class="light smalltext">{{ card.headline }}</div>
             </li>

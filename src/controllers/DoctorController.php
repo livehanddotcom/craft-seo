@@ -6,7 +6,9 @@ use Craft;
 use craft\web\Controller;
 use livehand\seo\Feature;
 use livehand\seo\helpers\FindingText;
+use livehand\seo\helpers\SearchAccess;
 use livehand\seo\Plugin;
+use livehand\seo\services\Doctor;
 use yii\web\ForbiddenHttpException;
 use yii\web\Response;
 
@@ -33,11 +35,17 @@ class DoctorController extends Controller
     public function actionIndex(): Response
     {
         $doctor = Plugin::getInstance()->getDoctor();
-        $report = $doctor->latest();
+        $access = SearchAccess::note();
+        $latest = $doctor->latest();
+        $report = $latest !== null && Doctor::isAboutThisCopy($latest) ? $latest : null;
         if ($report !== null) {
-            $report['sites'] = array_map(static function(array $site): array {
-                $site['targets'] = array_map(static function(array $target) use ($site): array {
+            $report['sites'] = array_map(static function(array $site) use ($access): array {
+                $site['targets'] = array_map(static function(array $target) use ($site, $access): array {
                     $target['findings'] = array_map([FindingText::class, 'present'], $target['findings'] ?? []);
+                    if ($access !== null && ($target['kind'] ?? null) === Doctor::KIND_SEARCH) {
+                        // Said at the top of the screen, as it is now.
+                        $target['findings'] = array_map(static fn(array $finding): array => ['detail' => null] + $finding, $target['findings']);
+                    }
                     $element = isset($target['elementId']) ? Craft::$app->getElements()->getElementById((int)$target['elementId'], null, (int)$site['siteId']) : null;
                     $target['editUrl'] = $element?->getCpEditUrl();
 
@@ -49,7 +57,13 @@ class DoctorController extends Controller
         }
 
         return $this->renderTemplate('livehand-seo/doctor/_index', [
+            'access' => $access,
             'report' => $report,
+            // The database came from another copy of the site, with that copy's report.
+            'otherCopy' => $latest !== null && $report === null ? [
+                'url' => $latest['sites'][0]['baseUrl'] ?? '',
+                'dateFinished' => $latest['dateFinished'] ?? null,
+            ] : null,
             'running' => $doctor->isRunning(),
             // Server setup that makes verified-crawler checks unreliable (AI traffic points here).
             'proxyNotes' => Plugin::getInstance()->hasFeature(\livehand\seo\Feature::VerifiedBotLog) && Plugin::getInstance()->getBotVerification()->isEnabled()

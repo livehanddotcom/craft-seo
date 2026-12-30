@@ -6,8 +6,10 @@ use Craft;
 use craft\base\Component;
 use craft\elements\User;
 use craft\fieldlayoutelements\CustomField;
+use craft\fields\Matrix;
 use craft\models\EntryType;
 use craft\models\FieldLayoutTab;
+use craft\models\Section;
 use livehand\seo\fields\SeoField;
 use craft\models\SiteGroup;
 use livehand\seo\Feature;
@@ -39,14 +41,18 @@ class Setup extends Component
     /** In order. Import comes first, so imported settings show in the steps after it. */
     public const STEPS = [self::STEP_IMPORT, self::STEP_IDENTITY, self::STEP_DEFAULTS, self::STEP_FIELD, self::STEP_CRAWLERS, self::STEP_DOCTOR];
 
-    /** User preference: {closed: bool, confirmed: list<string>}. */
+    /** User preference: {closed: bool, confirmed: list<string>, opened: bool}. */
     public const PREFERENCE = 'livehandSeoSetup';
+
+    /** For how many days after the install the nav marks a setup nobody has opened. */
+    private const NEW_DAYS = 14;
 
     /**
      * The steps this user can see, in order, with whether each is done.
      * The import step only appears when another SEO plugin's data is found.
+     * A step done for a part has how much of it: "1 of 5".
      *
-     * @return array<string, array{done: bool, optional: bool}>
+     * @return array<string, array{done: bool, optional: bool, progress?: array{done: int, all: int}}>
      */
     public function steps(?User $user = null): array
     {
@@ -64,11 +70,12 @@ class Setup extends Component
 
     /**
      * The steps other than import, which looks for other plugins' data and
-     * so isn't run on every control panel page.
+     * so isn't run on every control panel page. Without the optional one
+     * neither, which looks at every entry type.
      *
-     * @return array<string, array{done: bool, optional: bool}>
+     * @return array<string, array{done: bool, optional: bool, progress?: array{done: int, all: int}}>
      */
-    private function requiredSteps(User $user): array
+    private function requiredSteps(User $user, bool $withOptional = true): array
     {
         $plugin = Plugin::getInstance();
         $confirmed = $this->preference($user)['confirmed'];
@@ -78,8 +85,10 @@ class Setup extends Component
             $steps[self::STEP_DEFAULTS] = ['done' => $this->hasDefaults() || in_array(self::STEP_DEFAULTS, $confirmed, true), 'optional' => false];
         }
         // Adding a field changes entry types, which only admins can do.
-        if ($user->admin) {
-            $steps[self::STEP_FIELD] = ['done' => $this->hasSeoField(), 'optional' => true];
+        if ($user->admin && $withOptional) {
+            $types = $this->seoFieldStatus();
+            $progress = ['done' => count(array_filter(array_column($types, 'hasField'))), 'all' => count($types)];
+            $steps[self::STEP_FIELD] = ['done' => $types !== [] && $progress['done'] === $progress['all'], 'optional' => true, 'progress' => $progress];
         }
         if ($user->can(Plugin::PERMISSION_SETTINGS)) {
             $steps[self::STEP_CRAWLERS] = ['done' => $this->hasCrawlPolicy(), 'optional' => false];
@@ -99,8 +108,8 @@ class Setup extends Component
     public function isComplete(?User $user = null): bool
     {
         $user ??= Craft::$app->getUser()->getIdentity();
-        foreach ($user !== null ? $this->requiredSteps($user) : [] as $key => $step) {
-            if ($key !== self::STEP_DOCTOR && !$step['optional'] && !$step['done']) {
+        foreach ($user !== null ? $this->requiredSteps($user, withOptional: false) : [] as $key => $step) {
+            if ($key !== self::STEP_DOCTOR && !$step['done']) {
                 return false;
             }
         }
@@ -128,6 +137,30 @@ class Setup extends Component
         return !$this->isComplete($user);
     }
 
+    /**
+     * Whether to point this user to the setup: the plugin was installed here
+     * a short while ago, and they haven't opened it yet.
+     */
+    public function isNew(?User $user = null): bool
+    {
+        $user ??= Craft::$app->getUser()->getIdentity();
+        if ($user === null || $this->preference($user)['opened'] || !$this->shouldOffer($user)) {
+            return false;
+        }
+        $installed = Craft::$app->getPlugins()->getStoredPluginInfo(Plugin::getInstance()->id)['installDate'] ?? null;
+
+        return $installed instanceof \DateTimeInterface && $installed > new \DateTime('-' . self::NEW_DAYS . ' days');
+    }
+
+    /** Remembers that this user has seen the setup. */
+    public function open(User $user): void
+    {
+        $preference = $this->preference($user);
+        if (!$preference['opened']) {
+            $this->savePreference($user, ['opened' => true] + $preference);
+        }
+    }
+
     /** Remembers that this user finished or skipped setup, so the nav stops offering it. */
     public function close(User $user): void
     {
@@ -144,17 +177,23 @@ class Setup extends Component
         }
     }
 
-    /** @return array{closed: bool, confirmed: list<string>} */
+    /** Whether this user has saved the step before, whatever they chose. */
+    public function isConfirmed(User $user, string $step): bool
+    {
+        return in_array($step, $this->preference($user)['confirmed'], true);
+    }
+
+    /** @return array{closed: bool, confirmed: list<string>, opened: bool} */
     private function preference(User $user): array
     {
         $value = Craft::$app->getUsers()->getUserPreference((int)$user->id, self::PREFERENCE);
         $value = is_array($value) ? $value : [];
         $confirmed = is_array($value['confirmed'] ?? null) ? array_values(array_filter($value['confirmed'], 'is_string')) : [];
 
-        return ['closed' => ($value['closed'] ?? false) === true, 'confirmed' => $confirmed];
+        return ['closed' => ($value['closed'] ?? false) === true, 'confirmed' => $confirmed, 'opened' => ($value['opened'] ?? false) === true];
     }
 
-    /** @param array{closed: bool, confirmed: list<string>} $preference */
+    /** @param array{closed: bool, confirmed: list<string>, opened: bool} $preference */
     private function savePreference(User $user, array $preference): void
     {
         Craft::$app->getUsers()->saveUserPreferences($user, [self::PREFERENCE => $preference]);
@@ -192,6 +231,53 @@ class Setup extends Component
     }
 
     /**
+     * Entry types whose entries have pages, by section. One that's shared
+     * between sections is listed once, with the first.
+     *
+     * @return list<array{section: Section, entryType: EntryType}>
+     */
+    public function pageTypes(): array
+    {
+        $types = [];
+        foreach (Craft::$app->getEntries()->getAllSections() as $section) {
+            foreach ($section->getSiteSettings() as $settings) {
+                if (!$settings->hasUrls) {
+                    continue;
+                }
+                foreach ($section->getEntryTypes() as $entryType) {
+                    $types[$entryType->id] ??= ['section' => $section, 'entryType' => $entryType];
+                }
+                break;
+            }
+        }
+
+        return array_values($types);
+    }
+
+    /**
+     * The entry types whose entries can have pages: those in a section, and
+     * those of a Matrix field that gives its entries addresses.
+     *
+     * @return array<int, true> by ID
+     */
+    public function entryTypesWithPages(): array
+    {
+        $ids = [];
+        foreach ($this->pageTypes() as ['entryType' => $entryType]) {
+            $ids[(int)$entryType->id] = true;
+        }
+        foreach (Craft::$app->getFields()->getFieldsByType(Matrix::class) as $field) {
+            if ($field instanceof Matrix && array_filter(array_column($field->siteSettings, 'uriFormat')) !== []) {
+                foreach ($field->getEntryTypes() as $entryType) {
+                    $ids[(int)$entryType->id] = true;
+                }
+            }
+        }
+
+        return $ids;
+    }
+
+    /**
      * Entry types whose entries have pages, each with whether its layout
      * has an SEO field.
      *
@@ -199,25 +285,13 @@ class Setup extends Component
      */
     public function seoFieldStatus(): array
     {
-        $types = [];
-        foreach (Craft::$app->getEntries()->getAllSections() as $section) {
-            $hasUrls = false;
-            foreach ($section->getSiteSettings() as $settings) {
-                $hasUrls = $hasUrls || $settings->hasUrls;
-            }
-            if (!$hasUrls) {
-                continue;
-            }
-            foreach ($section->getEntryTypes() as $entryType) {
-                $types[$entryType->id] ??= [
-                    'entryType' => $entryType,
-                    'hasField' => self::layoutHasSeoField($entryType),
-                ];
-            }
-        }
+        $types = array_map(static fn(array $type): array => [
+            'entryType' => $type['entryType'],
+            'hasField' => self::layoutHasSeoField($type['entryType']),
+        ], $this->pageTypes());
         usort($types, static fn(array $a, array $b): int => strcasecmp($a['entryType']->name, $b['entryType']->name));
 
-        return array_values($types);
+        return $types;
     }
 
     private static function layoutHasSeoField(EntryType $entryType): bool
@@ -288,17 +362,6 @@ class Setup extends Component
         }
 
         return $field;
-    }
-
-    private function hasSeoField(): bool
-    {
-        foreach ($this->seoFieldStatus() as $row) {
-            if ($row['hasField']) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private function hasIdentity(): bool

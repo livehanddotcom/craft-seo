@@ -3,17 +3,23 @@
 namespace livehand\seo\controllers;
 
 use Craft;
+use livehand\seo\helpers\ContentUse;
 use livehand\seo\helpers\ElementUrls;
 use livehand\seo\helpers\FieldPath;
 use livehand\seo\helpers\Input;
+use livehand\seo\helpers\SearchAccess;
 use craft\elements\Entry;
 use craft\elements\User;
-use craft\fields\PlainText;
 use craft\helpers\UrlHelper;
 use craft\models\EntryType;
 use craft\models\Section;
+use craft\queue\QueueInterface;
 use craft\web\Controller;
 use livehand\seo\engine\Crawl\CrawlPolicy;
+use livehand\seo\engine\Schema\PageType;
+use livehand\seo\engine\Setup\FieldUse;
+use livehand\seo\engine\Setup\Suggestions;
+use livehand\seo\engine\Sitemap\IndexNow;
 use livehand\seo\Feature;
 use livehand\seo\Plugin;
 use livehand\seo\services\Defaults;
@@ -39,7 +45,7 @@ class SetupController extends Controller
     private const DEFAULT_KEYS = ['title', 'description', 'ogImageField'];
 
     /** Keys the identity step edits; the rest of the identity stays. */
-    private const IDENTITY_KEYS = ['type', 'displayName', 'logo', 'sameAs'];
+    private const IDENTITY_KEYS = ['type', 'displayName', 'logo', 'sameAs', 'address'];
 
     public function beforeAction($action): bool
     {
@@ -80,6 +86,7 @@ class SetupController extends Controller
         if ($step !== Setup::STEP_DONE && !isset($steps[$step])) {
             throw new NotFoundHttpException('Setup step not found');
         }
+        $this->setup()->open($this->user());
         $readOnly = !self::canEdit();
         $next = $this->nextStep($step, $steps);
         $variables = match ($step) {
@@ -89,7 +96,7 @@ class SetupController extends Controller
             Setup::STEP_CRAWLERS => $this->crawlerVariables(),
             Setup::STEP_FIELD => ['rows' => $this->setup()->seoFieldStatus(), 'existing' => $this->setup()->existingSeoField()],
             Setup::STEP_DOCTOR => $this->doctorVariables(),
-            default => [],
+            default => $this->doneVariables(),
         };
 
         $response = $this->asCpScreen()
@@ -146,12 +153,16 @@ class SetupController extends Controller
         $posted = $this->request->getBodyParam('identity');
         $posted = is_array($posted) ? $posted : [];
         // Only the fields this step shows are posted; clean those, keep the rest.
-        [$clean, $errors] = Identity::clean(array_intersect_key($posted, array_flip(self::IDENTITY_KEYS)));
+        $keys = array_flip(self::IDENTITY_KEYS);
+        if (!is_array($posted['address'] ?? null)) {
+            unset($keys['address']);
+        }
+        [$clean, $errors] = Identity::clean(array_intersect_key($posted, $keys));
         unset($errors['displayName']);
 
         $service = Plugin::getInstance()->getIdentity();
         $group = $this->setup()->identityGroup();
-        $config = array_diff_key($service->getConfig($group), array_flip(self::IDENTITY_KEYS)) + $clean;
+        $config = array_diff_key($service->getConfig($group), $keys) + $clean;
         if (($clean['type'] ?? null) !== 'LocalBusiness') {
             unset($config['businessType'], $config['openingHours'], $config['priceRange'], $config['geo']);
         }
@@ -229,15 +240,32 @@ class SetupController extends Controller
         // Content-Signal and hand-written rules are set on the full screen; keep them.
         $policy = $preset === 'custom' ? $current : CrawlPolicy::preset($preset, $current->contentSignal);
         $crawl->save($policy, $crawl->extraRules());
+        $this->saveSearchSettings();
         $this->setup()->confirm($this->user(), Setup::STEP_CRAWLERS);
 
         return $this->asSuccess(Craft::t('livehand-seo', 'Crawler policy saved.'));
     }
 
     /**
-     * Live examples for the defaults step: the templates as typed,
-     * rendered against the entry type's example entry.
+     * The step's two plugin settings: large pictures in the results, and
+     * IndexNow, whose key is made here so nobody has to know about it. Only
+     * admins change plugin settings, and none that's in the config file.
      */
+    private function saveSearchSettings(): void
+    {
+        $settings = $this->searchSettings();
+        $changes = [];
+        if (!$settings['largeImagePreviews']['disabled'] && $this->request->getBodyParam('largeImagePreviews') !== null) {
+            $changes['largeImagePreviews'] = (bool)$this->request->getBodyParam('largeImagePreviews');
+        }
+        // Not every edition has IndexNow.
+        $indexNow = $settings['indexNow'] ?? null;
+        if ($indexNow !== null && !$indexNow['disabled'] && !$indexNow['on'] && $this->request->getBodyParam('indexNow')) {
+            $changes['indexNowKey'] = IndexNow::generateKey();
+        }
+        Plugin::getInstance()->changeSettings($changes);
+    }
+
     /**
      * Adds the SEO field (created on first use) to the chosen entry types,
      * on a new "SEO" tab at the end of each layout.
@@ -263,6 +291,10 @@ class SetupController extends Controller
         return $this->asSuccess(Craft::t('livehand-seo', '{count, plural, =1{SEO field added to 1 entry type.} other{SEO field added to # entry types.}}', ['count' => $added]));
     }
 
+    /**
+     * Live examples for the defaults step: the templates as typed,
+     * rendered against the entry type's example entry.
+     */
     public function actionPreview(): Response
     {
         $this->requirePostRequest();
@@ -319,6 +351,9 @@ class SetupController extends Controller
     /**
      * Every entry type with pages (in a section with URLs), by section.
      *
+     * Where nobody has chosen anything yet, the fields that fit best are
+     * filled in. Saving confirms them. Everywhere else they're only offered.
+     *
      * @param array<string, mixed>|null $values
      * @param array<string, string> $errors
      * @return array<string, mixed>
@@ -328,39 +363,84 @@ class SetupController extends Controller
         $defaults = Plugin::getInstance()->getDefaults();
         $site = Craft::$app->getSites()->getPrimarySite();
         $siteDefaults = $defaults->effectiveSiteDefaults($site);
+        $canSuggest = self::canEdit();
+        $isOpen = $canSuggest && $values === null && !$this->setup()->isConfirmed($this->user(), Setup::STEP_DEFAULTS);
         $rows = [];
-        $seen = [];
-        foreach (Craft::$app->getEntries()->getAllSections() as $section) {
-            if (!self::hasUrls($section)) {
-                continue;
-            }
-            foreach ($section->getEntryTypes() as $entryType) {
-                // Entry types can be shared between sections: list each once.
-                if (isset($seen[$entryType->uid])) {
-                    continue;
+        foreach ($this->setup()->pageTypes() as ['section' => $section, 'entryType' => $entryType]) {
+            $stored = $defaults->getEntryTypeDefaults((string)$entryType->uid);
+            $posted = $values[$entryType->uid] ?? null;
+            $current = is_array($posted) ? self::applyDefaults([], $posted) : array_intersect_key($stored, array_flip(self::DEFAULT_KEYS));
+            $suggestions = $canSuggest ? ContentUse::suggestions($entryType) : [];
+            if ($isOpen && $current === []) {
+                $current = array_column($suggestions, 'value', 'key');
+                if (is_string($siteDefaults['description'] ?? null) && $siteDefaults['description'] !== '') {
+                    unset($current['description']); // the site has one for every page
                 }
-                $seen[$entryType->uid] = true;
-                $stored = $defaults->getEntryTypeDefaults((string)$entryType->uid);
-                $posted = $values[$entryType->uid] ?? null;
-                $current = is_array($posted) ? self::applyDefaults([], $posted) : array_intersect_key($stored, array_flip(self::DEFAULT_KEYS));
-                $example = self::exampleEntry($entryType);
-                $rows[] = [
-                    'section' => $section,
-                    'entryType' => $entryType,
-                    'values' => $current,
-                    'example' => $example,
-                    'examples' => $this->examples($entryType, $current, $example),
-                    'imageFields' => Defaults::imageFields($entryType->getFieldLayout()),
-                    'textFields' => self::textFields($entryType),
-                ];
             }
+            $example = self::exampleEntry($entryType);
+            $rows[] = [
+                'section' => $section,
+                'entryType' => $entryType,
+                'values' => $current,
+                'example' => $example,
+                'examples' => $this->examples($entryType, $current, $example),
+                'imageFields' => Defaults::imageFields($entryType->getFieldLayout()),
+                'textFields' => self::textFields($entryType),
+                'suggestions' => $suggestions,
+                'question' => $canSuggest ? self::typeQuestion($section, $entryType) : null,
+            ];
         }
 
         return [
             'rows' => $rows,
+            'hasSuggestions' => $isOpen && array_filter(array_column($rows, 'suggestions')) !== [],
             'errors' => $errors,
             'inheritedTitle' => is_string($siteDefaults['title'] ?? null) ? $siteDefaults['title'] : '',
             'inheritedDescription' => is_string($siteDefaults['description'] ?? null) ? $siteDefaults['description'] : '',
+        ];
+    }
+
+    /**
+     * What kind of page an entry type's might be, to ask about, while it has
+     * no content type. A name proves nothing, so nothing is filled in.
+     * Products, events and such need their fields chosen as well: for those
+     * it's a link to where that's done.
+     *
+     * @return array{type: string, text: string, help: string|null, url: string|null}|null
+     */
+    private static function typeQuestion(Section $section, EntryType $entryType): ?array
+    {
+        $plugin = Plugin::getInstance();
+        $defaults = $plugin->getDefaults();
+        $type = Suggestions::pageType([$entryType->name, (string)$entryType->handle, $section->name, (string)$section->handle], $section->type === Section::TYPE_SINGLE);
+        $siteType = $defaults->getSiteDefaults(Craft::$app->getSites()->getPrimarySite()->uid)['schemaType'] ?? null;
+        if ($type === null
+            || $type->value === $siteType
+            || ($defaults->getEntryTypeDefaults((string)$entryType->uid)['schemaType'] ?? '') !== ''
+            || !$plugin->getDocuments()->structuredDataEnabled()
+            || ($type->isEntity() && !$plugin->hasFeature(Feature::ExtendedSchema))
+        ) {
+            return null;
+        }
+        $text = match ($type) {
+            PageType::BlogPosting => Craft::t('livehand-seo', 'These are blog posts'),
+            PageType::NewsArticle => Craft::t('livehand-seo', 'These are news articles'),
+            PageType::Article => Craft::t('livehand-seo', 'These are articles'),
+            PageType::AboutPage => Craft::t('livehand-seo', 'This page says who is behind the site'),
+            PageType::ContactPage => Craft::t('livehand-seo', 'This is the contact page'),
+            PageType::Product => Craft::t('livehand-seo', 'Are these products? Choose the fields with the price and stock, and search engines can show them.'),
+            PageType::Event => Craft::t('livehand-seo', 'Are these events? Choose the fields with the date and place, and search engines can show them.'),
+            PageType::Recipe => Craft::t('livehand-seo', 'Are these recipes? Choose the fields with the picture and times, and search engines can show them.'),
+            PageType::JobPosting => Craft::t('livehand-seo', 'Are these jobs? Choose the fields with the date and place, and Google can list them in its job search.'),
+            PageType::Course => Craft::t('livehand-seo', 'Are these courses? Choose the fields that describe them, and Google can list them as courses.'),
+            default => null,
+        };
+
+        return $text === null ? null : [
+            'type' => $type->value,
+            'text' => $text,
+            'help' => $type->isArticle() ? Craft::t('livehand-seo', 'Then their structured data says so. That can help Google show a better title, picture and date.') : null,
+            'url' => $type->isEntity() ? 'livehand/seo/defaults/entry-types/' . $entryType->id : null,
         ];
     }
 
@@ -375,6 +455,69 @@ class SetupController extends Controller
             'current' => $policy->presetName() ?? 'custom',
             'physical' => $crawl->physicalFile() !== null,
             'enabled' => Plugin::getInstance()->getSettings()->robotsTxtEnabled,
+            'searchSettings' => $this->searchSettings(),
+        ];
+    }
+
+    /**
+     * The plugin settings on the crawlers step: whether each is on, and
+     * whether it can be changed here.
+     *
+     * @return array<string, array{on: bool, disabled: bool, inFile: bool}>
+     */
+    private function searchSettings(): array
+    {
+        $plugin = Plugin::getInstance();
+        $settings = $plugin->getSettings();
+        $inFile = Craft::$app->getConfig()->getConfigFromFile($plugin->handle);
+        $canEdit = self::canEdit() && Craft::$app->getUser()->getIsAdmin();
+        $state = static fn(bool $isOn, string $key): array => [
+            'on' => $isOn,
+            'inFile' => is_array($inFile) && array_key_exists($key, $inFile),
+            'disabled' => !$canEdit || (is_array($inFile) && array_key_exists($key, $inFile)),
+        ];
+
+        return ['largeImagePreviews' => $state($settings->largeImagePreviews, 'largeImagePreviews')]
+            + ($plugin->hasFeature(Feature::IndexNow) ? ['indexNow' => $state($settings->indexNowKey !== '', 'indexNowKey')] : []);
+    }
+
+    /**
+     * What the site has now, counted, for the end of the setup.
+     *
+     * @return array<string, mixed>
+     */
+    private function doneVariables(): array
+    {
+        $plugin = Plugin::getInstance();
+        $settings = $plugin->getSettings();
+        $findings = $plugin->getFindings();
+        $counts = $findings->isChecking() ? $findings->counts() : [];
+        $queue = Craft::$app->getQueue();
+        // Only screens the person can open, as in the nav.
+        $links = array_fill_keys(array_map(static fn(array $item): string => basename($item['url']), $plugin->cpNavItems()), true);
+        $canChoose = self::canEdit() && isset($links['defaults']);
+        $questions = [];
+        foreach ($canChoose ? $this->setup()->pageTypes() : [] as ['section' => $section, 'entryType' => $entryType]) {
+            $question = self::typeQuestion($section, $entryType);
+            if ($question !== null && $question['url'] !== null) {
+                $questions[] = $question + ['entryType' => $entryType];
+            }
+        }
+
+        return [
+            'access' => SearchAccess::note(),
+            'pages' => $findings->isChecking() ? $findings->checkedCount() : 0,
+            'withoutDescription' => $counts['description.missing'] ?? 0,
+            'withoutImage' => $counts['social-image.missing'] ?? 0,
+            'isUpdating' => $queue instanceof QueueInterface && ($queue->getHasWaitingJobs() || $queue->getHasReservedJobs()),
+            'hasStructuredData' => $plugin->getDocuments()->structuredDataEnabled(),
+            'hasSitemap' => $settings->sitemapsEnabled && $plugin->hasFeature(Feature::Sitemaps),
+            'hasRobotsTxt' => $settings->robotsTxtEnabled,
+            'identity' => $plugin->getIdentity()->forSite(Craft::$app->getSites()->getPrimarySite())?->name,
+            'gaps' => $plugin->getIdentity()->gaps(),
+            'doctor' => $plugin->hasFeature(Feature::Doctor) ? $plugin->getDoctor()->summary() : null,
+            'questions' => $questions,
+            'links' => $links,
         ];
     }
 
@@ -417,14 +560,15 @@ class SetupController extends Controller
             Setup::STEP_DEFAULTS => Craft::t('livehand-seo', 'Page titles and descriptions'),
             Setup::STEP_FIELD => Craft::t('livehand-seo', 'Add the SEO field'),
             Setup::STEP_CRAWLERS => Craft::t('livehand-seo', 'Crawlers & AI'),
-            Setup::STEP_DOCTOR => Craft::t('livehand-seo', 'Run the Doctor'),
+            Setup::STEP_DOCTOR => Craft::t('livehand-seo', 'Check the live site'),
             Setup::STEP_DONE => Craft::t('livehand-seo', 'Done'),
         ];
     }
 
     /**
      * Sets the step's keys from posted values: empty clears a key, so the
-     * entry type inherits it again.
+     * entry type inherits it again. The content type is only a question
+     * here, so no answer leaves it as it is.
      *
      * @param array<string, mixed> $existing
      * @param array<array-key, mixed> $posted
@@ -439,6 +583,10 @@ class SetupController extends Controller
             } else {
                 $existing[$key] = $value;
             }
+        }
+        $type = PageType::tryFrom(is_string($posted['schemaType'] ?? null) ? $posted['schemaType'] : '');
+        if ($type !== null && !$type->isEntity()) {
+            $existing['schemaType'] = $type->value;
         }
 
         return $existing;
@@ -455,8 +603,7 @@ class SetupController extends Controller
     }
 
     /**
-     * The entry type's plain text fields, as suggestions for the title and
-     * description.
+     * The entry type's text fields, to insert in the title and description.
      *
      * @return array<string, string> names, by path (see FieldPath)
      */
@@ -464,7 +611,7 @@ class SetupController extends Controller
     {
         $fields = [];
         foreach (FieldPath::all($entryType->getFieldLayout()) as $path => [$field, $name]) {
-            if ($field instanceof PlainText || $field::class === 'craft\\ckeditor\\Field') {
+            if (in_array(ContentUse::kind($field), [FieldUse::TEXT, FieldUse::RICH_TEXT], true)) {
                 $fields[$path] = $name;
             }
         }
@@ -472,19 +619,8 @@ class SetupController extends Controller
         return $fields;
     }
 
-    private static function hasUrls(Section $section): bool
-    {
-        foreach ($section->getSiteSettings() as $settings) {
-            if ($settings->hasUrls) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     /**
-     * @param array<string, array{done: bool, optional: bool}> $steps
+     * @param array<string, array{done: bool, optional: bool, progress?: array{done: int, all: int}}> $steps
      */
     private function nextStep(string $step, array $steps): string
     {

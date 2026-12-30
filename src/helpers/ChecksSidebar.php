@@ -34,6 +34,7 @@ final class ChecksSidebar
 
             return Craft::$app->getView()->renderTemplate('livehand-seo/_sidebar/checks', [
                 'summary' => self::summary($element, $findings),
+                'hasField' => self::hasSeoField($element),
             ], View::TEMPLATE_MODE_CP);
         } catch (Throwable $e) {
             // The sidebar is extra; never break the edit screen over it.

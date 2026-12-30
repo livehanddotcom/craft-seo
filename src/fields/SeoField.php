@@ -125,7 +125,7 @@ class SeoField extends Field
             'No description: search engines will pick text from the page.',
             'No title.',
             'Too long: Google will likely cut off the end',
-            'Fits in Google results',
+            'Should fit in Google’s results',
             'About {width} of {limit} px wide',
             '{count} characters',
             'default',

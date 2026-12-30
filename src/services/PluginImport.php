@@ -215,11 +215,8 @@ abstract class PluginImport extends Component
             }
         }
 
-        $separator = $import->titleSeparator;
-        if ($separator !== null &&$separator !== $plugin->getSettings()->titleSeparator) {
-            // Craft stores only the keys it's given, so merge into what's stored.
-            $stored = Craft::$app->getProjectConfig()->get('plugins.' . $plugin->handle . '.settings');
-            Craft::$app->getPlugins()->savePluginSettings($plugin, array_merge(is_array($stored) ? $stored : [], ['titleSeparator' => $separator]));
+        if ($import->titleSeparator !== null) {
+            $plugin->changeSettings(['titleSeparator' => $import->titleSeparator]);
         }
 
         return $notes;

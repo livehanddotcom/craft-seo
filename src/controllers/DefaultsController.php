@@ -61,7 +61,11 @@ class DefaultsController extends Controller
     public function actionIndex(): Response
     {
         $defaults = Plugin::getInstance()->getDefaults();
-        $entryTypes = Craft::$app->getEntries()->getAllEntryTypes();
+        // Those of blocks (a question in a list, say) have no pages for these to apply to.
+        $withPages = Plugin::getInstance()->getSetup()->entryTypesWithPages();
+        $entryTypes = array_filter(Craft::$app->getEntries()->getAllEntryTypes(), static fn(EntryType $type): bool => isset($withPages[(int)$type->id])
+            || $defaults->getEntryTypeDefaults((string)$type->uid) !== []
+            || $defaults->sitesWithOverrides(Defaults::KIND_ENTRY_TYPES, (string)$type->uid) !== []);
         usort($entryTypes, static fn(EntryType $a, EntryType $b): int => strcasecmp($a->name, $b->name));
         $categoryGroups = Craft::$app->getCategories()->getAllGroups();
         usort($categoryGroups, static fn(CategoryGroup $a, CategoryGroup $b): int => strcasecmp($a->name, $b->name));

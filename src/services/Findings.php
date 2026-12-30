@@ -100,11 +100,13 @@ class Findings extends Component
      *     (STORED_COLUMNS), if already loaded
      * @param array{missing?: list<string>, noAltField?: list<string>} $altGaps
      *     the page's content images without alt text (ElementSubject::altGaps())
+     * @param array{description?: string, image?: string} $fields the fields its
+     *     defaults take these from (Defaults::sourceFields())
      */
-    public function store(int $elementId, int $siteId, Resolution $resolution, ?string $url, ?array $existing = null, array $altGaps = []): void
+    public function store(int $elementId, int $siteId, Resolution $resolution, ?string $url, ?array $existing = null, array $altGaps = [], array $fields = []): void
     {
         $page = ['elementId' => $elementId, 'siteId' => $siteId];
-        $findings = $this->isChecking() ? PageChecks::run($resolution, $url, $altGaps) : [];
+        $findings = $this->isChecking() ? PageChecks::run($resolution, $url, $altGaps, $fields) : [];
         $existing ??= (new Query())
             ->select(self::STORED_COLUMNS)
             ->from(Table::FINDINGS)
@@ -175,14 +177,15 @@ class Findings extends Component
      * Everything the checks find on a page as it is now (a draft included),
      * duplicates too, most serious first. Nothing is stored.
      *
+     * @param array{description?: string, image?: string} $fields see store()
      * @return list<Finding>
      */
-    public function forPage(Resolution $resolution, ?string $url, int $siteId, ?int $canonicalId): array
+    public function forPage(Resolution $resolution, ?string $url, int $siteId, ?int $canonicalId, array $fields = []): array
     {
         if (!$this->isChecking()) {
             return [];
         }
-        $findings = PageChecks::run($resolution, $url);
+        $findings = PageChecks::run($resolution, $url, fields: $fields);
         foreach ($findings as $finding) {
             if ($finding->id === 'canonical.elsewhere' && is_string($finding->data['canonical'] ?? null)) {
                 $target = $this->checkCanonical($finding->data['canonical']);

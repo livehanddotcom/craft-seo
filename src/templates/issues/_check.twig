@@ -1,8 +1,9 @@
 {#
     LiveHand → SEO issues → one issue: why it matters, and the pages with
     it, each with an edit link and its specifics. Variables: check
-    (presented), pages, total, page, pageCount, site, sites, bulkUrl
-    (the bulk SEO editor filtered to this issue, or null).
+    (presented), pages, total, page, pageCount, site, sites, suggestions
+    (fields that fix a whole entry type), canUseField, canEditDefaults,
+    bulkUrl (the bulk SEO editor filtered to this issue, or null).
 #}
 {% extends 'livehand-seo/issues/_layout' %}
 
@@ -26,6 +27,34 @@
         <span class="light">{{ check.evidenceHelp }}</span>
         {% if check.sourceUrl %}<a href="{{ check.sourceUrl }}" target="_blank" rel="noopener">{{ 'Source'|t('livehand-seo') }}</a>{% endif %}
     </p>
+    {% if suggestions|length %}
+        <section class="lh-seo-note lh-seo-note--info" data-lh-seo-issue-suggestions aria-labelledby="lh-seo-issue-suggestions">
+            <h2 id="lh-seo-issue-suggestions">{{ 'One setting fixes many of them'|t('livehand-seo') }}</h2>
+            {% for item in suggestions %}
+                <form method="post" class="lh-seo-issue-suggestion" data-lh-seo-issue-suggestion="{{ item.entryType.handle }}">
+                    {{ csrfInput() }}
+                    {{ actionInput('livehand-seo/issues/use-field') }}
+                    {{ redirectInput('livehand/seo/issues?check=' ~ check.id ~ (site ? '&forSite=' ~ site.handle)) }}
+                    {{ hiddenInput('entryType', item.entryType.uid) }}
+                    {{ hiddenInput('check', check.id) }}
+                    {{ hiddenInput('value', item.suggestion.value) }}
+                    <p>
+                        <strong>{{ item.entryType.name|t('site') }}</strong>
+                        {{ '({count, plural, =1{1 page} other{# pages}} here):'|t('livehand-seo', { count: item.pages }) }}
+                        {{ item.suggestion.text }}
+                        {% if canUseField and canEditDefaults %}
+                            <button type="submit" class="btn small" aria-label="{{ 'Use “{field}” for “{type}”'|t('livehand-seo', { field: item.suggestion.field, type: item.entryType.name|t('site') }) }}">{{ 'Use “{field}”'|t('livehand-seo', { field: item.suggestion.field }) }}</button>
+                        {% endif %}
+                    </p>
+                </form>
+            {% endfor %}
+            {% if not canUseField %}
+                <p>{{ 'Someone who may edit the SEO defaults can choose it for all pages at once.'|t('livehand-seo') }}</p>
+            {% elseif not canEditDefaults %}
+                <p>{{ 'SEO defaults are stored in project config. Choose the field where admin changes are allowed, then deploy.'|t('livehand-seo') }}</p>
+            {% endif %}
+        </section>
+    {% endif %}
     {% if bulkUrl ?? null %}
         <p><a class="btn" href="{{ bulkUrl }}">{{ 'Fix in the bulk editor'|t('livehand-seo') }}</a></p>
     {% endif %}

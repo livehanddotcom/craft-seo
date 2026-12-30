@@ -17,6 +17,15 @@ class Settings extends Model
 
     public string $titleSeparator = '–';
 
+    /**
+     * Ask search engines to show large pictures with the pages' results
+     * (max-image-preview:large). Google Discover needs it for its large
+     * cards. Turned on when the plugin is installed (see
+     * Plugin::startNewInstall()); off here, so that updating the plugin
+     * doesn't change what an existing site says.
+     */
+    public bool $largeImagePreviews = false;
+
     /** Serve /sitemap.xml and its files. Turn off if the site has its own sitemap. */
     public bool $sitemapsEnabled = true;
 
@@ -148,7 +157,7 @@ class Settings extends Model
     protected function defineRules(): array
     {
         return [
-            [['autoInjectHead', 'sitemapsEnabled', 'structuredDataEnabled', 'robotsTxtEnabled', 'llmsTxtEnabled', 'llmsFullTxt', 'markdownPages', 'markdownAcceptHeader', 'redirectsEnabled', 'autoRedirects', 'notFoundLog', 'notFoundIgnoreProbes', 'aiTraffic', 'verifyBots', 'noindexNonProduction', 'doctorDaily'], 'boolean'],
+            [['autoInjectHead', 'largeImagePreviews', 'sitemapsEnabled', 'structuredDataEnabled', 'robotsTxtEnabled', 'llmsTxtEnabled', 'llmsFullTxt', 'markdownPages', 'markdownAcceptHeader', 'redirectsEnabled', 'autoRedirects', 'notFoundLog', 'notFoundIgnoreProbes', 'aiTraffic', 'verifyBots', 'noindexNonProduction', 'doctorDaily'], 'boolean'],
             [['titleSeparator'], 'string', 'max' => 10],
             [['notFoundRetentionDays'], 'integer', 'min' => 1, 'max' => 3650],
             [['notFoundMaxRows'], 'integer', 'min' => 100, 'max' => 1000000],

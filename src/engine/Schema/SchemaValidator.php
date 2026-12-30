@@ -102,21 +102,22 @@ final class SchemaValidator
     {
         $issues = [];
         foreach ($graph as $node) {
+            $id = is_string($node['@id'] ?? null) ? $node['@id'] : null;
             foreach (self::types($node) as $type) {
                 $rule = self::PARENTS[$type] ?? (isset(Identity::BUSINESS_TYPES[$type]) ? 'LocalBusiness' : $type);
                 if (isset(self::RETIRED[$rule])) {
-                    $issues[] = new SchemaIssue($type, '', Severity::Info, self::RETIRED[$rule] . ' The markup does no harm.');
+                    $issues[] = new SchemaIssue($type, '', Severity::Info, self::RETIRED[$rule] . ' The markup does no harm.', $id);
                 }
                 foreach ($this->check($rule, $node) as [$path, $severity, $message]) {
-                    $issues[] = new SchemaIssue($type, $path, $severity, $message);
+                    $issues[] = new SchemaIssue($type, $path, $severity, $message, $id);
                 }
             }
             $type = self::types($node)[0] ?? 'Thing';
             foreach (self::paywallIssues($node) as [$path, $severity, $message]) {
-                $issues[] = new SchemaIssue($type, $path, $severity, $message);
+                $issues[] = new SchemaIssue($type, $path, $severity, $message, $id);
             }
             foreach (self::formatIssues($node, '') as [$path, $message]) {
-                $issues[] = new SchemaIssue($type, $path, Severity::Warning, $message);
+                $issues[] = new SchemaIssue($type, $path, Severity::Warning, $message, $id);
             }
         }
 

@@ -1,0 +1,21 @@
+{#
+    What the identity of a site lacks, said once: every page carries it, so
+    it's one thing to fix. Shows nothing when nothing's missing. Variables:
+    gaps (Identity::gaps()).
+#}
+{% if gaps|length %}
+    {% do view.registerAssetBundle('livehand\\seo\\web\\assets\\findings\\FindingsAsset') %}
+    <div class="lh-seo-note lh-seo-note--problem" data-lh-seo-identity-gaps>
+        {% for gap in gaps %}
+            <p class="lh-seo-note__headline"><strong>{{ gap.text }}</strong></p>
+            <p>
+                {{ 'It’s part of the structured data on every page, so it’s one thing to fix, in one place.'|t('livehand-seo') }}
+                {% if currentUser.can('livehand-seo:edit-defaults') %}
+                    <a href="{{ gap.url }}">{{ 'Add it under Identity'|t('livehand-seo') }}</a>
+                {% else %}
+                    {{ 'Someone who may edit the SEO defaults can add it under Identity.'|t('livehand-seo') }}
+                {% endif %}
+            </p>
+        {% endfor %}
+    </div>
+{% endif %}

@@ -5,15 +5,21 @@ namespace livehand\seo\controllers;
 use Craft;
 use livehand\seo\helpers\Input;
 use craft\base\ElementInterface;
+use craft\db\Query;
+use craft\db\Table as CraftTable;
 use craft\helpers\UrlHelper;
+use craft\models\EntryType;
 use craft\models\Site;
 use craft\web\Controller;
+use livehand\seo\db\Table;
 use livehand\seo\engine\Checks\Catalog;
 use livehand\seo\Feature;
+use livehand\seo\helpers\ContentUse;
 use livehand\seo\helpers\FindingText;
 use livehand\seo\Plugin;
 use livehand\seo\services\BulkEditor;
 use livehand\seo\services\CategoryConversion;
+use yii\web\BadRequestHttpException;
 use yii\web\ForbiddenHttpException;
 use yii\web\Response;
 
@@ -24,6 +30,12 @@ use yii\web\Response;
 class IssuesController extends Controller
 {
     public const PAGE_SIZE = 50;
+
+    /** Issues a field of the entry type can fix on all of its pages, and the default that names the field. */
+    private const FIELD_CHECKS = ['description.missing' => 'description', 'social-image.missing' => 'ogImageField'];
+
+    /** How many entry types an issue's page suggests a field for: counting their content takes time. */
+    private const MAX_SUGGESTIONS = 10;
 
     public function beforeAction($action): bool
     {
@@ -56,6 +68,81 @@ class IssuesController extends Controller
         }
 
         return $this->redirect(UrlHelper::cpUrl('livehand/seo/issues'));
+    }
+
+    /**
+     * Takes the description or the picture of every page of an entry type
+     * from one of its fields: one setting instead of an edit on each page.
+     */
+    public function actionUseField(): Response
+    {
+        $this->requirePostRequest();
+        $this->requirePermission(Plugin::PERMISSION_DEFAULTS);
+        if (!Craft::$app->getConfig()->getGeneral()->allowAdminChanges) {
+            throw new ForbiddenHttpException('SEO defaults can only be changed where admin changes are allowed.');
+        }
+        $entryType = Craft::$app->getEntries()->getEntryTypeByUid(Input::text($this->request->getRequiredBodyParam('entryType')))
+            ?? throw new BadRequestHttpException('Unknown entry type');
+        $checkId = Input::text($this->request->getRequiredBodyParam('check'));
+        $suggestion = self::suggestion($checkId, $entryType);
+        // As it was offered: the content may have changed since.
+        if ($suggestion === null || $suggestion['value'] !== Input::text($this->request->getRequiredBodyParam('value'))) {
+            Craft::$app->getSession()->setError(Craft::t('livehand-seo', 'That field no longer fits. Nothing was changed.'));
+
+            return $this->redirectToPostedUrl();
+        }
+        $defaults = Plugin::getInstance()->getDefaults();
+        $defaults->saveEntryTypeDefaults((string)$entryType->uid, [$suggestion['key'] => $suggestion['value']] + $defaults->getEntryTypeDefaults((string)$entryType->uid));
+        Craft::$app->getSession()->setNotice(Craft::t('livehand-seo', 'Defaults saved. Pages are being updated in the background.'));
+
+        return $this->redirectToPostedUrl();
+    }
+
+    /**
+     * The field that would fill this gap on an entry type's pages, unless
+     * its defaults name one already.
+     *
+     * @return array{key: string, value: string, field: string, text: string}|null
+     */
+    private static function suggestion(string $checkId, EntryType $entryType): ?array
+    {
+        $key = self::FIELD_CHECKS[$checkId] ?? null;
+        $stored = $key !== null ? Plugin::getInstance()->getDefaults()->getEntryTypeDefaults((string)$entryType->uid) : [];
+
+        return $key !== null && ($stored[$key] ?? '') === '' ? ContentUse::suggestions($entryType)[$key] ?? null : null;
+    }
+
+    /**
+     * For a missing description or picture: the entry types whose pages lack
+     * it though one of their fields has it, the ones with the most pages first.
+     *
+     * @return list<array{entryType: EntryType, pages: int, suggestion: array{key: string, value: string, field: string, text: string}}>
+     */
+    private function suggestions(string $checkId, ?Site $site): array
+    {
+        if (!isset(self::FIELD_CHECKS[$checkId])) {
+            return [];
+        }
+        $counts = (new Query())
+            ->select(['entries.typeId', 'pages' => 'COUNT(*)'])
+            ->from(['findings' => Table::FINDINGS])
+            ->innerJoin(['entries' => CraftTable::ENTRIES], '[[entries.id]] = [[findings.elementId]]')
+            ->where(['findings.checkId' => $checkId])
+            ->andFilterWhere(['findings.siteId' => $site?->id])
+            ->groupBy(['entries.typeId'])
+            ->orderBy(['pages' => SORT_DESC])
+            ->limit(self::MAX_SUGGESTIONS)
+            ->pairs();
+        $found = [];
+        foreach ($counts as $typeId => $pages) {
+            $entryType = Craft::$app->getEntries()->getEntryTypeById((int)$typeId);
+            $suggestion = $entryType !== null ? self::suggestion($checkId, $entryType) : null;
+            if ($suggestion !== null) {
+                $found[] = ['entryType' => $entryType, 'pages' => (int)$pages, 'suggestion' => $suggestion];
+            }
+        }
+
+        return $found;
     }
 
     public function actionIndex(): Response
@@ -92,6 +179,7 @@ class IssuesController extends Controller
             $groups = Craft::$app->getUser()->getIsAdmin() ? CategoryConversion::issues() : [];
             return $this->renderTemplate('livehand-seo/issues/_index', $variables + [
                 'rows' => $rows,
+                'gaps' => Plugin::getInstance()->getIdentity()->gaps($site?->id),
                 'categoryDefaults' => $groups,
                 'targets' => $groups && CategoryConversion::writable() ? Craft::$app->getEntries()->getAllEntryTypes() : [],
             ]);
@@ -119,6 +207,9 @@ class IssuesController extends Controller
 
         return $this->renderTemplate('livehand-seo/issues/_check', $variables + [
             'check' => FindingText::presentCheck($checkId),
+            'suggestions' => $this->suggestions($checkId, $site),
+            'canUseField' => Craft::$app->getUser()->checkPermission(Plugin::PERMISSION_DEFAULTS),
+            'canEditDefaults' => Craft::$app->getConfig()->getGeneral()->allowAdminChanges,
             'bulkUrl' => $this->bulkUrl($checkId, $site),
             'pages' => $pages,
             'total' => $total,

@@ -1,12 +1,22 @@
 {#
     Setup → Page titles and descriptions: the title, description and social
     image templates of each entry type with pages, with an example that
-    updates as you type. The SEO defaults screen has every other setting.
+    updates as you type. The fields that fit best are suggested, with how
+    many pages fill them in. The SEO defaults screen has every other setting.
     Variables: rows (section, entryType, values, example, examples,
-    imageFields, textFields), errors (keyed "uid.key"), inheritedTitle,
-    inheritedDescription, readOnly, nextUrl.
+    imageFields, textFields, suggestions, question), hasSuggestions, errors
+    (keyed "uid.key"), inheritedTitle, inheritedDescription, readOnly, nextUrl.
 #}
 {% import '_includes/forms.twig' as forms %}
+
+{# What speaks for a field, and a button that takes it. #}
+{% macro suggestion(suggestion, isUsed) %}
+    <p class="lh-seo-setup-suggestion" data-lh-seo-setup-suggestion="{{ suggestion.key }}" data-value="{{ suggestion.value }}">
+        <strong data-lh-seo-setup-used{{ isUsed ? '' : ' hidden' }}>{{ 'Suggested:'|t('livehand-seo') }}</strong>
+        {{ suggestion.text }}
+        <button type="button" class="btn small" data-lh-seo-setup-use{{ isUsed ? ' hidden' : '' }}>{{ 'Use “{field}”'|t('livehand-seo', { field: suggestion.field }) }}</button>
+    </p>
+{% endmacro %}
 
 <p>{{ 'Each entry type’s pages get their title and description from these templates. Leave a field blank to use the site’s default. Pages can still override them in their SEO field.'|t('livehand-seo') }}</p>
 <p class="light">{{ 'Use {title}, {site} or any field by handle, like {field}. {fallback} uses the first one that has a value.'|t('livehand-seo', {
@@ -15,6 +25,9 @@
     field: '<code>{entry.summary}</code>',
     fallback: '<code>{entry.summary ?? entry.title}</code>',
 })|raw }}</p>
+{% if hasSuggestions %}
+    <p data-lh-seo-setup-suggests>{{ 'Where a field fits, it’s filled in below as a suggestion, going by its name and how many pages use it. Nothing changes until you save.'|t('livehand-seo') }}</p>
+{% endif %}
 
 {% if rows is empty %}
     <p data-lh-seo-setup-no-types>{{ 'There are no sections with pages yet. Set defaults later on the {link}.'|t('livehand-seo', { link: '<a href="' ~ cpUrl('livehand/seo/defaults') ~ '">' ~ 'SEO defaults screen'|t('livehand-seo') ~ '</a>' })|raw }}</p>
@@ -35,7 +48,7 @@
                 id: prefix ~ '-' ~ key,
                 name: 'entryTypes[' ~ uid ~ '][' ~ key ~ ']',
                 value: row.values[key] ?? '',
-                placeholder: key == 'title' ? inheritedTitle : (inheritedDescription ?: (row.textFields|length ? '{entry.' ~ row.textFields|keys|first ~ '}' : '')),
+                placeholder: key == 'title' ? inheritedTitle : inheritedDescription,
                 class: 'code',
                 errors: errors[uid ~ '.' ~ key] is defined ? [errors[uid ~ '.' ~ key]] : [],
                 disabled: readOnly,
@@ -50,6 +63,11 @@
                     <span data-lh-seo-setup-example="{{ key }}">{{ row.examples[key] ?? '' }}</span>
                     <span class="light" data-lh-seo-setup-empty="{{ key }}"{% if (row.examples[key] ?? '') != '' %} hidden{% endif %}>{{ 'None'|t('livehand-seo') }}</span>
                 </p>
+            {% endif %}
+            {% if key == 'description' and row.suggestions.description is defined %}
+                {{ _self.suggestion(row.suggestions.description, (row.values.description ?? '') == row.suggestions.description.value) }}
+            {% elseif key == 'description' and not readOnly and not inheritedDescription and not (row.values.description ?? '') %}
+                <p class="light smalltext" data-lh-seo-setup-no-suggestion>{{ 'No field here looks like a summary. Without a description, search engines pick a text from the page.'|t('livehand-seo') }}</p>
             {% endif %}
             {% if row.textFields|length and not readOnly %}
                 <p class="lh-seo-setup-fields smalltext">
@@ -71,7 +89,29 @@
                 value: row.values.ogImageField ?? '',
                 errors: errors[uid ~ '.ogImageField'] is defined ? [errors[uid ~ '.ogImageField']] : [],
                 disabled: readOnly,
+                inputAttributes: { 'data-lh-seo-setup-input': 'ogImageField' },
             }) }}
+            {% if row.suggestions.ogImageField is defined %}
+                {{ _self.suggestion(row.suggestions.ogImageField, (row.values.ogImageField ?? '') == row.suggestions.ogImageField.value) }}
+            {% endif %}
+        {% endif %}
+
+        {% if row.question %}
+            <div class="lh-seo-setup-question" data-lh-seo-setup-question="{{ row.question.type }}">
+                {% if row.question.url %}
+                    <p>{{ row.question.text }} <a href="{{ cpUrl(row.question.url) }}">{{ 'SEO defaults for “{type}”'|t('livehand-seo', { type: row.entryType.name|t('site') }) }}</a></p>
+                {% else %}
+                    {{ forms.checkbox({
+                        label: row.question.text,
+                        id: prefix ~ '-schemaType',
+                        name: 'entryTypes[' ~ uid ~ '][schemaType]',
+                        value: row.question.type,
+                        checked: (row.values.schemaType ?? '') == row.question.type,
+                        describedBy: row.question.help ? prefix ~ '-schemaType-help' : null,
+                    }) }}
+                    {% if row.question.help %}<p id="{{ prefix }}-schemaType-help" class="light smalltext">{{ row.question.help }}</p>{% endif %}
+                {% endif %}
+            </div>
         {% endif %}
     </section>
 {% endfor %}
@@ -85,6 +125,10 @@
 .lh-seo-example { margin: -12px 0 14px; color: var(--medium-text-color); font-size: 12px; }
 .lh-seo-example__label { font-weight: 600; }
 .lh-seo-setup-fields { margin: -6px 0 14px; }
+.lh-seo-setup-suggestion { margin: -6px 0 14px; font-size: 13px; }
+.lh-seo-setup-suggestion [hidden] { display: none; }
+.lh-seo-setup-question { margin: 14px 0; }
+.lh-seo-setup-question p { margin: 4px 0 0; }
 {% endcss %}
 
 {% if not readOnly and rows is not empty %}
@@ -113,8 +157,29 @@
                 });
             }).catch(function () {});
         };
+        // A suggestion says so while its field is the one chosen, and offers
+        // itself while it isn't.
+        var suggestions = row.querySelectorAll('[data-lh-seo-setup-suggestion]');
+        var compare = function () {
+            suggestions.forEach(function (suggestion) {
+                var isUsed = input(suggestion.dataset.lhSeoSetupSuggestion).value === suggestion.dataset.value;
+                suggestion.querySelector('[data-lh-seo-setup-used]').hidden = !isUsed;
+                suggestion.querySelector('[data-lh-seo-setup-use]').hidden = isUsed;
+            });
+        };
+        suggestions.forEach(function (suggestion) {
+            suggestion.querySelector('[data-lh-seo-setup-use]').addEventListener('click', function () {
+                var field = input(suggestion.dataset.lhSeoSetupSuggestion);
+                field.value = suggestion.dataset.value;
+                // The button goes away: the field it filled in is next.
+                field.focus();
+                field.dispatchEvent(new Event('input', { bubbles: true }));
+                field.dispatchEvent(new Event('change', { bubbles: true }));
+            });
+        });
         row.querySelectorAll('[data-lh-seo-setup-input]').forEach(function (field) {
             field.addEventListener('input', function () {
+                compare();
                 clearTimeout(timer);
                 timer = setTimeout(refresh, 300);
             });

@@ -55,6 +55,7 @@
         <div data-why="issues">
             {%- include 'livehand-seo/_field/_issues' with { findings: preview.findings ?? null } only -%}
         </div>
+        {% include 'livehand-seo/_questions' only %}
     {% endif %}
 
     {% if defaultsUrl %}

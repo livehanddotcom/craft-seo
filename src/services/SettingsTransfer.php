@@ -252,10 +252,8 @@ class SettingsTransfer extends Component
             }
             $changed = array_filter($values, fn($value, $key) => $value != $current->$key, ARRAY_FILTER_USE_BOTH);
             $add($areaSettings, Craft::t('livehand-seo', 'Settings'), $changed === [] ? self::STATUS_SAME : self::STATUS_CHANGE, $notes);
-            if ($apply && $changed !== []) {
-                // Craft stores only the keys it's given, so merge into what's stored.
-                $stored = Craft::$app->getProjectConfig()->get('plugins.' . $plugin->handle . '.settings');
-                Craft::$app->getPlugins()->savePluginSettings($plugin, array_merge(is_array($stored) ? $stored : [], $changed));
+            if ($apply) {
+                $plugin->changeSettings($changed);
             }
         }
 

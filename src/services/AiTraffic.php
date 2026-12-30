@@ -535,15 +535,14 @@ class AiTraffic extends Component
             'bots' => $bots,
             'daily' => $daily,
             'dailyMax' => [
-                'ai' => max(1, ...array_column($daily, 'ai')),
-                'referrals' => max(1, ...array_column($daily, 'referrals')),
+                'ai' => max(0, ...array_column($daily, 'ai')),
+                'referrals' => max(0, ...array_column($daily, 'referrals')),
             ],
             'sources' => $sources,
             'pages' => array_values($pages),
         ];
     }
 
-    /** The site's calendar day for a moment, in Craft's system time zone. */
     /**
      * Known crawlers' requests of one kind (llms.txt, Markdown versions) in
      * the last $days days, for one site or all; null when AI traffic isn't
@@ -563,6 +562,7 @@ class AiTraffic extends Component
             ->sum('[[hits]]');
     }
 
+    /** The site's calendar day for a moment, in Craft's system time zone. */
     public static function day(DateTime $at): string
     {
         return (clone $at)->setTimezone(new DateTimeZone(Craft::$app->getTimeZone()))->format('Y-m-d');

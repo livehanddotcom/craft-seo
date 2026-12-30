@@ -468,6 +468,62 @@ class Defaults extends Component
     }
 
     /**
+     * The names of the fields that an element's description and picture come
+     * from, when its defaults name one: for "Fill in “Summary”".
+     *
+     * @return array{description?: string, image?: string}
+     */
+    public function sourceFields(Element $element): array
+    {
+        $names = [];
+        foreach (FieldPath::all($element->getFieldLayout()) as $path => [, $name]) {
+            $names[$path] = $name;
+        }
+        $type = $this->typeDefaults($element);
+        $fields = [];
+        foreach ([$type, $this->effectiveSiteDefaults($element->getSite())] as $config) {
+            foreach (self::fieldsIn($config['description'] ?? null) as $path) {
+                if (isset($names[$path])) {
+                    $fields['description'] = $names[$path];
+                    break 2;
+                }
+            }
+        }
+        $image = $type['ogImageField'] ?? null;
+        if (is_string($image) && isset($names[$image])) {
+            $fields['image'] = $names[$image];
+        }
+
+        return $fields;
+    }
+
+    /**
+     * What a template reads of the page itself, by path, in order:
+     * "summary" for {entry.summary}.
+     *
+     * @return list<string>
+     */
+    private static function fieldsIn(mixed $template): array
+    {
+        if (!is_string($template) || $template === '') {
+            return [];
+        }
+        try {
+            $values = (self::$tokens ??= new SafeTokenEngine())->compile($template)->dependencies();
+        } catch (TemplateSyntaxError) {
+            return []; // hand-edited project config
+        }
+
+        return array_values(array_map(
+            static fn(string $value): string => substr($value, (int)strpos($value, '.') + 1),
+            array_filter($values, static fn(string $value): bool => str_contains($value, '.') && !str_starts_with($value, 'site.')),
+        ));
+    }
+
+    /** Keeps the templates it has compiled. */
+    private static ?SafeTokenEngine $tokens = null;
+
+    /**
      * Stored defaults as the engine's TemplateLayer reads them: the image
      * settings become image references, the image field first.
      *
@@ -1110,12 +1166,13 @@ class Defaults extends Component
 
     /**
      * Settings that change every page's output: the title separator (part
-     * of the built-in title) and whether structured data is output.
+     * of the built-in title), whether structured data is output and whether
+     * search engines are asked for large pictures.
      */
     public function handleChangedSettings(ConfigEvent $event): void
     {
         $changed = false;
-        foreach (['titleSeparator', 'structuredDataEnabled', 'xDefaultSites'] as $key) {
+        foreach (['titleSeparator', 'structuredDataEnabled', 'xDefaultSites', 'largeImagePreviews'] as $key) {
             $old = is_array($event->oldValue) ? ($event->oldValue[$key] ?? null) : null;
             $new = is_array($event->newValue) ? ($event->newValue[$key] ?? null) : null;
             $changed = $changed || $old != $new;

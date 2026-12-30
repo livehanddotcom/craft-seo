@@ -32,8 +32,10 @@ use livehand\seo\jobs\ResolveDocuments;
 use livehand\seo\jobs\RefreshDocuments;
 use livehand\seo\engine\Checks\Finding;
 use livehand\seo\Plugin;
+use livehand\seo\subjects\AssetImages;
 use livehand\seo\subjects\ElementSubject;
 use livehand\seo\subjects\Lookups;
+use livehand\seo\subjects\PageRules;
 use livehand\seo\subjects\PageSubject;
 use yii\caching\TagDependency;
 use livehand\seo\sources\PageGroup;
@@ -43,6 +45,7 @@ use craft\elements\Entry;
 use craft\models\CategoryGroup;
 use craft\models\EntryType;
 use craft\models\Site;
+use livehand\seo\engine\Document\MainHeading;
 use livehand\seo\engine\Document\PageOverrides;
 use livehand\seo\engine\Document\Robots;
 use livehand\seo\engine\Document\SeoDocument;
@@ -95,6 +98,8 @@ class Documents extends Component
      */
     public const EVENT_AFTER_CHANGE_PAGES = 'afterChangePages';
 
+    /** The plugin setting that asks for large pictures in search results. */
+    public const LAYER_LARGE_PREVIEWS = 'Large image previews';
     public const LAYER_SITE_DEFAULTS = 'Site defaults';
 
     /** Dropped when anything a page without an element shows may have changed; see pageHeadHtml(). */
@@ -108,7 +113,7 @@ class Documents extends Component
      *
      * The test suite fails when the output changes and this wasn't bumped.
      */
-    public const RULES_REVISION = 21;
+    public const RULES_REVISION = 22;
 
     /** Pages queued (see push()) before they're written to Craft's queue, mid-request. */
     private const FLUSH_EVERY = 1000;
@@ -144,6 +149,12 @@ class Documents extends Component
 
     /** @var array<int, SiteContext> per site, for this request */
     private array $siteContexts = [];
+
+    /** @var array<int, PageRules> per site, for this request */
+    private array $pageRules = [];
+
+    /** @var array<string, array{siteName: string, heads: array<int, array{title: string|null, html: string}>}> what pageHeadHtml() has cached for this page */
+    private array $pageHeads = [];
 
     private ?Lookups $lookups = null;
 
@@ -249,6 +260,7 @@ class Documents extends Component
         $this->viewed = null;
         $this->indexable = [];
         $this->siteContexts = [];
+        $this->pageRules = [];
         $this->lookups?->forget();
         Plugin::getInstance()->getIdentity()->forget();
         Plugin::getInstance()->getVideos()->forget();
@@ -257,20 +269,66 @@ class Documents extends Component
     /** The resolver for pages with no element: the site's defaults and structured data. */
     private function getPageResolver(Site $site): Resolver
     {
-        return $this->resolver ?? ($this->resolvers["page:{$site->id}"] ??= new LayeredResolver($this->pageLayers($site)));
+        return $this->resolver ?? ($this->resolvers["page:{$site->id}"] ??= new LayeredResolver($this->pageLayers($this->pageRules($site))));
     }
 
     /** @return list<Layer> */
-    private function pageLayers(Site $site): array
+    private function pageLayers(PageRules $rules): array
     {
-        $plugin = Plugin::getInstance();
-        $layers = [new SubjectLayer()];
-        $this->addTemplateLayer($layers, self::LAYER_SITE_DEFAULTS, $plugin->getDefaults()->effectiveSiteDefaults($site));
+        $layers = [new SubjectLayer(), ...self::settingsLayers()];
+        $this->addTemplateLayer($layers, self::LAYER_SITE_DEFAULTS, $rules->defaults);
         if ($this->structuredDataEnabled()) {
-            $layers[] = new StructuredDataLayer(new SchemaSettings($plugin->getIdentity()->forSite($site), PageType::WebPage, null));
+            $layers[] = new StructuredDataLayer(new SchemaSettings($rules->identity, PageType::WebPage, null));
         }
 
         return $layers;
+    }
+
+    /** What the pages of a site with no element share, looked up once per site. */
+    private function pageRules(Site $site): PageRules
+    {
+        if (isset($this->pageRules[(int)$site->id])) {
+            return $this->pageRules[(int)$site->id];
+        }
+        $plugin = Plugin::getInstance();
+        $defaults = $plugin->getDefaults()->effectiveSiteDefaults($site);
+        $uid = $defaults['ogImage'] ?? null;
+        $asset = is_string($uid) ? AssetImages::find($uid, (int)$site->id, $this->getLookups()) : null;
+
+        return $this->pageRules[(int)$site->id] = new PageRules(
+            context: $this->siteContext($site),
+            defaults: $defaults,
+            identity: $this->structuredDataEnabled() ? $plugin->getIdentity()->forSite($site) : null,
+            image: $asset !== null ? AssetImages::image($asset, $site, $this->getLookups()) : null,
+        );
+    }
+
+    /**
+     * The same for a page view, from the cache: this takes a few queries and
+     * Craft's whole project config, which most page views never load. For an
+     * hour at most, as the tags made with it are cached for a day.
+     */
+    private function cachedPageRules(Site $site, string $key): PageRules
+    {
+        return $this->pageRules[(int)$site->id] ??= Craft::$app->getCache()->getOrSet(
+            "livehand-seo:page-rules:{$key}",
+            fn(): PageRules => $this->pageRules($site),
+            3600,
+            new TagDependency(['tags' => [self::PAGE_HEAD_TAG]]),
+        );
+    }
+
+    /**
+     * What the plugin settings say about every page. Below all defaults:
+     * those, the SEO field and robots header rules can say otherwise.
+     *
+     * @return list<Layer>
+     */
+    private static function settingsLayers(): array
+    {
+        return Plugin::getInstance()->getSettings()->largeImagePreviews
+            ? [new TemplateLayer(self::LAYER_LARGE_PREVIEWS, [], new Robots(maxImagePreview: 'large'))]
+            : [];
     }
 
     /** Lookups pages share while resolving (default images, parent pages); forgotten with the resolvers. */
@@ -1001,7 +1059,7 @@ class Documents extends Component
         // SEO checks: the page's own findings, and the facts duplicate checks compare.
         // Content images without alt text are checked on indexable pages only.
         $altGaps = $this->indexable["{$element->id}:{$element->siteId}"] ? $subject->altGaps() : [];
-        Plugin::getInstance()->getFindings()->store((int)$element->id, (int)$element->siteId, $resolution, $url, $stored['findings'] ?? null, $altGaps);
+        Plugin::getInstance()->getFindings()->store((int)$element->id, (int)$element->siteId, $resolution, $url, $stored['findings'] ?? null, $altGaps, self::emptyFields($element, $document));
         $facts = Findings::facts($document, $url);
 
         $rulesVersion = $this->rulesVersion();
@@ -1321,6 +1379,7 @@ class Documents extends Component
             $plugin->getVideos()->isEnabled(),
             // Whether robots header rules apply at all (an edition change).
             $plugin->hasFeature(Feature::XRobotsTagRules),
+            $settings->largeImagePreviews,
         ];
         // Not the rules themselves: a change there refreshes only the
         // pages it matches (see Crawl::handleChangedRobotsHeaders()).
@@ -1782,8 +1841,21 @@ class Documents extends Component
 
         return array_map(
             static fn(Finding $finding): array => FindingText::present($finding->toArray()),
-            $findings->forPage($full, ElementUrls::of($element), (int)$element->siteId, $element->getCanonicalId()),
+            $findings->forPage($full, ElementUrls::of($element), (int)$element->siteId, $element->getCanonicalId(), self::emptyFields($element, $full->document)),
         );
+    }
+
+    /**
+     * For a page without a description or a picture: which fields they'd
+     * come from, so the advice can name the empty one.
+     *
+     * @return array{description?: string, image?: string}
+     */
+    private static function emptyFields(Element $element, SeoDocument $document): array
+    {
+        return trim((string)$document->description) === '' || $document->openGraph?->image === null
+            ? Plugin::getInstance()->getDefaults()->sourceFields($element)
+            : [];
     }
 
     /**
@@ -1810,12 +1882,16 @@ class Documents extends Component
 
         return [
             'types' => $types,
+            // Not the identity's: every page has it, and it's fixed in one place (Identity::gaps()).
             'issues' => array_map(static fn(SchemaIssue $issue): array => [
                 'type' => $issue->type,
                 'path' => $issue->path,
                 'severity' => $issue->severity->value,
                 'message' => $issue->message,
-            ], SchemaValidator::validate($document->jsonLd)),
+            ], array_values(array_filter(
+                SchemaValidator::validate($document->jsonLd),
+                static fn(SchemaIssue $issue): bool => !$issue->isAboutIdentity(),
+            ))),
             'json' => (string)json_encode(
                 ['@context' => 'https://schema.org', '@graph' => $document->jsonLd],
                 JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE,
@@ -1846,7 +1922,7 @@ class Documents extends Component
         } else {
             // A template without an element often writes its own title: keep
             // the page's, never output two.
-            $head = $this->pageHeadHtml();
+            $head = $this->pageHeadHtml($html);
             $head = $head !== null ? self::withoutTagsIn($head, substr($html, 0, $position)) : null;
         }
         if ($head === null || $head === '') {
@@ -1854,6 +1930,26 @@ class Documents extends Component
         }
 
         return substr($html, 0, $position) . $head . "\n" . substr($html, $position);
+    }
+
+    /**
+     * Names a page with no element behind it after its main heading, where
+     * {{ seo.head }} output its tags: the heading comes later in the page,
+     * so the template got them without one. They're replaced only when
+     * they're still in the finished page to the letter: a template that
+     * changed them keeps what it made of them.
+     */
+    public function namePage(string $html): string
+    {
+        if (Craft::$app->getUrlManager()->getMatchedElement() instanceof ElementInterface || stripos($html, '<h1') === false) {
+            return $html;
+        }
+        $unnamed = (string)$this->pageHeadHtml();
+        $position = $unnamed !== '' ? strpos($html, $unnamed) : false;
+
+        return $position !== false
+            ? substr_replace($html, (string)$this->pageHeadHtml($html), $position, strlen($unnamed))
+            : $html;
     }
 
     /** The head tags for the current request: the matched element's, else the page's (see pageHeadHtml()). */
@@ -1867,15 +1963,16 @@ class Documents extends Component
     /**
      * The head tags for a front-end page with no element behind it (a
      * template Craft routes to directly, a custom route): the site's
-     * defaults with no page title, a canonical URL without the query string,
-     * and the site's structured data. Null for anything but a successful
-     * front-end page.
+     * defaults, a canonical URL without the query string, and the site's
+     * structured data. Null for anything but a successful front-end page.
      *
      * Cached per site and path, so serving it costs no queries. The key
      * includes the plugin's config, settings, edition and rules; saving an
      * asset drops the cache (a default image may have changed).
+     *
+     * @param string|null $page the finished page, to name the tags after its main heading
      */
-    public function pageHeadHtml(): ?string
+    public function pageHeadHtml(?string $page = null): ?string
     {
         $request = Craft::$app->getRequest();
         if (!$request->getIsSiteRequest() || $request->getIsActionRequest() || Craft::$app->getResponse()->getStatusCode() !== 200) {
@@ -1886,20 +1983,22 @@ class Documents extends Component
         $path = trim($request->getPathInfo(), '/');
         $noindex = $this->forcesNoindex();
         $pageNum = $request->getPageNum();
-        $key = 'livehand-seo:page-head:' . md5(Json::encode([
+        $rulesKey = md5(Json::encode([
             $site->id,
-            $path,
-            $pageNum,
             $site->getName(),
             $site->getBaseUrl(),
             $this->rulesVersion(),
             Plugin::getInstance()->getVersion(),
             $noindex,
             // The plugin's project config isn't hashed in on every request:
-            // a change to it drops these (see Plugin, PAGE_HEAD_TAG).
+            // a change to it drops these (see Plugin, PAGE_HEAD_TAG). Craft
+            // stores it a moment later, with a new version: a view in between
+            // still has the old config, and must not keep it for the new one.
+            Craft::$app->getInfo()->configVersion,
             Plugin::getInstance()->getSettings()->toArray(),
             Plugin::getInstance()->edition,
         ]));
+        $key = 'livehand-seo:page-head:' . md5("{$rulesKey}:{$pageNum}:{$path}");
         // Only pages that exist are cached: error pages (any address a bot
         // makes up) would add a cache entry each.
         $response = Craft::$app->getResponse();
@@ -1908,12 +2007,24 @@ class Documents extends Component
         $cacheable = (!$response instanceof \craft\web\Response || $response->getStatusCode() === 200)
             && ($this->overrides === null || $this->overrides->isEmpty());
         $cache = Craft::$app->getCache();
-        $html = $cacheable ? $cache->get($key) : false;
-        if (is_string($html)) {
-            return $html;
+        $kept = $cacheable ? $this->pageHeads[$key] ?? $cache->get($key) : null;
+        if (!is_array($kept) || !isset($kept['siteName'], $kept['heads'])) {
+            $kept = ['siteName' => $this->cachedPageRules($site, $rulesKey)->context->name, 'heads' => []];
+        }
+        // The home page is named after the site.
+        $title = $page !== null && $path !== '' ? MainHeading::in($page, $kept['siteName']) : null;
+        // Kept are the tags without a title and those with the last one. Not
+        // one for each: a title that follows the query string or the visitor
+        // ("Results for …") would add an entry each time.
+        $head = $kept['heads'][(int)($title !== null)] ?? null;
+        if ($head !== null && $head['title'] === $title) {
+            $this->pageHeads[$key] = $kept;
+
+            return $head['html'];
         }
 
-        $document = $this->pageDocument($site, $path);
+        $this->cachedPageRules($site, $rulesKey);
+        $document = $this->pageDocument($site, $path, $title);
         if ($pageNum > 1) {
             $document = $document->forPage($pageNum, UrlHelper::siteUrl($path, null, null, $site->id), self::pageUrl($pageNum));
         }
@@ -1924,7 +2035,9 @@ class Documents extends Component
         }
         $html = $this->getRenderer()->render($document);
         if ($cacheable) {
-            $cache->set($key, $html, 86400, new TagDependency(['tags' => [self::PAGE_HEAD_TAG]]));
+            $kept['heads'][(int)($title !== null)] = ['title' => $title, 'html' => $html];
+            $this->pageHeads[$key] = $kept;
+            $cache->set($key, $kept, 86400, new TagDependency(['tags' => [self::PAGE_HEAD_TAG]]));
         }
 
         return $html;
@@ -1933,13 +2046,16 @@ class Documents extends Component
     /**
      * The document for a page with no element behind it (see
      * pageHeadHtml()), at a path relative to the site's base URL.
+     *
+     * @param string|null $title the page's main heading, when it's known
      */
-    public function pageDocument(Site $site, string $path): SeoDocument
+    public function pageDocument(Site $site, string $path, ?string $title = null): SeoDocument
     {
         $path = trim($path, '/');
         $url = UrlHelper::siteUrl($path, null, null, $site->id);
+        $rules = $this->pageRules($site);
         $document = $this->getPageResolver($site)
-            ->resolve(new PageSubject($site, $url, $path, $this->getLookups()), $this->siteContext($site))
+            ->resolve(new PageSubject($site, $url, $path, $rules->image, $title), $rules->context)
             ->document;
 
         return $this->forcesNoindex() ? $document->withRobots(Robots::noindex()) : $document;
@@ -1987,10 +2103,11 @@ class Documents extends Component
      * The built-in layers, lowest priority first:
      *
      *   1. page URL and translations (canonical, hreflang)
-     *   2. site defaults: built-in title pattern, overridable per site (Defaults)
-     *   3. entry-type (or category group, or product type) defaults
-     *   4. the SEO field on the entry
-     *   5. structured data (identity, WebSite, WebPage, breadcrumbs,
+     *   2. what the plugin settings say about every page
+     *   3. site defaults: built-in title pattern, overridable per site (Defaults)
+     *   4. entry-type (or category group, or product type) defaults
+     *   5. the SEO field on the entry
+     *   6. structured data (identity, WebSite, WebPage, breadcrumbs,
      *      article, custom JSON-LD), from the final values
      *
      * With $indexingOnly, only what decides whether the page is indexable
@@ -2010,7 +2127,7 @@ class Documents extends Component
             ? array_intersect_key($config, ['noindex' => true, 'nofollow' => true])
             : $config;
 
-        $layers = [new SubjectLayer()];
+        $layers = [new SubjectLayer(), ...($indexingOnly ? [] : self::settingsLayers())];
         $this->addTemplateLayer($layers, self::LAYER_SITE_DEFAULTS, $wanted($defaults->effectiveSiteDefaults($site)));
         // The type's defaults with what this site sets differently on top.
         if ($type instanceof EntryType) {

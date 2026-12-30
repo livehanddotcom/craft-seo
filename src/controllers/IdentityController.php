@@ -8,8 +8,6 @@ use craft\models\SiteGroup;
 use craft\web\Controller;
 use livehand\seo\engine\Schema\Identity as SchemaIdentity;
 use livehand\seo\engine\Schema\OpeningHours;
-use livehand\seo\engine\Schema\SchemaIssue;
-use livehand\seo\engine\Schema\SchemaValidator;
 use livehand\seo\Plugin;
 use livehand\seo\services\Identity;
 use yii\web\BadRequestHttpException;
@@ -60,12 +58,8 @@ class IdentityController extends Controller
         $issues = [];
         $identity = $errors === [] && $site !== null ? $service->forSite($site) : null;
         if ($identity !== null && $site !== null) {
-            $home = rtrim((string)$site->getBaseUrl(), '/') . '/';
-            $node = $identity->node($home);
-            $issues = array_filter(
-                SchemaValidator::validate([$node]),
-                static fn(SchemaIssue $issue): bool => $issue->path !== 'url',
-            );
+            $node = $identity->node(rtrim((string)$site->getBaseUrl(), '/') . '/');
+            $issues = $service->issues($site);
         }
 
         $logo = $service->logoAsset($config, $site);
@@ -87,7 +81,7 @@ class IdentityController extends Controller
                 'node' => $node,
                 'businessTypes' => SchemaIdentity::BUSINESS_TYPES,
                 'days' => OpeningHours::DAYS,
-                'issues' => array_values($issues),
+                'issues' => $issues,
                 'readOnly' => $readOnly,
             ]);
 

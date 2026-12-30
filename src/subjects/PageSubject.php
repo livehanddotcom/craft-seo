@@ -14,20 +14,25 @@ use Stringable;
 /**
  * A page with no element behind it: a template Craft routes to directly
  * (a search page, a home page that isn't an entry) or a custom route. It
- * gets the site's defaults: their title with no page title (usually the
- * site name), description, default image and structured data.
+ * gets the site's defaults: their title, description, default image and
+ * structured data. Its own title is the page's main heading, once the page
+ * is made (see Documents::namePage()); without one, the site's title is
+ * usually only the site name.
  */
 final class PageSubject implements Subject
 {
     /**
      * @param string $url the page's URL without its query string
      * @param string $path the path within the site, '' for the home page
+     * @param Image|null $image the default image in the site's defaults
+     * @param string|null $title the page's main heading, when it's known
      */
     public function __construct(
         private readonly Site $site,
         private readonly string $url,
         private readonly string $path,
-        private readonly Lookups $lookups,
+        private readonly ?Image $image,
+        private readonly ?string $title = null,
     ) {
     }
 
@@ -49,6 +54,7 @@ final class PageSubject implements Subject
     public function value(string $path): string|int|float|bool|Stringable|null
     {
         return match ($path) {
+            'title' => $this->title,
             'url' => $this->url,
             'uri' => $this->path,
             default => null,
@@ -63,12 +69,7 @@ final class PageSubject implements Subject
     /** Only a default image chosen in the site's defaults ("asset:{uid}"). */
     public function image(string $ref): ?Image
     {
-        if (!str_starts_with($ref, Defaults::IMAGE_REF_ASSET)) {
-            return null;
-        }
-        $asset = AssetImages::find(substr($ref, strlen(Defaults::IMAGE_REF_ASSET)), (int)$this->site->id, $this->lookups);
-
-        return $asset !== null ? AssetImages::image($asset, $this->site, $this->lookups) : null;
+        return str_starts_with($ref, Defaults::IMAGE_REF_ASSET) ? $this->image : null;
     }
 
     public function localizations(): array

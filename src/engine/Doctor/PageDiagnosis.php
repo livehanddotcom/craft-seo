@@ -34,9 +34,13 @@ final class PageDiagnosis
      * @param list<string>|null $links set to the page's links to its own site
      *     (see BodyFacts), for LinkDiagnosis; empty when the page wasn't read
      * @param-out list<string> $links
+     * @param bool $isHiddenByCms the CMS's own setting sends noindex with every
+     *     response: one cause, which Crawl\SearchBlocks reports for the whole site
+     * @param bool $hasOwnTags a page the CMS has no entry for: its template may
+     *     well set a title and other tags itself, so they needn't be the plugin's
      * @return list<Finding>
      */
-    public static function run(FetchResult $fetch, string $intendedHead, ?array &$links = null): array
+    public static function run(FetchResult $fetch, string $intendedHead, ?array &$links = null, bool $isHiddenByCms = false, bool $hasOwnTags = false): array
     {
         $links = [];
         $url = $fetch->requestedUrl();
@@ -69,16 +73,16 @@ final class PageDiagnosis
         $intended = HeadTags::parse('<html><head>' . $intendedHead . '</head><body></body></html>');
         $pageUrl = $final->url;
 
-        $headerRules = HeadTags::headerRobotsRules($final->headerValues('x-robots-tag'));
-        if (!HeadTags::blocksIndexing($intended->robotsRules())
-            && HeadTags::blocksIndexing([...$served->robotsRules(), ...$headerRules])) {
-            $findings[] = Finding::of('live.noindex-added', [
-                'url' => $pageUrl,
-                'source' => HeadTags::blocksIndexing($headerRules) ? 'header' : 'tag',
-            ]);
+        $inHeader = HeadTags::blocksIndexing(HeadTags::headerRobotsRules($final->headerValues('x-robots-tag'))) && !$isHiddenByCms;
+        if (!HeadTags::blocksIndexing($intended->robotsRules()) && ($inHeader || HeadTags::blocksIndexing($served->robotsRules()))) {
+            $findings[] = Finding::of('live.noindex-added', ['url' => $pageUrl, 'source' => $inHeader ? 'header' : 'tag']);
         }
 
-        array_push($findings, ...self::compareTags($intended, $served, $pageUrl));
+        foreach (self::compareTags($intended, $served, $pageUrl) as $finding) {
+            if (!$hasOwnTags || $finding->id !== 'live.tags-differ') {
+                $findings[] = $finding;
+            }
+        }
 
         $titles = count($served->get('title'));
         if ($titles > 1) {

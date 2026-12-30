@@ -10,18 +10,24 @@ use craft\base\ElementInterface;
 use craft\base\NestedElementInterface;
 use craft\base\Model;
 use craft\base\Plugin as BasePlugin;
+use craft\controllers\PluginsController;
+use craft\controllers\pluginstore\InstallController;
 use craft\controllers\TemplatesController;
 use craft\elements\Asset;
 use craft\events\DefineHtmlEvent;
 use craft\events\DeleteElementEvent;
 use craft\events\ElementEvent;
 use craft\events\ExceptionEvent;
+use craft\events\PluginEvent;
 use craft\events\RegisterComponentTypesEvent;
 use craft\events\RegisterCpNavItemsEvent;
 use craft\events\RegisterUrlRulesEvent;
 use craft\events\RegisterUserPermissionsEvent;
 use craft\events\TemplateEvent;
 use craft\helpers\ElementHelper;
+use craft\helpers\Html;
+use craft\helpers\ProjectConfig as ProjectConfigHelper;
+use craft\helpers\UrlHelper;
 use craft\queue\jobs\FindAndReplace;
 use craft\services\Categories;
 use craft\services\Dashboard;
@@ -29,6 +35,7 @@ use craft\services\Elements;
 use craft\services\Entries;
 use craft\services\Fields;
 use craft\services\Gc;
+use craft\services\Plugins;
 use craft\services\UserPermissions;
 use craft\web\ErrorHandler;
 use craft\web\Response;
@@ -184,6 +191,79 @@ class Plugin extends BasePlugin
     /** Whether this request disabled or uninstalled the plugin. */
     private bool $isTurnedOff = false;
 
+    /**
+     * Changes some of the plugin's settings. Craft stores only the ones it's
+     * given, so the others that are stored go with them.
+     *
+     * @param array<string, mixed> $changes
+     */
+    public function changeSettings(array $changes): bool
+    {
+        $settings = $this->getSettings();
+        $changes = array_filter($changes, static fn(mixed $value, string $key): bool => $settings->$key !== $value, ARRAY_FILTER_USE_BOTH);
+        if ($changes === []) {
+            return true;
+        }
+        $stored = Craft::$app->getProjectConfig()->get(ProjectConfig::PATH_PLUGINS . '.' . $this->id . '.settings');
+        // Craft packs arrays with keys (xDefaultSites) for project config.
+        $stored = is_array($stored) ? ProjectConfigHelper::unpackAssociativeArrays($stored) : [];
+
+        return Craft::$app->getPlugins()->savePluginSettings($this, array_merge($stored, $changes));
+    }
+
+    /** Whether project config didn't know the plugin yet when it was installed. */
+    private bool $isNewInstall = false;
+
+    /**
+     * An install that follows project config (a deploy, a new copy of the
+     * site) keeps the settings written there. Asked before Craft adds the
+     * plugin: a site without YAML files would find it there afterwards.
+     */
+    protected function afterInstall(): void
+    {
+        parent::afterInstall();
+        $this->isNewInstall = FailSafe::run('looking for the settings of an earlier install', function(): bool {
+            $projectConfig = Craft::$app->getProjectConfig();
+
+            return !$projectConfig->getIsApplyingExternalChanges()
+                && $projectConfig->get(ProjectConfig::PATH_PLUGINS . '.' . $this->id, true) === null;
+        }, false);
+    }
+
+    /**
+     * Settings a new install starts with that an existing one doesn't get
+     * from an update. After the install: Craft writes the plugin's place in
+     * project config last, over anything saved during it.
+     */
+    private function startNewInstall(): void
+    {
+        if ($this->isNewInstall) {
+            $this->changeSettings(['largeImagePreviews' => true]);
+        }
+    }
+
+    /**
+     * Shows someone who installed the plugin in the control panel the way to
+     * its setup. The Plugin Store's installer ends where a plugin redirects
+     * to; the plugin settings return to their list, with a message.
+     */
+    private function pointToSetup(): void
+    {
+        $controller = Craft::$app->controller;
+        if (!$this->getSetup()->shouldOffer()) {
+            return;
+        }
+        $url = UrlHelper::cpUrl('livehand/seo/setup');
+        if ($controller instanceof InstallController) {
+            Craft::$app->getResponse()->redirect($url);
+        } elseif ($controller instanceof PluginsController && !Craft::$app->getRequest()->getAcceptsJson()) {
+            $controller->on(Controller::EVENT_AFTER_ACTION, fn() => Craft::$app->getSession()->setSuccess(
+                Craft::t('livehand-seo', '{name} is installed.', ['name' => $this->productName()]),
+                ['details' => Html::a(Craft::t('livehand-seo', 'Set it up'), $url)],
+            ));
+        }
+    }
+
     public function init(): void
     {
         parent::init();
@@ -205,6 +285,12 @@ class Plugin extends BasePlugin
         }
         $this->registerMcpTools();
         $this->registerTurnOff();
+        Event::on(Plugins::class, Plugins::EVENT_AFTER_INSTALL_PLUGIN, function(PluginEvent $event): void {
+            if ($event->plugin === $this) {
+                FailSafe::run('the settings of a new install', fn() => $this->startNewInstall());
+                FailSafe::run('the way to the setup', fn() => $this->pointToSetup());
+            }
+        });
 
         // Request-dependent setup waits until Craft is fully initialized.
         Craft::$app->onInit(function(): void {
@@ -871,7 +957,8 @@ class Plugin extends BasePlugin
         $items = [];
         // First while there's something to set up, so the "LiveHand" landing page opens it.
         if ($this->isReadyForRequests() && $this->getSetup()->shouldOffer()) {
-            $items[self::NAV_SUBNAV_SETUP] = ['label' => Craft::t('livehand-seo', 'Set up'), 'url' => 'livehand/seo/setup'];
+            // Badged after the install, until it's been opened.
+            $items[self::NAV_SUBNAV_SETUP] = ['label' => Craft::t('livehand-seo', 'Set up'), 'url' => 'livehand/seo/setup', 'badgeCount' => $this->getSetup()->isNew() ? 1 : 0];
         }
         // Each area at a glance: what the "LiveHand" landing page opens once set up.
         $identity = $user->getIdentity();
@@ -1030,11 +1117,13 @@ class Plugin extends BasePlugin
             });
         }
 
-        if ($this->getSettings()->autoInjectHead) {
-            Event::on(View::class, View::EVENT_AFTER_RENDER_PAGE_TEMPLATE, function(TemplateEvent $event): void {
-                $output = $event->output;
-                $event->output = FailSafe::run('the SEO tags', fn() => $this->getDocuments()->injectIntoPage($output), $output);
-            });
-        }
+        $isInserting = $this->getSettings()->autoInjectHead;
+        Event::on(View::class, View::EVENT_AFTER_RENDER_PAGE_TEMPLATE, function(TemplateEvent $event) use ($isInserting): void {
+            $output = $event->output;
+            $documents = $this->getDocuments();
+            $event->output = FailSafe::run('the SEO tags', static fn() => $isInserting && !$documents->isHeadRendered()
+                ? $documents->injectIntoPage($output)
+                : $documents->namePage($output), $output);
+        });
     }
 }

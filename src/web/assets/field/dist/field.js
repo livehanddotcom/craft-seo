@@ -265,7 +265,7 @@
         message = t('Too long: Google will likely cut off the end');
         state = 'warning';
       } else {
-        message = t('Fits in Google results');
+        message = t('Should fit in Google’s results');
         state = 'ok';
       }
 

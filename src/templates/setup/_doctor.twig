@@ -25,7 +25,7 @@
         {{ csrfInput() }}
         {{ actionInput('livehand-seo/doctor/run') }}
         {{ redirectInput('livehand/seo/setup/doctor') }}
-        <button type="submit" class="btn{{ summary ? '' : ' submit' }}"{{ running ? ' disabled' }}>{{ (summary ? 'Run again' : 'Run the Doctor')|t('livehand-seo') }}</button>
+        <button type="submit" class="btn{{ summary ? '' : ' submit' }}"{{ running ? ' disabled' }}>{{ (summary ? 'Check again' : 'Check the live site')|t('livehand-seo') }}</button>
     </form>
 </div>
 

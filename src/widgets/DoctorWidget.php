@@ -46,7 +46,7 @@ class DoctorWidget extends Widget
         }
 
         $doctor = Plugin::getInstance()->getDoctor();
-        $report = $doctor->latest();
+        $report = $doctor->current();
 
         return Craft::$app->getView()->renderTemplate('livehand-seo/_widgets/doctor', [
             'report' => $report,

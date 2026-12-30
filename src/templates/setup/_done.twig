@@ -1,13 +1,87 @@
 {#
-    Setup → Done: what's set up and what's left, and a button that stops
-    the nav offering setup. Variables: steps, stepLabels.
+    Setup → Done: what the site has now, counted, what's still open, and a
+    button that stops the nav offering setup. Variables: steps, stepLabels,
+    and SetupController::doneVariables().
 #}
 {% set left = steps|filter(step => not step.done and not step.optional) %}
+{% set issues = 'livehand/seo/issues' %}
+{% set canSeeIssues = links.issues ?? false %}
 
-{% if left is empty %}
-    <p>{{ '{name} is set up. Every page now outputs its title, description, social tags and structured data, and the site serves a sitemap and robots.txt.'|t('livehand-seo', { name: livehandSeoProduct }) }}</p>
-{% else %}
-    <p>{{ 'Most of {name} works without any setup: every page outputs its tags, and the site serves a sitemap and robots.txt. These steps are still open:'|t('livehand-seo', { name: livehandSeoProduct }) }}</p>
+{% include 'livehand-seo/_search-access' with { note: access } only %}
+
+<p>{{ (left is empty
+    ? '{name} is set up. This is what the site has now:'
+    : 'Most of {name} works without any setup. This is what the site has now:')|t('livehand-seo', { name: livehandSeoProduct }) }}</p>
+
+<table class="data fullwidth lh-seo-setup-now" data-lh-seo-setup-now>
+    <tbody>
+        <tr>
+            <th scope="row">{{ 'Titles and social tags'|t('livehand-seo') }}</th>
+            <td>{{ 'On every page.'|t('livehand-seo') }}{% if hasStructuredData %} {{ 'So is structured data, which says what each page is.'|t('livehand-seo') }}{% endif %}</td>
+        </tr>
+        {% if pages %}
+            <tr data-lh-seo-setup-descriptions="{{ pages - withoutDescription }}/{{ pages }}">
+                <th scope="row">{{ 'Descriptions'|t('livehand-seo') }}</th>
+                <td>
+                    {{ 'On {count} of {total, plural, =1{1 page} other{# pages}}.'|t('livehand-seo', { count: pages - withoutDescription, total: pages }) }}
+                    {% if withoutDescription %}
+                        {{ 'For the others, search engines pick a text from the page.'|t('livehand-seo') }}
+                        {% if canSeeIssues %}<a href="{{ cpUrl(issues, { check: 'description.missing' }) }}">{{ 'See the pages without one'|t('livehand-seo') }}</a>{% endif %}
+                    {% endif %}
+                </td>
+            </tr>
+            <tr data-lh-seo-setup-images="{{ pages - withoutImage }}/{{ pages }}">
+                <th scope="row">{{ 'Pictures for sharing'|t('livehand-seo') }}</th>
+                <td>
+                    {{ 'On {count} of {total, plural, =1{1 page} other{# pages}}.'|t('livehand-seo', { count: pages - withoutImage, total: pages }) }}
+                    {% if withoutImage and canSeeIssues %}<a href="{{ cpUrl(issues, { check: 'social-image.missing' }) }}">{{ 'See the pages without one'|t('livehand-seo') }}</a>{% endif %}
+                </td>
+            </tr>
+        {% endif %}
+        <tr>
+            <th scope="row">{{ 'Identity'|t('livehand-seo') }}</th>
+            <td>
+                {% if gaps|length %}
+                    {% for gap in gaps %}
+                        {{ gap.text }} {% if links.identity ?? false %}<a href="{{ gap.url }}">{{ 'Add it under Identity'|t('livehand-seo') }}</a>{% endif %}
+                    {% endfor %}
+                {% elseif identity %}
+                    {{ 'Every page says it belongs to “{name}”.'|t('livehand-seo', { name: identity }) }}
+                {% else %}
+                    {{ 'None yet, so no page says who is behind the site.'|t('livehand-seo') }}
+                {% endif %}
+            </td>
+        </tr>
+        {% if hasSitemap or hasRobotsTxt %}
+            <tr>
+                <th scope="row">{{ 'For crawlers'|t('livehand-seo') }}</th>
+                <td>{{ (hasSitemap and hasRobotsTxt
+                    ? 'The site serves a sitemap and a robots.txt.'
+                    : (hasSitemap ? 'The site serves a sitemap.' : 'The site serves a robots.txt.'))|t('livehand-seo') }}</td>
+            </tr>
+        {% endif %}
+        {% if steps.doctor is defined %}
+            <tr data-lh-seo-setup-live="{{ doctor ? 'checked' : 'open' }}">
+                <th scope="row">{{ 'The live site'|t('livehand-seo') }}</th>
+                <td>
+                    {% if doctor %}
+                        {{ 'Checked {date}: {ok} OK, {problem} with problems, {broken} broken.'|t('livehand-seo', { date: doctor.dateFinished|datetime('short'), ok: doctor.ok, problem: doctor.problem, broken: doctor.broken }) }}
+                        {% if links.doctor ?? false %}<a href="{{ cpUrl('livehand/seo/doctor') }}">{{ 'See the report'|t('livehand-seo') }}</a>{% endif %}
+                    {% else %}
+                        {{ 'Not checked yet, so nothing here says that visitors and crawlers get all this.'|t('livehand-seo') }}
+                        <a href="{{ cpUrl('livehand/seo/setup/doctor') }}">{{ 'Check the live site'|t('livehand-seo') }}</a>
+                    {% endif %}
+                </td>
+            </tr>
+        {% endif %}
+    </tbody>
+</table>
+{% if isUpdating %}
+    <p class="light" data-lh-seo-setup-updating>{{ 'Pages are still being updated in the background. Reload this page in a moment for the final numbers.'|t('livehand-seo') }}</p>
+{% endif %}
+
+{% if left is not empty %}
+    <h2>{{ 'Still open'|t('livehand-seo') }}</h2>
     <ul class="lh-seo-setup-left" data-lh-seo-setup-left>
         {% for key, step in left %}
             <li><a href="{{ cpUrl('livehand/seo/setup/' ~ key) }}">{{ stepLabels[key] }}</a></li>
@@ -17,15 +91,35 @@
 
 <h2>{{ 'Next'|t('livehand-seo') }}</h2>
 <ul class="lh-seo-setup-next">
+    {% for question in questions %}
+        <li data-lh-seo-setup-question="{{ question.type }}">
+            <strong>{{ question.entryType.name|t('site') }}:</strong>
+            {{ question.text }}
+            <a href="{{ cpUrl(question.url) }}">{{ 'SEO defaults for “{type}”'|t('livehand-seo', { type: question.entryType.name|t('site') }) }}</a>
+        </li>
+    {% endfor %}
     {% if steps.field is defined and not steps.field.done %}
-        <li><a href="{{ cpUrl('livehand/seo/setup/field') }}">{{ 'Add the SEO field to your entry types'|t('livehand-seo') }}</a>{{ ', so editors can set a page’s own title, description and image.'|t('livehand-seo') }}</li>
+        <li>
+            <a href="{{ cpUrl('livehand/seo/setup/field') }}">{{ 'Add the SEO field to your entry types'|t('livehand-seo') }}</a>{{ ', so editors can set a page’s own title, description and image.'|t('livehand-seo') }}
+            {% if steps.field.progress.done %}{{ '{done} of {all} have it.'|t('livehand-seo', steps.field.progress) }}{% endif %}
+        </li>
     {% endif %}
     <li>{{ 'Each page’s edit screen shows what it outputs and what to fix, in the SEO field and the SEO issues box in the sidebar.'|t('livehand-seo') }}</li>
-    <li><a href="{{ cpUrl('livehand/seo/issues') }}">{{ 'SEO issues'|t('livehand-seo') }}</a>{{ ': what to fix across the site, most serious first.'|t('livehand-seo') }}</li>
-    <li><a href="{{ cpUrl('livehand/seo/bulk') }}">{{ 'Bulk SEO editor'|t('livehand-seo') }}</a>{{ ': titles and descriptions for many pages on one screen.'|t('livehand-seo') }}</li>
-    <li><a href="{{ cpUrl('livehand/seo/redirects') }}">{{ 'Redirects'|t('livehand-seo') }}</a>{{ ': old addresses, and the 404s worth redirecting.'|t('livehand-seo') }}</li>
+    {% if canSeeIssues %}
+        <li><a href="{{ cpUrl(issues) }}">{{ 'SEO issues'|t('livehand-seo') }}</a>{{ ': what to fix across the site, most serious first.'|t('livehand-seo') }}</li>
+    {% endif %}
+    {% if links.bulk ?? false %}
+        <li><a href="{{ cpUrl('livehand/seo/bulk') }}">{{ 'Bulk SEO editor'|t('livehand-seo') }}</a>{{ ': titles and descriptions for many pages on one screen.'|t('livehand-seo') }}</li>
+    {% endif %}
+    {% if links.redirects ?? false %}
+        <li><a href="{{ cpUrl('livehand/seo/redirects') }}">{{ 'Redirects'|t('livehand-seo') }}</a>{{ ': old addresses, and the 404s worth redirecting.'|t('livehand-seo') }}</li>
+    {% endif %}
 </ul>
 
 {% css %}
+.lh-seo-setup-now { margin: 0.5em 0 1em; }
+.lh-seo-setup-now th { width: 12em; }
+.lh-seo-setup-now :is(th, td) { vertical-align: top; }
 .lh-seo-setup-left, .lh-seo-setup-next { list-style: disc; margin: 0.5em 0 1.5em 1.5em; }
+.lh-seo-setup-next li { margin-bottom: 4px; }
 {% endcss %}

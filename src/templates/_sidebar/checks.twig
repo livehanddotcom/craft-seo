@@ -1,6 +1,7 @@
 {#
     The SEO checks box in a page's edit sidebar. The contents
     (_checks-summary.twig) are replaced after each autosave; see findings.js.
+    Variables: summary, hasField (the SEO field has the questions, too).
 #}
 {% do view.registerAssetBundle('livehand\\seo\\web\\assets\\findings\\FindingsAsset') %}
 <livehand-seo-checks>
@@ -9,6 +10,7 @@
         <div data-lh-seo-checks>
             {{- summary|raw -}}
         </div>
+        {% if not hasField %}{% include 'livehand-seo/_questions' only %}{% endif %}
         {# Read out only when the count changes after an autosave, not the whole box each time. #}
         <p class="visually-hidden" role="status" data-lh-seo-checks-status></p>
     </section>

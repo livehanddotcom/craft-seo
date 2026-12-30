@@ -13,6 +13,7 @@ SEO output is computed when content is saved, not on every page view. A page vie
 - [Setup](#setup)
 - [Overview](#overview)
 - [SEO defaults](#seo-defaults)
+  - [Large pictures in search results](#large-pictures-in-search-results)
 - [Sitemaps](#sitemaps)
   - [Videos](#videos)
   - [Google News](#google-news)
@@ -29,6 +30,7 @@ SEO output is computed when content is saved, not on every page view. A page vie
   - [Importing and exporting](#importing-and-exporting)
   - [Redirect checks](#redirect-checks)
 - [Crawlers and AI](#crawlers-and-ai)
+  - [When search engines are kept away](#when-search-engines-are-kept-away)
   - [When another robots.txt is served](#when-another-robotstxt-is-served)
   - [How well the AI features are backed](#how-well-the-ai-features-are-backed)
   - [Robots headers](#robots-headers)
@@ -96,13 +98,15 @@ After installing, the plugin works out the SEO tags of the pages you already hav
 After install, **LiveHand SEO → Set up** walks through the essentials, one step each, and links to the full screen for everything else:
 
 1. **Import**, if another SEO plugin's settings are found (SEOmatic, SEO by Ether or SEOMate; admins only). Comes first, so the steps after it start from what you already had.
-2. **Identity**: who the site belongs to (type, name, logo, profiles elsewhere), for the primary site's group.
-3. **Page titles and descriptions**: the title, description and social image field of each entry type with pages, with an example from a real entry that updates as you type.
+2. **Identity**: who the site belongs to (type, name, logo, profiles elsewhere), for the primary site's group. A local business also gives its address.
+3. **Page titles and descriptions**: the title, description and social image field of each entry type with pages, with an example from a real entry that updates as you type. If one of its fields fits, that field is filled in as a suggestion, with the reason, such as “Summary” is filled in on 26 of 30 pages. If the name of an entry type sounds like blog posts, events or another kind of page, the step asks about its content type. Nothing changes until you save.
 4. **Add the SEO field** (optional; admins only): the entry types with pages, and whether each has an SEO field. Ticked ones get the field on a new **SEO** tab, reusing an existing SEO field or creating one (handle `seo`, translated per site).
-5. **Crawlers & AI**: a preset for which AI crawlers may visit. Content-Signal and your own robots.txt rules are kept.
-6. **Run the Doctor**: checks the live site.
+5. **Crawlers & AI**: a preset for which AI crawlers may visit. Content-Signal and your own robots.txt rules are kept. Admins can also turn on [large pictures in search results](#large-pictures-in-search-results) and [IndexNow](#indexnow) here.
+6. **Check the live site**: runs [the Doctor](#the-doctor).
 
-Each step saves through the same settings as its full screen, so a site set up by hand, by an import or by a deploy counts as set up. **Set up** stays in the nav until the identity, defaults and crawler steps are done, or until you choose **Finish setup**; it's offered only where admin changes are allowed, and only to people who can change those settings. It opens again from its URL, `admin/livehand/seo/setup`, or from the link in the plugin settings.
+The last page counts what the site has now, such as how many pages have a description, and says what's still open.
+
+Each step saves through the same settings as its full screen, so a site set up by hand, by an import or by a deploy counts as set up. **Set up** stays in the nav until the identity, defaults and crawler steps are done, or until you choose **Finish setup**; it's offered only where admin changes are allowed, and only to people who can change those settings. It opens again from its URL, `admin/livehand/seo/setup`, or from the link in the plugin settings. After an install, **Set up** has a badge until you open it.
 
 Then:
 
@@ -112,15 +116,17 @@ Then:
 
 ## Overview
 
-**LiveHand SEO → Overview** shows each area at a glance, with a light (**OK**, **Needs attention**, **Broken**, **Info**) and a link to the screen with the details:
+**LiveHand SEO → Overview** shows each area at a glance, with a light (**OK**, **Could be better**, **Needs attention**, **Broken**, **Info**) and a link to the screen with the details:
 
 - **Live site check**: the Doctor's latest result.
-- **Page issues**: the kinds of issue the SEO checks found, by severity, with the most common ones.
+- **Page issues**: the kinds of issue the SEO checks found, by severity, with the most common ones, and what's missing in the identity.
 - **Redirects and 404s**: how many redirects were used this week, redirects that lead nowhere, loop or chain, and the addresses that returned "not found" this week.
 - **Crawlers**: search engine and AI crawler visits this week, fake crawlers caught, visitors sent by AI assistants, and crawler visits that got an error.
 - **Sitemaps and indexing**: pages listed in sitemaps, pages kept out of search on purpose, and the last IndexNow submission.
 - **The plugin** (admins): its version, whether Craft has seen an update, and any of its background jobs that failed this week.
 - **Set up**: steps left, while setup isn't finished.
+
+If the site's own settings keep search engines away, the overview says so above the cards. See [When search engines are kept away](#when-search-engines-are-kept-away).
 
 Each person sees only the cards for what they're allowed to see. Everything comes from data the plugin keeps on the site; the screen makes no outside requests (the update notice uses what Craft already fetched). Search performance (clicks, rankings, which pages Google has indexed) comes from Google Search Console, which the plugin doesn't connect to.
 
@@ -138,6 +144,12 @@ Each person sees only the cards for what they're allowed to see. Everything come
 - **One site's own values**: on a multi-site project, an entry type's (category group's, product type's, …) screen has a site menu. Choose **All sites** for the values every site gets, or one site to set its own titles, descriptions, social settings and search visibility on top of those, such as fixed words in that site's language. Blank fields use the values for all sites. Structured data is the same on every site. The defaults list says which types have a site's own values.
 - **Copy to other sites**: from a site's defaults, **Copy these defaults to other sites** copies the settings you tick to the sites you choose (sites in the same language are ticked; the site name and verification codes aren't). Each chosen site's other settings stay. Sites that already match aren't saved, and pages shared by several sites are updated once.
 - **Site verification** (per site): codes from Google Search Console, Bing Webmaster Tools, Pinterest, Facebook and Yandex. Paste the code or the whole `<meta>` tag the service gives you. The tag is added to the site's home page only, which is where the services look.
+
+### Large pictures in search results
+
+With **Large pictures in search results** on in the plugin settings, every page that isn't hidden from search engines tells them that they may show a large picture with its result (`max-image-preview:large`). Google Discover needs this, or AMP, for its large cards.
+
+It's on for new installs. An update from an older version leaves it off, so turn it on there yourself.
 
 ## Sitemaps
 
@@ -175,7 +187,7 @@ Event::on(Sitemaps::class, Sitemaps::EVENT_REGISTER_URLS, function(RegisterSitem
 
 IndexNow tells Bing, Yandex, Seznam, Naver and other participating search engines when pages are added, changed or deleted, so they recrawl them within minutes instead of waiting for the sitemap. Bing's index also feeds Copilot and ChatGPT search.
 
-Set an **IndexNow key** in the plugin settings: any 8 to 128 letters, digits and dashes (the field suggests one), or an environment variable such as `$INDEXNOW_KEY`. The key isn't secret: each site serves it at `/{key}.txt`, in its own folder (`/de/{key}.txt` for a site at `/de/`), where the search engines check it.
+Turn it on in the [setup](#setup), which makes the key it needs. Or set an **IndexNow key** in the plugin settings yourself: any 8 to 128 letters, digits and dashes (the field suggests one), or an environment variable such as `$INDEXNOW_KEY`. The key isn't secret: each site serves it at `/{key}.txt`, in its own folder (`/de/{key}.txt` for a site at `/de/`), where the search engines check it.
 
 What's sent, in production only:
 
@@ -222,17 +234,17 @@ Every page is checked whenever its SEO is worked out (on save, and in the backgr
 - **Titles and descriptions**: missing, the same as on another page in the site, or wider than search results show. Width is estimated in pixels, so `WWW` counts for more than `iii`.
 - **Indexing**: pages hidden from search engines, pages whose canonical URL points elsewhere, and `nosnippet` (or `max-snippet: 0`), which keeps a page out of snippets and AI answers.
 - **Canonical URLs**: a canonical URL on the site's own addresses that leads nowhere (no page, gone, or redirects that go nowhere), or that redirects, so it should name the address it ends at. It's followed the way the redirect checks follow addresses, so routes, templates and files count. Canonical URLs on other domains aren't checked.
-- **Structured data**: properties Google requires for a rich result, and values in the wrong format.
+- **Structured data**: properties Google requires for a rich result, and values in the wrong format. What the site's identity lacks, such as the address of a local business, is on every page. So it isn't counted page by page: the overview and the top of the SEO issues screen say it once.
 - **Social image**: missing, too small for a large share card, or a shape that will be cropped.
 - **Alt text**: images in the page's fields (assets in Assets, Matrix, Neo and Content Block fields, and images in rich text) with no alt text. In rich text an empty `alt=""` counts as missing too, because Craft's HTML cleanup adds it to every image that has none. When an image's volume has no **Alternative Text** field in its layout, the issue says so, so you know to add it.
 
 Search checks skip pages that aren't meant to be found (hidden, or canonical to another URL); the social image is checked on every page. Same-title and same-description checks only compare indexable pages in the same site, ignoring case and spacing. Checks that depend on other pages (same titles and descriptions, canonical URLs) follow those pages: on the SEO issues screen they're refreshed as soon as a page or a redirect changes.
 
-Each finding says how serious it is (**Broken**, **Problem**, **Could be better**, **Note**), why it matters, and what it rests on: **Documented** (a search engine or platform says so in its documentation, linked as the source) or **Rule of thumb** (sound practice, but the threshold is an estimate, like the width at which a title is cut).
+Each finding says how serious it is (**Broken**, **Problem**, **Could be better**, **Note**), why it matters, and what it rests on: **Documented** (a search engine or platform says so in its documentation, linked as the source) or **Rule of thumb** (sound practice, but the threshold is an estimate, like the width at which a title is cut). If the defaults take a description or a social image from a field that's empty on a page, the finding names that field.
 
-- **In the SEO field**: each entry lists what the checks find on it as it is now, draft changes included, and the list refreshes after each autosave.
-- **In the sidebar**: an **SEO issues** box on each page's edit screen counts what was found and names the most serious few; **Show details** jumps to the full list in the SEO field. Where the entry type has no SEO field, the box shows the full list itself. It refreshes after each autosave too.
-- **LiveHand SEO → SEO issues**: every issue across the site, most serious first, with how many pages have it. Click one to list those pages, with a link to edit each. Filter by site.
+- **In the SEO field**: each entry lists what the checks find on it as it is now, draft changes included, and the list refreshes after each autosave. Under it are three questions to ask yourself before you publish. No check can answer them, and nothing about them is saved.
+- **In the sidebar**: an **SEO issues** box on each page's edit screen counts what was found and names the most serious few; **Show details** jumps to the full list in the SEO field. Where the entry type has no SEO field, the box shows the full list and the questions itself. It refreshes after each autosave too.
+- **LiveHand SEO → SEO issues**: every issue across the site, most serious first, with how many pages have it. Click one to list those pages, with a link to edit each. Filter by site. If pages have no description or social image, and their entry type has a field that does, the issue offers that field: one click uses it for every page of the type. This changes the SEO defaults, so it takes the permission to edit those, and a site where admin changes are allowed.
 
 ## Bulk SEO editor
 
@@ -250,9 +262,9 @@ The editor lists the pages LiveHand SEO has tags for: live pages with a URL. It 
 
 ## The Doctor
 
-The [SEO checks](#seo-checks) look at what the plugin outputs. **LiveHand SEO → Doctor** checks what the site actually serves: it fetches the live pages over HTTP, the way a crawler does, and compares them with what the plugin outputs. That catches what no setting can show, such as a template without `{{ seo.head }}`, a static cache or CDN serving an old copy, a theme adding its own title or canonical tag, or a server rule adding `noindex`.
+The [SEO checks](#seo-checks) look at what the plugin outputs. **LiveHand SEO → Doctor** checks what the site actually serves: it fetches the live pages over HTTP, the way a crawler does, and compares them with what the plugin outputs. That catches what no setting can show, such as a template without `{{ seo.head }}`, a static cache or CDN serving an old copy, a theme adding its own title or canonical tag, or a server rule adding `noindex`. The report starts with whether the site's own settings [keep search engines away](#when-search-engines-are-kept-away).
 
-Per site it fetches the homepage and the most recently updated page of each section, category group, product type and other page type (templates usually differ by those; 10 pages per site at most), plus `sitemap.xml` and its first file, `llms.txt`, and the site files it has (ads.txt, app-ads.txt, security.txt, humans.txt). Per host it fetches `robots.txt` and the `http://` address of an `https://` site. Each page is checked for:
+Per site it fetches the homepage, also if it's only a template, and the most recently updated page of each section, category group, product type and other page type (templates usually differ by those; 10 pages per site at most), plus `sitemap.xml` and its first file, `llms.txt`, and the site files it has (ads.txt, app-ads.txt, security.txt, humans.txt). Per host it fetches `robots.txt` and the `http://` address of an `https://` site. Each page is checked for:
 
 - **Loading**: errors, no answer, redirect loops, and the page's own address redirecting (often a base URL with the wrong scheme or `www`).
 - **The plugin's tags**: none of them in the page (broken), some different (an old cached copy, or the template's own), a second `<title>`, or a second canonical, description, robots or Open Graph tag with a different value.
@@ -266,7 +278,7 @@ It also follows the site's redirects (exact ones, up to 30 per site, the most us
 
 `robots.txt` must load (Google stops crawling a site whose robots.txt returns a server error) and be the plugin's, not a file in the web root or a cached copy. Sitemaps must load, be valid UTF-8 XML, and be the plugin's. `llms.txt` must load and be the plugin's too; few AI tools read it, so a problem with it is never marked broken. Each site file must load and be the one entered under **Site files**, not a file in the web root or a cached copy. Then the file actually served is read: a `security.txt` past its `Expires` date, or without one, is a problem, and one that expires within 30 days is flagged too; so are `ads.txt` and `app-ads.txt` lines ad buyers would skip. These files aren't about search, so they're never marked broken. A site on `http://` is flagged, and so is an `https://` site whose `http://` address serves the page instead of redirecting.
 
-Each URL gets a light (**OK**, **Problem**, **Broken**), and each finding says why it matters and links its source, as the SEO checks do. Click **Run the Doctor** to run it in the queue; the screen updates when it's done. The last 10 reports are kept.
+Each URL gets a light (**OK**, **Problem**, **Broken**), and each finding says why it matters and links its source, as the SEO checks do. Click **Run the Doctor** to run it in the queue; the screen updates when it's done. The last 10 reports are kept. If you copy the database to another server, its reports go along. They aren't shown there as that copy's own, and a new check is due.
 
 When the latest check finds something broken, the **LiveHand SEO** item in the main nav and its **Doctor** link show how many URLs are broken, on every screen of the control panel, for everyone who can view SEO issues. The **Doctor** dashboard widget shows the latest result, with what's broken first.
 
@@ -403,6 +415,20 @@ One of the names, Google's `Google-Extended`, also covers the answers in the Gem
 
 Outside production, robots.txt blocks every crawler and every page is `noindex` (**Block search engines outside production** in the plugin settings). Production is a `CRAFT_ENVIRONMENT` of `production`, `prod` or `live`; set `productionEnvironments` in `config/livehand-seo.php` for other names. With no `CRAFT_ENVIRONMENT` set, the site counts as production, so set one on staging sites. If your site already has its own robots.txt, turn off **robots.txt** in the plugin settings.
 
+### When search engines are kept away
+
+A site can be hidden from search engines by a single setting, often one that was meant for the test copy. If the site's own settings do that, the **Overview**, the **Doctor** and **Crawlers & AI** say so first, with each cause and how to change it:
+
+- The environment isn't production, so every page is `noindex` and robots.txt blocks every crawler.
+- Craft's own `disallowRobots` setting is on (`CRAFT_DISALLOW_ROBOTS`). It adds `noindex` to everything the site sends.
+- The [robots headers](#robots-headers) hide the home page.
+- **Hide from search engines** is on in the SEO defaults of a site.
+- robots.txt keeps Google or Bing from the home page, by rules you added or by a file in the web root.
+
+On the public site this counts as **Broken**. On a test copy it's as it should be, so it's only a note, with what the public site needs. It's also only a note if just some of the sites are hidden, or if only Bing is kept away.
+
+The plugin can't see in the settings what a web server, CDN or firewall does. The Doctor finds that, because it fetches the pages.
+
 ### When another robots.txt is served
 
 Web servers serve a file before they ask Craft, so a `robots.txt` in the web root replaces the plugin's. Delete it.
@@ -417,7 +443,7 @@ The Doctor finds both.
 
 ### How well the AI features are backed
 
-AI search is new and changes fast, and some of what the plugin offers for it is a bet on where it's going. Each AI feature's screen says how well it's backed, and this table is reviewed before each release (last reviewed 2026-12-23). Features move between levels, or are removed, as the evidence changes.
+AI search is new and changes fast, and some of what the plugin offers for it is a bet on where it's going. Each AI feature's screen says how well it's backed, and this table is reviewed before each release (last reviewed 2026-12-30). Features move between levels, or are removed, as the evidence changes.
 
 | Feature | Evidence | Why |
 |---|---|---|
@@ -763,7 +789,7 @@ Tags are inserted before `</head>` automatically. To place them yourself, turn o
 
 `livehandSeo` is the same variable (`{{ livehandSeo.head }}`). While SEO by Ether is installed, only `livehandSeo` is there: Ether reads a `seo` variable in its own templates, so the plugin leaves that name to Ether until you remove it.
 
-Pages with no element behind them (a template Craft routes to directly, or a custom route) get the site's tags. A title, description or canonical the template outputs itself is kept.
+Pages with no element behind them (a template Craft routes to directly, or a custom route) get the site's tags. A title, description or canonical the template outputs itself is kept. If the template has no title of its own, the page's main heading (`<h1>`) goes into the site's title template, also if you place the tags with `{{ seo.head }}`. The home page is named after the site.
 
 ### Setting tags from a template
 
@@ -822,7 +848,7 @@ Craft 5.12 and later include an MCP server, so AI agents (Claude, Cursor, ChatGP
 | Tool | What it answers | Needs |
 |---|---|---|
 | `livehand_seo_page` | A page's SEO tags as served (title, description, canonical, robots, hreflang, Open Graph, X card, structured data), the issues found on it, its Markdown version if it has one, and its edit link. By URL, path or element ID. | Nothing more for live pages by address; by element ID, permission to view that element |
-| `livehand_seo_issues` | Every SEO issue with how many pages have it, or the pages with one issue. By site and section. | **View SEO issues** |
+| `livehand_seo_issues` | Every SEO issue with how many pages have it, and what the site's identity lacks; or the pages with one issue. By site and section. | **View SEO issues** |
 | `livehand_seo_doctor` | The Doctor's latest check of the live site: what's broken or has a problem, URL by URL. | **View SEO issues** |
 | `livehand_seo_redirect_check` | What happens at an address: the redirect that answers it and every step of a chain, a loop, a page, or a 404 (with its request count and pages it could redirect to). | **Manage redirects** |
 | `livehand_seo_not_found` | The most requested 404s, with suggested pages. | **Manage redirects** |

@@ -122,7 +122,7 @@ class SeoTools
             'markdownUrl' => $element !== null && $markdown->isServing() && $markdown->hasMarkdown($element) && $element->getUrl() !== null
                 ? Markdown::markdownUrl((string)$element->getUrl())
                 : null,
-            'note' => $element === null ? 'No entry, category or product lives at this address, so these are the site’s defaults for a page without one (a template or route).' : null,
+            'note' => $element === null ? 'No entry, category or product lives at this address, so these are the site’s defaults for a page without one (a template or route). On the page itself, its main heading (h1) goes into the title.' : null,
         ];
     }
 
@@ -139,7 +139,7 @@ class SeoTools
      */
     #[McpTool(
         name: 'livehand_seo_issues',
-        description: 'Lists SEO issues LiveHand SEO found on the site’s pages (missing or duplicate titles and descriptions, noindex, broken canonicals, structured data problems…) with how many pages have each, most serious first, or the pages with one issue. Filter by site and section.',
+        description: 'Lists SEO issues LiveHand SEO found on the site’s pages (missing or duplicate titles and descriptions, noindex, broken canonicals, structured data problems…) with how many pages have each, most serious first, and what the site’s identity lacks, which is on every page and fixed once; or the pages with one issue. Filter by site and section.',
         annotations: new ToolAnnotations(readOnlyHint: true),
     )]
     #[RequiresPermission(Plugin::PERMISSION_ISSUES)]
@@ -181,6 +181,8 @@ class SeoTools
                 'section' => $section,
                 'checkedPages' => $findings->checkedCount($siteId),
                 'issues' => $issues,
+                // On every page, and fixed once (LiveHand → Identity).
+                'identity' => array_column($plugin->getIdentity()->gaps($siteId), 'text'),
             ];
         }
 
@@ -415,9 +417,9 @@ class SeoTools
     {
         $this->requireFeature(Feature::Doctor);
         $doctor = Plugin::getInstance()->getDoctor();
-        $report = $doctor->latest();
+        $report = $doctor->current();
         if ($report === null) {
-            return ['checked' => false, 'running' => $doctor->isRunning(), 'note' => 'The Doctor hasn’t checked the site yet. Run it from ' . Plugin::getInstance()->productName() . ' → Doctor, or with `php craft livehand-seo/doctor`.'];
+            return ['checked' => false, 'running' => $doctor->isRunning(), 'note' => 'The Doctor hasn’t checked this copy of the site yet. Run it from ' . Plugin::getInstance()->productName() . ' → Doctor, or with `php craft livehand-seo/doctor`.'];
         }
         $urls = [];
         foreach ($report['sites'] ?? [] as $siteReport) {

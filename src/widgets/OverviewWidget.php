@@ -5,6 +5,7 @@ namespace livehand\seo\widgets;
 use Craft;
 use craft\base\Widget;
 use craft\web\View;
+use livehand\seo\helpers\SearchAccess;
 use livehand\seo\Plugin;
 use livehand\seo\services\Overview;
 
@@ -61,10 +62,12 @@ class OverviewWidget extends Widget
             return Craft::t('livehand-seo', 'You don’t have permission to see the SEO overview.');
         }
         $cards = Plugin::getInstance()->getOverview()->cards($user);
+        $access = SearchAccess::note();
 
         return Craft::$app->getView()->renderTemplate('livehand-seo/_widgets/overview', [
             'cards' => $cards,
-            'summary' => Overview::summary($cards),
+            'access' => $access,
+            'summary' => Overview::summary($cards, $access),
         ], View::TEMPLATE_MODE_CP);
     }
 }

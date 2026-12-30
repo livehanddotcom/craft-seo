@@ -12,6 +12,7 @@ use livehand\seo\engine\Crawl\RobotsHeaderRule;
 use livehand\seo\engine\Crawl\RobotsHeaderRules;
 use livehand\seo\engine\Crawl\RobotsTxtLinter;
 use livehand\seo\Feature;
+use livehand\seo\helpers\SearchAccess;
 use livehand\seo\Plugin;
 use livehand\seo\services\Crawl;
 use yii\web\ForbiddenHttpException;
@@ -78,8 +79,8 @@ class CrawlController extends Controller
             'physicalIssues' => $physical !== null ? RobotsTxtLinter::lint($physical) : [],
             'hasTemplate' => $crawl->hasRobotsTemplate(),
             'enabled' => $plugin->getSettings()->robotsTxtEnabled,
+            'searchAccess' => SearchAccess::note(),
             'blocksEverything' => $crawl->blocksEverything(),
-            'environment' => Craft::$app->env,
             'registryVersion' => BotRegistry::VERSION,
             'robotsHeadersAvailable' => $plugin->hasFeature(Feature::XRobotsTagRules),
             'readOnly' => !Craft::$app->getConfig()->getGeneral()->allowAdminChanges,
