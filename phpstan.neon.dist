@@ -4,6 +4,7 @@ parameters:
         - phpstan/craft-request.stub
     scanFiles:
         - phpstan/feed-me.php
+        - phpstan/html-field.php
     paths:
         - src
         - database/migrations
