@@ -4,7 +4,6 @@ namespace livehand\seo\jobs;
 
 use craft\queue\BaseJob;
 use livehand\seo\helpers\Jobs;
-use livehand\seo\Plugin;
 use yii\queue\RetryableJobInterface;
 
 /**
@@ -16,7 +15,7 @@ class VerifyBots extends BaseJob implements RetryableJobInterface
 {
     public function execute($queue): void
     {
-        $checks = Plugin::getInstance()->getBotVerification();
+        $checks = Jobs::plugin()->getBotVerification();
         if ($checks->run()) {
             $checks->queueJob(60);
         }

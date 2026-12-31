@@ -1,9 +1,10 @@
 {#
     LiveHand → SEO issues → one issue: why it matters, and the pages with
-    it, each with an edit link and its specifics. Variables: check
-    (presented), pages, total, page, pageCount, site, sites, suggestions
-    (fields that fix a whole entry type), canUseField, canEditDefaults,
-    bulkUrl (the bulk SEO editor filtered to this issue, or null).
+    it. Variables: check (presented), pages, total, page, pageCount,
+    withoutEntry (those without an entry, on the first page), site, sites,
+    suggestions (fields that fix a whole entry type), canUseField,
+    canEditDefaults, bulkUrl (the bulk SEO editor filtered to this issue,
+    or null).
 #}
 {% extends 'livehand-seo/issues/_layout' %}
 
@@ -59,29 +60,16 @@
         <p><a class="btn" href="{{ bulkUrl }}">{{ 'Fix in the bulk editor'|t('livehand-seo') }}</a></p>
     {% endif %}
 
+    {% set showSites = sites|length > 1 and not site %}
+    {% if withoutEntry|length %}
+        <section data-lh-seo-issue-without-entry aria-labelledby="lh-seo-issue-without-entry">
+            <h2 id="lh-seo-issue-without-entry">{{ 'Pages without an entry'|t('livehand-seo') }}</h2>
+            {% include 'livehand-seo/issues/_pages' with { rows: withoutEntry, showSites: showSites } only %}
+        </section>
+        {% if pages|length %}<h2>{{ 'Other pages'|t('livehand-seo') }}</h2>{% endif %}
+    {% endif %}
     {% if pages|length %}
-        {% set showDetails = pages|filter(p => p.detail ?? false)|length > 0 %}
-        <table class="data fullwidth lh-seo-issues-table">
-            <thead>
-                <tr>
-                    <th scope="col">{{ 'Page'|t('livehand-seo') }}</th>
-                    {% if sites|length > 1 and not site %}<th scope="col">{{ 'Site'|t('livehand-seo') }}</th>{% endif %}
-                    {% if showDetails %}<th scope="col">{{ 'Details'|t('livehand-seo') }}</th>{% endif %}
-                </tr>
-            </thead>
-            <tbody>
-                {% for p in pages %}
-                    <tr>
-                        <th scope="row">
-                            {% if p.editUrl %}<a href="{{ p.editUrl }}">{{ p.title }}</a>{% else %}{{ p.title }}{% endif %}
-                            {% if p.uri is not null %}<div class="light smalltext"><code>/{{ p.uri == '__home__' ? '' : p.uri }}</code></div>{% endif %}
-                        </th>
-                        {% if sites|length > 1 and not site %}<td>{{ p.site ? p.site.name|t('site') }}</td>{% endif %}
-                        {% if showDetails %}<td>{{ p.detail }}</td>{% endif %}
-                    </tr>
-                {% endfor %}
-            </tbody>
-        </table>
+        {% include 'livehand-seo/issues/_pages' with { rows: pages, showSites: showSites } only %}
 
         {% if pageCount > 1 %}
             <nav class="flex lh-seo-pagination" aria-label="{{ 'Pages'|t('livehand-seo') }}">
@@ -90,7 +78,7 @@
                 {% if page < pageCount %}<a class="btn" href="{{ url('livehand/seo/issues', baseParams|merge({ page: page + 1 })|filter(v => v is not null)) }}">{{ 'Next'|t('livehand-seo') }}</a>{% endif %}
             </nav>
         {% endif %}
-    {% else %}
+    {% elseif not withoutEntry|length %}
         <p class="light">{{ 'No pages have this issue.'|t('livehand-seo') }}</p>
     {% endif %}
 {% endblock %}

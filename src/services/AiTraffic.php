@@ -18,10 +18,14 @@ use livehand\seo\engine\Crawl\BotAccess;
 use livehand\seo\engine\Crawl\BotPurpose;
 use livehand\seo\engine\Crawl\BotRegistry;
 use livehand\seo\engine\Crawl\BotVerifier;
+use livehand\seo\engine\Crawl\CrawlerSilence;
 use livehand\seo\engine\Import\Csv;
 use livehand\seo\engine\NotFound\CrawlerDetector;
 use livehand\seo\engine\Redirect\RedirectPath;
 use livehand\seo\Feature;
+use livehand\seo\helpers\Later;
+use livehand\seo\helpers\SearchAccess;
+use livehand\seo\helpers\SiteContexts;
 use livehand\seo\Plugin;
 use Throwable;
 use yii\base\Component;
@@ -92,7 +96,8 @@ class AiTraffic extends Component
             if ($bot !== null) {
                 // Self-declared bots that aren't in the registry aren't counted.
                 if ($bot !== CrawlerDetector::OTHER) {
-                    self::finishResponse();
+                    // The crawler or visitor never waits for the count's queries.
+                    Later::finishResponse();
                     $verdict = BotVerifier::UNCHECKED;
                     $verification = Plugin::getInstance()->getBotVerification();
                     $verification->pruneIfDue();
@@ -112,23 +117,12 @@ class AiTraffic extends Component
                 $utm = $request->getQueryParam('utm_source');
                 $source = AiReferrer::detect($request->getReferrer(), is_string($utm) ? $utm : null);
                 if ($source !== null) {
-                    self::finishResponse();
+                    Later::finishResponse();
                     $this->recordReferral($siteId, $source, $path);
                 }
             }
         } catch (Throwable $e) {
             Craft::warning('Couldn’t count AI traffic: ' . $e->getMessage(), __METHOD__);
-        }
-    }
-
-    /**
-     * Hands the response to the visitor before counting, under PHP-FPM:
-     * the crawler or visitor never waits for the count's queries.
-     */
-    private static function finishResponse(): void
-    {
-        if (function_exists('fastcgi_finish_request') && PHP_SAPI === 'fpm-fcgi') {
-            fastcgi_finish_request();
         }
     }
 
@@ -306,6 +300,50 @@ class AiTraffic extends Component
         })();
 
         return Csv::write(['date', 'site', 'type', 'name', 'operator', 'purpose', 'requested', 'status', 'checked', 'count'], $rows);
+    }
+
+    /**
+     * Whether something in front of the site may turn AI search crawlers
+     * away: how often Google came by lately, and which of them never did
+     * though robots.txt lets them in (see CrawlerSilence). Only said about
+     * the public site, while nothing here keeps search engines away.
+     *
+     * @param list<int> $siteIds those at one address, whose robots.txt counts; all sites if empty
+     * @return array{google: int, crawlers: list<string>}|null
+     */
+    public function silence(array $siteIds = []): ?array
+    {
+        if (!$this->isCounting() || !SiteContexts::isProduction() || SearchAccess::check() !== null) {
+            return null;
+        }
+        $today = new DateTime('today', new DateTimeZone(Craft::$app->getTimeZone()));
+        $hits = (new Query())->from(Table::BOT_HITS)->andFilterWhere(['siteId' => $siteIds]);
+        $first = self::storedDay((clone $hits)->min('[[day]]'));
+        if ($first === '') {
+            return null;
+        }
+        $isVerifying = Plugin::getInstance()->getBotVerification()->isEnabled();
+        $visits = [];
+        $rows = (clone $hits)
+            ->select(['bot', 'verdict', 'hits' => 'SUM([[hits]])'])
+            ->andWhere(['>=', 'day', (clone $today)->modify('-' . (CrawlerSilence::DAYS - 1) . ' days')->format('Y-m-d')])
+            ->andWhere(['not', ['verdict' => BotVerifier::FAKE]])
+            ->groupBy(['bot', 'verdict'])
+            ->all();
+        foreach ($rows as $row) {
+            // Anyone can call themselves Googlebot. Where crawlers are checked, only its real visits count here.
+            if ($row['bot'] !== 'Googlebot' || !$isVerifying || $row['verdict'] === BotVerifier::VERIFIED) {
+                $visits[(string)$row['bot']] = ($visits[(string)$row['bot']] ?? 0) + (int)$row['hits'];
+            }
+        }
+        $crawl = Plugin::getInstance()->getCrawl();
+        $site = $siteIds !== [] ? Craft::$app->getSites()->getSiteById($siteIds[0]) : null;
+
+        return CrawlerSilence::check(
+            $visits,
+            (int)(new DateTime($first, $today->getTimezone()))->diff($today)->days + 1,
+            BotAccess::check($crawl->servedRobotsTxt($site), $crawl->policy()),
+        );
     }
 
     /** A stored DATE column as Y-m-d (some drivers add a time). */

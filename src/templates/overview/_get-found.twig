@@ -1,0 +1,64 @@
+{#
+    What the site's owner does elsewhere to get found, marked as done by
+    hand: nothing here can see it. Variables: lists (GetFound::lists()).
+#}
+<section class="lh-seo-get-found" id="get-found" tabindex="-1" aria-labelledby="lh-seo-get-found">
+    <h2 id="lh-seo-get-found">{{ 'Get found'|t('livehand-seo') }}</h2>
+    <p>{{ 'You do this elsewhere, with an account of your own. Mark what’s done, or what this site doesn’t need.'|t('livehand-seo') }}</p>
+    {% for list in lists %}
+        {% set open = list.steps|filter(step => not step.isDone) %}
+        {% set done = list.steps|filter(step => step.isDone) %}
+        {# Both ask for the sitemaps; they're shown with the first that's still open. #}
+        {% set withSitemaps = open|keys|filter(key => key in ['google', 'bing'])|first %}
+        <div data-lh-seo-get-found="{{ list.host }}">
+            {% if lists|length > 1 %}<h3>{{ list.host }}</h3>{% endif %}
+            {% if open|length %}
+                <ul class="lh-seo-get-found__steps">
+                    {% for key, step in open %}
+                        <li data-lh-seo-get-found-step="{{ key }}">
+                            <p><strong>{{ step.name }}</strong></p>
+                            <p>{{ step.text }}</p>
+                            {% if key == withSitemaps and list.sitemaps|length %}
+                                <p>{{ '{count, plural, =1{The sitemap:} other{The sitemaps:}}'|t('livehand-seo', { count: list.sitemaps|length }) }}
+                                    {% for url in list.sitemaps|slice(0, 5) %}<code>{{ url }}</code>{% endfor %}
+                                    {% if list.sitemaps|length > 5 %}{{ 'And {count} more, all in robots.txt.'|t('livehand-seo', { count: list.sitemaps|length - 5 }) }}{% endif %}
+                                </p>
+                            {% endif %}
+                            <div class="lh-seo-get-found__actions">
+                                <a class="btn small" href="{{ step.url }}" target="_blank" rel="noopener">{{ step.link }}</a>
+                                {% if step.help != step.url %}<a href="{{ step.help }}" target="_blank" rel="noopener" aria-label="{{ 'How it works: {name}'|t('livehand-seo', { name: step.name }) }}">{{ 'How it works'|t('livehand-seo') }}</a>{% endif %}
+                                {{ _self.mark(list.host, key, true, 'Mark as done'|t('livehand-seo'), 'Mark as done: {name}'|t('livehand-seo', { name: step.name })) }}
+                            </div>
+                        </li>
+                    {% endfor %}
+                </ul>
+            {% endif %}
+            {% if done|length %}
+                <details class="lh-seo-get-found__done">
+                    <summary>{{ (open|length ? '{count} done' : 'All done')|t('livehand-seo', { count: done|length }) }}</summary>
+                    <ul>
+                        {% for key, step in done %}
+                            <li data-lh-seo-get-found-done="{{ key }}">
+                                {{ step.name }}
+                                {{ _self.mark(list.host, key, false, 'Not done yet'|t('livehand-seo'), 'Not done yet: {name}'|t('livehand-seo', { name: step.name })) }}
+                            </li>
+                        {% endfor %}
+                    </ul>
+                </details>
+            {% endif %}
+        </div>
+    {% endfor %}
+</section>
+{% include 'livehand-seo/_anchor' with { id: 'get-found' } only %}
+
+{% macro mark(host, step, isDone, label, fullLabel) %}
+    <form method="post">
+        {{ csrfInput() }}
+        {{ actionInput('livehand-seo/overview/mark') }}
+        {{ redirectInput('livehand/seo/overview#get-found') }}
+        {{ hiddenInput('host', host) }}
+        {{ hiddenInput('step', step) }}
+        {{ hiddenInput('done', isDone ? '1' : '') }}
+        <button type="submit" class="btn small" aria-label="{{ fullLabel }}">{{ label }}</button>
+    </form>
+{% endmacro %}

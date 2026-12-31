@@ -9,6 +9,7 @@ use livehand\seo\helpers\FindingText;
 use livehand\seo\helpers\SearchAccess;
 use livehand\seo\Plugin;
 use livehand\seo\services\Doctor;
+use livehand\seo\services\TemplatePages;
 use yii\web\ForbiddenHttpException;
 use yii\web\Response;
 
@@ -46,8 +47,7 @@ class DoctorController extends Controller
                         // Said at the top of the screen, as it is now.
                         $target['findings'] = array_map(static fn(array $finding): array => ['detail' => null] + $finding, $target['findings']);
                     }
-                    $element = isset($target['elementId']) ? Craft::$app->getElements()->getElementById((int)$target['elementId'], null, (int)$site['siteId']) : null;
-                    $target['editUrl'] = $element?->getCpEditUrl();
+                    $target['editUrl'] = self::editUrl($target, (int)$site['siteId']);
 
                     return $target;
                 }, $site['targets'] ?? []);
@@ -69,6 +69,23 @@ class DoctorController extends Controller
             'proxyNotes' => Plugin::getInstance()->hasFeature(\livehand\seo\Feature::VerifiedBotLog) && Plugin::getInstance()->getBotVerification()->isEnabled()
                 ? Plugin::getInstance()->getBotVerification()->proxyNotes() : [],
         ]);
+    }
+
+    /**
+     * Where a checked page is edited.
+     *
+     * @param array<string, mixed> $target
+     */
+    private static function editUrl(array $target, int $siteId): ?string
+    {
+        if (isset($target['elementId'])) {
+            return Craft::$app->getElements()->getElementById((int)$target['elementId'], null, $siteId)?->getCpEditUrl();
+        }
+        $page = isset($target['pageId']) && Craft::$app->getUser()->checkPermission(Plugin::PERMISSION_PAGES)
+            ? Plugin::getInstance()->getTemplatePages()->get((int)$target['pageId'])
+            : null;
+
+        return $page !== null ? TemplatePages::editUrl($page) : null;
     }
 
     public function actionRun(): ?Response

@@ -21,6 +21,9 @@ final class MainHeading
     /** More than this isn't a name for a page. */
     public const MAX_LENGTH = 200;
 
+    /** Nor is a heading with more HTML in it than this read: it's a drawing, or nobody closed it. */
+    private const MAX_HTML = 50_000;
+
     /** What to look for: a heading, or something that visitors don't read and that may have one in it. */
     private const NEXT = '~<!--|<(script|style|template|noscript|svg)\b|<h1(?=[\s>])~i';
 
@@ -53,7 +56,8 @@ final class MainHeading
                 return null;
             }
             $inside = $start + strlen($opening[0]);
-            $text = self::text(substr($html, $inside, max(0, $match[0][1] - $inside)));
+            $length = max(0, $match[0][1] - $inside);
+            $text = $length <= self::MAX_HTML ? self::text(substr($html, $inside, $length)) : '';
             if ($text !== '' && mb_strlen($text) <= self::MAX_LENGTH && mb_strtolower($text) !== mb_strtolower(trim($siteName))) {
                 return $text;
             }

@@ -1,0 +1,79 @@
+{#
+    A page without an entry: what it's called, and the values an entry has
+    in its SEO field. Variables: page, url, heading (what it's called
+    without a name), own (what its template sets itself), entry (what has
+    its address now), gone, input (the SEO inputs, see SeoField::form()).
+#}
+{% import '_includes/forms.twig' as forms %}
+
+{{ hiddenInput('pageId', page.id) }}
+<p>
+    <a href="{{ url }}" target="_blank" rel="noopener">{{ url }}</a>
+    {% if page.template %}<br><span class="light smalltext">{{ 'Template:'|t('livehand-seo') }} <code>{{ page.template }}</code></span>{% endif %}
+</p>
+
+{% if entry %}
+    <p class="warning has-icon" data-lh-seo-page-taken>
+        <span class="icon" aria-hidden="true"></span>
+        <span>{{ 'An entry has this address now. Visitors see that, and what’s entered here isn’t used.'|t('livehand-seo') }}{% if entry.editUrl %} <a href="{{ entry.editUrl }}">{{ 'Edit “{title}”'|t('livehand-seo', { title: entry.title }) }}</a>{% endif %}</span>
+    </p>
+{% elseif gone %}
+    <p class="warning has-icon" data-lh-seo-page-gone>
+        <span class="icon" aria-hidden="true"></span>
+        <span>{{ 'This page doesn’t seem to exist: its template is gone, or visitors get “Page not found” there. If that’s right, ignore it in the list.'|t('livehand-seo') }}</span>
+    </p>
+{% elseif page.isHiddenByTemplate() %}
+    <p class="warning has-icon" data-lh-seo-page-hidden>
+        <span class="icon" aria-hidden="true"></span>
+        <span>{{ 'Its template hides it from search engines, so it isn’t in the sitemap. That can’t be changed here.'|t('livehand-seo') }}</span>
+    </p>
+{% endif %}
+{% if own|length %}
+    <p class="notice has-icon" data-lh-seo-page-own>
+        <span class="icon" aria-hidden="true"></span>
+        <span>{{ 'Its template sets these itself, so what’s entered for them here isn’t used: {values}.'|t('livehand-seo', { values: own|join(', ') }) }}</span>
+    </p>
+{% endif %}
+
+{% if not page.isHome() %}
+    {{ forms.textField({
+        label: 'Name'|t('livehand-seo'),
+        instructions: 'Used in the page’s title, and in the breadcrumbs of the pages below it. Leave blank to use its main heading.'|t('livehand-seo'),
+        id: 'name',
+        name: 'name',
+        value: page.name,
+        placeholder: heading,
+        maxlength: 255,
+    }) }}
+{% endif %}
+
+{{ input|raw }}
+
+{% js %}
+    // The previews, the checks and "Why this value?" follow what's entered,
+    // as they do in an entry after each autosave.
+    (() => {
+        const field = document.querySelector('livehand-seo-field');
+        const form = field?.closest('form');
+        if (!form) return;
+        let timer;
+        let last = 0;
+        const refresh = async () => {
+            const request = ++last;
+            const data = new FormData(form);
+            ['action', 'redirect'].forEach((name) => data.delete(name));
+            try {
+                const response = await Craft.sendActionRequest('POST', 'livehand-seo/template-pages/preview', { data });
+                if (request === last) field.applyPreview(response.data.preview, response.data.why);
+            } catch {
+                // What's shown stays; the next change tries again.
+            }
+        };
+        const later = () => { clearTimeout(timer); timer = setTimeout(refresh, 600); };
+        form.addEventListener('input', later);
+        form.addEventListener('change', later);
+        // Choosing or removing a picture fires neither.
+        const picture = form.querySelector('.elementselect');
+        if (picture) new MutationObserver(later).observe(picture, { childList: true, subtree: true });
+    })();
+{% endjs %}

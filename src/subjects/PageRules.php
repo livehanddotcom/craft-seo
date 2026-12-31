@@ -17,12 +17,14 @@ final readonly class PageRules
     /**
      * @param array<string, mixed> $defaults the site's SEO defaults
      * @param Image|null $image the default image in those
+     * @param SitePages $pages the pages people have listed, with their own values
      */
     public function __construct(
         public SiteContext $context,
         public array $defaults,
         public ?Identity $identity,
         public ?Image $image,
+        public SitePages $pages = new SitePages(),
     ) {
     }
 }

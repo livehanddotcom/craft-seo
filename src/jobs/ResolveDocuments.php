@@ -4,7 +4,6 @@ namespace livehand\seo\jobs;
 
 use craft\queue\BaseJob;
 use livehand\seo\helpers\Jobs;
-use livehand\seo\Plugin;
 
 /**
  * Re-resolves and stores the SEO documents of pages that changed: every
@@ -19,7 +18,8 @@ class ResolveDocuments extends BaseJob
 
     public function execute($queue): void
     {
-        $documents = Plugin::getInstance()->getDocuments();
+        $plugin = Jobs::plugin();
+        $documents = $plugin->getDocuments();
         // From here on, a new change must queue a page again, even in this process.
         foreach ($this->pages as [$elementId, $siteId]) {
             $documents->markStarted((int)$elementId, (int)$siteId);
@@ -29,7 +29,7 @@ class ResolveDocuments extends BaseJob
         $documents->forgetResolvers(); // a long-running worker may hold stale defaults
         // Pages deleted since they were queued aren't found, and are skipped.
         // Saved pages: what changed is sent to IndexNow.
-        Plugin::getInstance()->getIndexNow()->collecting(
+        $plugin->getIndexNow()->collecting(
             function() use ($documents, $elementIds): void {
                 $documents->forgetWithoutUrl($elementIds);
                 $documents->resolveAndStoreMany($documents->findPages($this->pages));

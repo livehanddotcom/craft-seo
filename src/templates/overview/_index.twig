@@ -1,7 +1,8 @@
 {#
-    LiveHand → Overview: each area's state at a glance. Variables: cards
-    (Overview::cards()), access (SearchAccess::note()), summary, hasWidget,
-    canAddWidget.
+    LiveHand → Overview: what to do next, each area's state at a glance, and
+    what the owner does elsewhere. Variables: cards and next
+    (Overview::state()), access (SearchAccess::note()), summary, getFound
+    (GetFound::lists(), for those who may mark them), hasWidget, canAddWidget.
 #}
 {% extends '_layouts/cp' %}
 {% do view.registerAssetBundle('livehand\\seo\\web\\assets\\findings\\FindingsAsset') %}
@@ -31,6 +32,14 @@
         {{ summary.text }}
     </p>
 
+    {% if next %}
+        <section class="lh-seo-next" data-lh-seo-next="{{ next.kind }}" aria-labelledby="lh-seo-next">
+            <h2 id="lh-seo-next">{{ 'Next step'|t('livehand-seo') }}</h2>
+            <p><strong>{{ next.headline }}</strong>{% if next.text %} {{ next.text }}{% endif %}</p>
+            {% if next.link %}<a class="btn submit" href="{{ next.link.url }}">{{ next.link.label }}</a>{% endif %}
+        </section>
+    {% endif %}
+
     <div class="lh-seo-overview" data-lh-seo-overview>
         {% for card in cards %}
             <section class="lh-seo-overview-card" data-lh-seo-overview-card="{{ card.key }}" data-status="{{ card.status }}" aria-labelledby="lh-seo-overview-{{ card.key }}">
@@ -55,6 +64,10 @@
 
     {% if not cards|length %}
         <p class="light">{{ 'Nothing to show yet.'|t('livehand-seo') }}</p>
+    {% endif %}
+
+    {% if getFound|length %}
+        {% include 'livehand-seo/overview/_get-found' with { lists: getFound } only %}
     {% endif %}
 {% endblock %}
 

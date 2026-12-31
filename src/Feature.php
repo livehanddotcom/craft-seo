@@ -36,6 +36,7 @@ enum Feature: string
     case NotFoundLog = 'not-found-log';
     case RedirectChecks = 'redirect-checks';
     case BulkEditor = 'bulk-editor';
+    case TemplatePages = 'template-pages';
     case LocalChecks = 'local-checks';
     case Doctor = 'doctor';
     case BotAnalytics = 'bot-analytics';
@@ -43,6 +44,7 @@ enum Feature: string
     case Importers = 'importers';
     case CopySiteDefaults = 'copy-site-defaults';
     case SetupWizard = 'setup-wizard';
+    case GetFound = 'get-found';
     case WhiteLabel = 'white-label';
     case SettingsTransfer = 'settings-transfer';
 

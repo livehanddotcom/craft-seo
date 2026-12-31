@@ -39,6 +39,8 @@ abstract class Table
      * or a post date), and whether an IndexNow ping waits for them to go live.
      */
     public const SCHEDULE = '{{%livehandseo_schedule}}';
+    /** Pages without an entry: the ones people visited, listed or ignored, and their SEO values. */
+    public const TEMPLATE_PAGES = '{{%livehandseo_template_pages}}';
     /** Small facts about the stored pages, by name (see services\SiteState). */
     public const STATE = '{{%livehandseo_state}}';
 }

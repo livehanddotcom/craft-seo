@@ -5,6 +5,8 @@ namespace livehand\seo\helpers;
 use Craft;
 use craft\db\Query;
 use craft\queue\Queue as CraftQueue;
+use livehand\seo\Plugin;
+use RuntimeException;
 
 /**
  * The plugin's background jobs, when the plugin itself is being turned off.
@@ -17,6 +19,12 @@ final class Jobs
     public static function canRun(): bool
     {
         return Craft::$app->getPlugins()->getPlugin('livehand-seo') !== null;
+    }
+
+    /** The plugin, for a job that's about to run. It fails with a clear reason if the plugin isn't there. */
+    public static function plugin(): Plugin
+    {
+        return self::canRun() ? Plugin::getInstance() : throw new RuntimeException('LiveHand SEO is disabled. Retry this job once it’s enabled.');
     }
 
     /**
@@ -65,6 +73,27 @@ final class Jobs
         }
 
         return count($ids);
+    }
+
+    /**
+     * Which of these jobs Craft's queue still has as failed: not those
+     * somebody has retried or released since.
+     *
+     * @param list<string> $ids
+     * @return list<string>|null null when the queue can't be asked (Redis, SQS…)
+     */
+    public static function stillFailed(array $ids): ?array
+    {
+        $queue = Craft::$app->getQueue();
+        if (!$queue instanceof CraftQueue) {
+            return null;
+        }
+
+        return $ids === [] ? [] : array_map('strval', (new Query())
+            ->select(['id'])
+            ->from($queue->tableName)
+            ->where(['id' => $ids, 'fail' => true])
+            ->column($queue->db));
     }
 
     /** Whether a serialized job is one of the plugin's. */

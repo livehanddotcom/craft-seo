@@ -5,7 +5,6 @@ namespace livehand\seo\jobs;
 use craft\queue\BaseJob;
 use livehand\seo\engine\Video\VideoLink;
 use livehand\seo\helpers\Jobs;
-use livehand\seo\Plugin;
 use yii\queue\RetryableJobInterface;
 
 /**
@@ -26,7 +25,7 @@ class FetchVideos extends BaseJob implements RetryableJobInterface
                 $links[] = new VideoLink($video[0], $video[1], is_string($video[2] ?? null) ? $video[2] : null);
             }
         }
-        Plugin::getInstance()->getVideos()->fetch($links);
+        Jobs::plugin()->getVideos()->fetch($links);
     }
 
     public function getTtr(): int

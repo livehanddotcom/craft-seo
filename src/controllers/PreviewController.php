@@ -6,8 +6,8 @@ use Craft;
 use craft\base\Element;
 use craft\base\ElementInterface;
 use craft\web\Controller;
-use craft\web\View;
 use livehand\seo\helpers\ChecksSidebar;
+use livehand\seo\helpers\PreviewHtml;
 use livehand\seo\Plugin;
 use yii\web\BadRequestHttpException;
 use yii\web\ForbiddenHttpException;
@@ -58,29 +58,9 @@ class PreviewController extends Controller
         }
 
         $preview = Plugin::getInstance()->getDocuments()->preview($element);
-        $canEditDefaults = Craft::$app->getUser()->checkPermission(Plugin::PERMISSION_DEFAULTS);
-
-        $why = [];
-        foreach ($preview['trace'] as $key => $entries) {
-            $why[$key] = $this->getView()->renderTemplate('livehand-seo/_field/_why', [
-                'entries' => $entries,
-                'canEditDefaults' => $canEditDefaults,
-                'key' => $key,
-            ], View::TEMPLATE_MODE_CP);
-        }
-
-        $why['issues'] = $this->getView()->renderTemplate('livehand-seo/_field/_issues', [
-            'findings' => $preview['findings'],
-        ], View::TEMPLATE_MODE_CP);
-
+        $why = PreviewHtml::parts($preview);
         if ($preview['findings'] !== null) {
             $why['sidebar'] = ChecksSidebar::summary($element, $preview['findings']);
-        }
-
-        if ($preview['schema'] !== null) {
-            $why['schema'] = $this->getView()->renderTemplate('livehand-seo/_field/_schema', [
-                'schema' => $preview['schema'],
-            ], View::TEMPLATE_MODE_CP);
         }
 
         return $this->asJson(['preview' => $preview, 'why' => $why]);

@@ -1,0 +1,16 @@
+{#
+    The views of a list as tabs, each with how many it has.
+    Variables: views (list of {label, url, count, selected}), class (one
+    of the screen's own, optional).
+#}
+<nav class="lh-seo-views{{ class ?? false ? ' ' ~ class }}" aria-label="{{ 'Views'|t('livehand-seo') }}">
+    {% for tab in views %}
+        <a href="{{ tab.url }}"{{ tab.selected ? ' class="sel" aria-current="page"' }}>{{ tab.label }} <span class="badge">{{ tab.count|number }}</span></a>
+    {% endfor %}
+</nav>
+
+{% css %}
+    .lh-seo-views { display: flex; gap: 16px; margin: 24px 0 8px; border-bottom: 1px solid var(--hairline-color, #e3e5e8); }
+    .lh-seo-views a { padding: 8px 2px; color: inherit; text-decoration: none; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+    .lh-seo-views a.sel { border-bottom-color: currentColor; font-weight: 600; }
+{% endcss %}

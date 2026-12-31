@@ -16,7 +16,6 @@ use livehand\seo\helpers\Jobs;
 use livehand\seo\Plugin;
 use livehand\seo\services\Documents;
 use livehand\seo\sources\PageSources;
-use RuntimeException;
 
 /**
  * Re-resolves many pages at once: after a defaults change (all entries of
@@ -164,10 +163,7 @@ class RefreshDocuments extends BaseBatchedJob
 
     public function execute($queue): void
     {
-        if (!Jobs::canRun()) {
-            // See loadData(): without this the job would be done, with nothing refreshed.
-            throw new RuntimeException('LiveHand SEO is disabled. Retry this job once it’s enabled.');
-        }
+        Jobs::plugin(); // See loadData(): without this the job would be done, with nothing refreshed.
         parent::execute($queue);
     }
 

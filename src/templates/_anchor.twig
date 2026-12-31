@@ -1,0 +1,17 @@
+{#
+    Makes an address that ends in "#{id}" lead to that part of the screen:
+    Craft takes the anchor off control panel addresses, since its tabs use
+    them, and keeps it in LOCATION_HASH. The element needs tabindex="-1",
+    so the keyboard goes on from there too. Variable: id.
+#}
+{% css %}
+    #{{ id }} { scroll-margin-top: 80px; }
+    #{{ id }}:focus { outline: none; }
+{% endcss %}
+{% js %}
+    if (window.LOCATION_HASH === {{ id|json_encode|raw }}) {
+        const target = document.getElementById(window.LOCATION_HASH);
+        target?.scrollIntoView();
+        target?.focus({ preventScroll: true });
+    }
+{% endjs %}

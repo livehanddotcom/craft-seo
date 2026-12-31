@@ -10,9 +10,9 @@ use livehand\seo\Plugin;
 use livehand\seo\services\Overview;
 
 /**
- * Dashboard widget: the overview's headline and each area's status in one
- * line, with a link to LiveHand → Overview. Uses the overview's cached
- * cards, so it costs nothing extra on most dashboard visits.
+ * Dashboard widget: the overview's headline, what to do next and each area's
+ * status in one line, with a link to LiveHand → Overview. Uses what the
+ * overview cached, so it costs nothing extra on most dashboard visits.
  */
 class OverviewWidget extends Widget
 {
@@ -61,11 +61,12 @@ class OverviewWidget extends Widget
         if ($user === null || !Overview::canView($user)) {
             return Craft::t('livehand-seo', 'You don’t have permission to see the SEO overview.');
         }
-        $cards = Plugin::getInstance()->getOverview()->cards($user);
+        ['cards' => $cards, 'next' => $next] = Plugin::getInstance()->getOverview()->state($user);
         $access = SearchAccess::note();
 
         return Craft::$app->getView()->renderTemplate('livehand-seo/_widgets/overview', [
             'cards' => $cards,
+            'next' => $next,
             'access' => $access,
             'summary' => Overview::summary($cards, $access),
         ], View::TEMPLATE_MODE_CP);

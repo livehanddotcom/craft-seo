@@ -240,6 +240,15 @@ abstract class PluginImport extends Component
                 $added[] = $entryType->getUiLabel();
             }
         }
+        // Until the next request, Craft leaves sections that call an entry type by another name with its old layout (craftcms/cms#22403).
+        foreach ($added === [] ? [] : Craft::$app->getEntries()->getAllSections() as $section) {
+            foreach ($section->getEntryTypes() as $entryType) {
+                $layout = $entryType->fieldLayoutId ? Craft::$app->getFields()->getLayoutById($entryType->fieldLayoutId) : null;
+                if ($layout !== null) {
+                    $entryType->setFieldLayout($layout);
+                }
+            }
+        }
         foreach (Craft::$app->getCategories()->getAllGroups() as $group) {
             if ($this->addFieldTo($group->getFieldLayout(), $target)) {
                 Craft::$app->getCategories()->saveGroup($group);

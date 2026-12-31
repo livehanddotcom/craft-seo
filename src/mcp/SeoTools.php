@@ -14,6 +14,7 @@ use craft\models\Site;
 use DateTimeInterface;
 use livehand\seo\db\Table;
 use livehand\seo\engine\Checks\Catalog;
+use livehand\seo\engine\Crawl\CrawlerSilence;
 use livehand\seo\engine\Document\SeoDocument;
 use livehand\seo\engine\NotFound\Suggestion;
 use livehand\seo\engine\Redirect\Redirect;
@@ -29,6 +30,8 @@ use livehand\seo\Plugin;
 use livehand\seo\services\AiTraffic;
 use livehand\seo\services\Findings;
 use livehand\seo\services\Markdown;
+use livehand\seo\services\TemplatePages;
+use livehand\seo\subjects\TemplatePage;
 use Mcp\Capability\Attribute\McpTool;
 use Mcp\Capability\Attribute\Schema;
 use Mcp\Exception\ToolCallException;
@@ -50,7 +53,7 @@ class SeoTools
     public const INSTRUCTIONS = <<<'MD'
         ## LiveHand SEO
 
-        The livehand_seo_* tools read the site's SEO as LiveHand SEO serves it; none of them change anything. Use livehand_seo_page for one page's tags, structured data and issues (by URL, path or element ID); livehand_seo_issues for issues across the site (then again with `check` for the pages); livehand_seo_redirect_check before adding a redirect or when an address misbehaves; livehand_seo_not_found for 404s worth redirecting; livehand_seo_sitemaps, livehand_seo_doctor and livehand_seo_ai_traffic for the sitemap, the latest check of the live site, and AI crawler and referral counts. A page's title and description come from its LiveHand SEO field when set, otherwise from the SEO defaults for its site and entry type: to change one page, update that field on the entry; to change many, change the defaults in the control panel (LiveHand → SEO defaults).
+        The livehand_seo_* tools read the site's SEO as LiveHand SEO serves it; none of them change anything. Use livehand_seo_page for one page's tags, structured data and issues (by URL, path or element ID); livehand_seo_issues for issues across the site (then again with `check` for the pages); livehand_seo_redirect_check before adding a redirect or when an address misbehaves; livehand_seo_not_found for 404s worth redirecting; livehand_seo_sitemaps, livehand_seo_doctor and livehand_seo_ai_traffic for the sitemap, the latest check of the live site, and AI crawler and referral counts. A page's title and description come from its LiveHand SEO field when set, otherwise from the SEO defaults for its site and entry type: to change one page, update that field on the entry; to change many, change the defaults in the control panel (LiveHand → SEO defaults). A page without an entry, such as a list of articles that a template makes, has its values in the control panel too (LiveHand → Pages without an entry).
         MD;
 
     /** Most rows any list returns at once. */
@@ -103,14 +106,21 @@ class SeoTools
         }
 
         $documents = $plugin->getDocuments();
+        $page = $element === null ? $this->listedPage((int)$siteModel->id, $path) : null;
         $document = $element !== null ? $documents->document($element) : $documents->pageDocument($siteModel, $path);
-        $findings = $element !== null && $plugin->hasFeature(Feature::LocalChecks) ? $documents->findings($element) : null;
+        $findings = match (true) {
+            !$plugin->hasFeature(Feature::LocalChecks) => null,
+            $element !== null => $documents->findings($element),
+            $page !== null => $documents->previewPage($siteModel, $page)['findings'],
+            default => null,
+        };
         $markdown = $plugin->getMarkdown();
 
         return [
             'site' => $siteModel->handle,
             'url' => $element?->getUrl() ?? $document?->canonical,
             'element' => $element !== null ? $this->elementSummary($element) : null,
+            'pageWithoutEntry' => $page !== null ? $this->pageSummary($page) + ['setByItsTemplate' => $page->own] : null,
             'tags' => $document !== null ? $this->documentArray($document) : null,
             'issues' => $findings !== null ? array_map(fn(array $finding): array => [
                 'check' => $finding['id'],
@@ -122,7 +132,11 @@ class SeoTools
             'markdownUrl' => $element !== null && $markdown->isServing() && $markdown->hasMarkdown($element) && $element->getUrl() !== null
                 ? Markdown::markdownUrl((string)$element->getUrl())
                 : null,
-            'note' => $element === null ? 'No entry, category or product lives at this address, so these are the site’s defaults for a page without one (a template or route). On the page itself, its main heading (h1) goes into the title.' : null,
+            'note' => match (true) {
+                $element !== null => null,
+                $page !== null => 'No entry, category or product lives at this address: a template makes this page. Its title, description and picture are entered at its cpEditUrl. What the template sets itself (setByItsTemplate) isn’t in these tags.',
+                default => 'No entry, category or product lives at this address, so these are the site’s defaults for a page without one (a template or route). On the page itself, its main heading (h1) goes into the title. To give it a description and put it in the sitemap, add it in the control panel under LiveHand → Pages without an entry.',
+            },
         ];
     }
 
@@ -156,7 +170,8 @@ class SeoTools
         $plugin = Plugin::getInstance();
         $this->requireFeature(Feature::LocalChecks);
         $siteModel = $site !== null ? $this->site($site) : null;
-        if ($siteModel !== null && !in_array($siteModel->id, array_column(Craft::$app->getSites()->getEditableSites(), 'id'), true)) {
+        $editable = array_map('intval', array_column(Craft::$app->getSites()->getEditableSites(), 'id'));
+        if ($siteModel !== null && !in_array((int)$siteModel->id, $editable, true)) {
             throw new ToolCallException('You can’t edit the site "' . $siteModel->handle . '".');
         }
         $siteId = $siteModel?->id;
@@ -191,13 +206,20 @@ class SeoTools
         }
         $limit = max(1, min(self::MAX_LIMIT, $limit));
         $offset = max(0, $offset);
+        $withoutEntry = [];
         if ($inSection !== null) {
             $rows = array_values(array_filter($findings->pages($check, $siteId, 0, self::SECTION_SCAN)['rows'], $inSection));
             $total = count($rows);
             $rows = array_slice($rows, $offset, $limit);
         } else {
-            $result = $findings->pages($check, $siteId, $offset, $limit);
-            $total = $result['total'];
+            // Pages without an entry come first, as on the screen.
+            $all = array_values(array_filter(
+                $findings->templatePagesWith($check, $siteId),
+                static fn(array $row): bool => in_array($row['page']->siteId, $editable, true),
+            ));
+            $withoutEntry = array_slice($all, $offset, $limit);
+            $result = $findings->pages($check, $siteId, max(0, $offset - count($all)), $limit - count($withoutEntry));
+            $total = $result['total'] + count($all);
             $rows = $result['rows'];
         }
         $elements = $this->elements($rows);
@@ -209,12 +231,15 @@ class SeoTools
             'section' => $section,
             'total' => $total,
             'offset' => $offset,
-            'pages' => array_map(function(array $row) use ($elements, $check): array {
-                $element = $elements[$row['elementId'] . ':' . $row['siteId']] ?? null;
+            'pages' => [
+                ...array_map(fn(array $row): array => $this->pageSummary($row['page']) + ['detail' => FindingText::detail($check, $row['data'])], $withoutEntry),
+                ...array_map(function(array $row) use ($elements, $check): array {
+                    $element = $elements[$row['elementId'] . ':' . $row['siteId']] ?? null;
 
-                return ($element !== null ? $this->elementSummary($element) : ['id' => $row['elementId'], 'site' => Craft::$app->getSites()->getSiteById($row['siteId'])?->handle])
-                    + ['detail' => FindingText::detail($check, $row['data'])];
-            }, $rows),
+                    return ($element !== null ? $this->elementSummary($element) : ['id' => $row['elementId'], 'site' => Craft::$app->getSites()->getSiteById($row['siteId'])?->handle])
+                        + ['detail' => FindingText::detail($check, $row['data'])];
+                }, $rows),
+            ],
         ];
     }
 
@@ -241,7 +266,7 @@ class SeoTools
         $redirects = $plugin->getRedirects();
         $store = $redirects->store();
         $trace = RedirectResolver::trace($path, (string)$siteId, $store);
-        $hasPage = $store->hasPage($path === '' ? '__home__' : $path, (string)$siteId);
+        $hasPage = $store->hasPage($path === '' ? '__home__' : $path, (string)$siteId) || $this->isTemplatePage($siteId, $path);
         $match = $trace->match;
 
         // Redirects only answer where Craft would show a 404, so a page wins.
@@ -463,7 +488,7 @@ class SeoTools
      */
     #[McpTool(
         name: 'livehand_seo_ai_traffic',
-        description: 'Returns AI traffic for the last 7 or 30 days against the period before: requests from AI search, AI assistant and AI training crawlers (and search engines) with what they asked for and what robots.txt tells them, and visits referred by ChatGPT, Perplexity, Claude, Gemini and other assistants, with the pages they landed on.',
+        description: 'Returns AI traffic for the last 7 or 30 days against the period before: requests from AI search, AI assistant and AI training crawlers (and search engines) with what they asked for and what robots.txt tells them, and visits referred by ChatGPT, Perplexity, Claude, Gemini and other assistants, with the pages they landed on. Also says if AI search crawlers stay away though Google comes and robots.txt lets them in.',
         annotations: new ToolAnnotations(readOnlyHint: true),
     )]
     #[RequiresPermission(Plugin::PERMISSION_TRAFFIC)]
@@ -478,6 +503,7 @@ class SeoTools
         $siteModel = $site !== null ? $this->site($site) : null;
         $days = in_array($days, AiTraffic::PERIODS, true) ? $days : 30;
         $report = $traffic->report($siteModel?->id, $days);
+        $silence = $traffic->silence($siteModel !== null ? [(int)$siteModel->id] : []);
 
         $crawlers = [];
         foreach ($report['bots'] as $purpose => $rows) {
@@ -510,6 +536,12 @@ class SeoTools
             'totals' => $report['totals'],
             'aiCrawlerRequestsByKind' => $report['kinds'],
             'crawlers' => $crawlers,
+            'missingAiSearchCrawlers' => $silence === null ? null : [
+                'crawlers' => $silence['crawlers'],
+                'googleRequests' => $silence['google'],
+                'days' => CrawlerSilence::DAYS,
+                'note' => 'Google came by in that time and robots.txt lets these in, but no AI search crawler came. A firewall or CDN may turn them away before they reach the site, a cache may answer them, or they haven’t found the site yet.',
+            ],
             'checkingCrawlers' => Plugin::getInstance()->hasFeature(Feature::VerifiedBotLog) && Plugin::getInstance()->getBotVerification()->isEnabled(),
             'requestsStillBeingChecked' => $report['pending'],
             'visitsByAssistant' => $report['sources'],
@@ -607,6 +639,39 @@ class SeoTools
             'url' => $element->getUrl(),
             'status' => $element->getStatus(),
             'cpEditUrl' => $element->getCpEditUrl(),
+        ];
+    }
+
+    /** The page without an entry at an address, if somebody added it (see TemplatePages). */
+    private function listedPage(int $siteId, string $path): ?TemplatePage
+    {
+        $pages = Plugin::getInstance()->getTemplatePages();
+        $page = $pages->isAvailable() ? $pages->at($siteId, $path) : null;
+
+        return $page?->state === TemplatePage::LISTED ? $page : null;
+    }
+
+    /** Whether a page without an entry answers at an address: somebody has seen it there. */
+    private function isTemplatePage(int $siteId, string $path): bool
+    {
+        $pages = Plugin::getInstance()->getTemplatePages();
+        $page = $pages->isAvailable() ? $pages->at($siteId, $path) : null;
+
+        return $page?->template !== null && $pages->gone([$page]) === [];
+    }
+
+    /** @return array<string, mixed> */
+    private function pageSummary(TemplatePage $page): array
+    {
+        return [
+            'id' => null,
+            'type' => 'Page without an entry',
+            'title' => $page->label() ?? 'Homepage',
+            'site' => Craft::$app->getSites()->getSiteById($page->siteId)?->handle,
+            'uri' => $page->uri,
+            'url' => TemplatePages::url($page),
+            'template' => $page->template,
+            'cpEditUrl' => TemplatePages::editUrl($page),
         ];
     }
 

@@ -4,6 +4,8 @@
 #}
 {% extends '_layouts/cp.twig' %}
 
+{% do view.registerAssetBundle('livehand\\seo\\web\\assets\\findings\\FindingsAsset') %}
+
 {% set title = '404s'|t('livehand-seo') %}
 {% set selectedSubnavItem = 'seo-404s' %}
 {% set crumbs = [
@@ -40,10 +42,13 @@
 
     {% include 'livehand-seo/not-found/_chart' with { daily: daily, days: days } only %}
 
-    <nav class="lh-seo-404-views" aria-label="{{ 'Views'|t('livehand-seo') }}">
-        <a href="{{ url('livehand/seo/404s', { forSite: site ? site.handle : null }|filter(v => v is not null)) }}"{{ not ignored ? ' class="sel" aria-current="page"' }}>{{ 'To fix'|t('livehand-seo') }} <span class="badge">{{ openCount|number }}</span></a>
-        <a href="{{ url('livehand/seo/404s', { view: 'ignored', forSite: site ? site.handle : null }|filter(v => v is not null)) }}"{{ ignored ? ' class="sel" aria-current="page"' }}>{{ 'Ignored'|t('livehand-seo') }} <span class="badge">{{ ignoredCount|number }}</span></a>
-    </nav>
+    {% include 'livehand-seo/_views' with {
+        class: 'lh-seo-404-views',
+        views: [
+            { label: 'To fix'|t('livehand-seo'), url: url('livehand/seo/404s', { forSite: site ? site.handle : null }|filter(v => v is not null)), count: openCount, selected: not ignored },
+            { label: 'Ignored'|t('livehand-seo'), url: url('livehand/seo/404s', { view: 'ignored', forSite: site ? site.handle : null }|filter(v => v is not null)), count: ignoredCount, selected: ignored },
+        ],
+    } only %}
 
     <div class="flex lh-seo-404-toolbar">
     <form method="get" class="flex lh-seo-404-filters" data-lh-seo-autosubmit>
@@ -205,9 +210,6 @@
 {% endblock %}
 
 {% css %}
-    .lh-seo-404-views { display: flex; gap: 16px; margin: 24px 0 8px; border-bottom: 1px solid var(--hairline-color, #e3e5e8); }
-    .lh-seo-404-views a { padding: 8px 2px; color: inherit; text-decoration: none; border-bottom: 2px solid transparent; margin-bottom: -1px; }
-    .lh-seo-404-views a.sel { border-bottom-color: currentColor; font-weight: 600; }
     .lh-seo-404-filters { margin: 16px 0; gap: 8px; }
     .lh-seo-404s code { overflow-wrap: anywhere; }
     .lh-seo-404s th .lh-seo-404-meta { font-weight: normal; }
@@ -225,46 +227,12 @@
     .lh-seo-404-chart__bar { display: block; width: 100%; border-radius: 4px 4px 0 0; background: #3b6fd6; }
     .lh-seo-404-chart__axis { justify-content: space-between; font-size: 11px; margin-top: 4px; }
     @media (forced-colors: active) { .lh-seo-404-chart__bar { background: CanvasText; } }
-    .lh-seo-404-bulkbar { gap: 8px; align-items: center; margin-left: auto; padding: 4px 8px; background: var(--gray-050, #f3f7fc); border-radius: 6px; }
-    .lh-seo-404-bulkbar[hidden] { display: none; }
     .lh-seo-404s .checkbox-cell { width: 24px; }
     .lh-seo-404s .checkbox-cell label { padding-left: 0; }
     .lh-seo-pagination { margin-top: 16px; gap: 12px; align-items: center; }
 {% endcss %}
 
 {% js %}
-    (() => {
-        const form = document.getElementById('lh-seo-404-bulk');
-        if (!form) return;
-        const picks = [...form.querySelectorAll('[data-lh-seo-404-pick]')];
-        const all = form.querySelector('[data-lh-seo-404-all]');
-        const bar = document.querySelector('[data-lh-seo-404-bulkbar]');
-        const label = document.querySelector('[data-lh-seo-404-selected]');
-        const text = {{ {
-            one: '1 selected'|t('livehand-seo'),
-            many: '{count} selected'|t('livehand-seo'),
-        }|json_encode|raw }};
-        const update = () => {
-            const count = picks.filter((p) => p.checked).length;
-            bar.hidden = count === 0;
-            label.textContent = count === 1 ? text.one : text.many.replace('{count}', count);
-            all.checked = count > 0 && count === picks.length;
-            all.indeterminate = count > 0 && count < picks.length;
-        };
-        picks.forEach((p) => p.addEventListener('change', update));
-        all.addEventListener('change', () => { picks.forEach((p) => { p.checked = all.checked; }); update(); });
-        // Changing what the live site answers, or dropping rows, asks first, with the count.
-        form.addEventListener('submit', (event) => {
-            // getAttribute, not dataset: a digit after a dash ("-404") doesn't camel-case.
-            const messages = event.submitter?.getAttribute('data-lh-seo-404-confirm');
-            if (!messages) return;
-            const count = picks.filter((p) => p.checked).length;
-            const { one, many } = JSON.parse(messages);
-            if (!confirm(count === 1 ? one : many.replace('{count}', count))) {
-                event.preventDefault();
-            }
-        });
-    })();
     document.querySelectorAll('.lh-seo-confirm').forEach((form) => {
         form.addEventListener('submit', (event) => {
             if (!confirm(form.dataset.confirm)) {
@@ -274,4 +242,5 @@
     });
 {% endjs %}
 
+{% do include('livehand-seo/_bulk-select', { prefix: 'lh-seo-404' }) %}
 {% do include('livehand-seo/_autosubmit') %}

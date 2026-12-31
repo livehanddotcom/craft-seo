@@ -19,6 +19,7 @@ use livehand\seo\helpers\FindingText;
 use livehand\seo\Plugin;
 use livehand\seo\services\BulkEditor;
 use livehand\seo\services\CategoryConversion;
+use livehand\seo\services\TemplatePages;
 use yii\web\BadRequestHttpException;
 use yii\web\ForbiddenHttpException;
 use yii\web\Response;
@@ -211,11 +212,31 @@ class IssuesController extends Controller
             'canUseField' => Craft::$app->getUser()->checkPermission(Plugin::PERMISSION_DEFAULTS),
             'canEditDefaults' => Craft::$app->getConfig()->getGeneral()->allowAdminChanges,
             'bulkUrl' => $this->bulkUrl($checkId, $site),
+            // Few enough for one list, so it's on the first page.
+            'withoutEntry' => $page === 1 ? self::withoutEntry($checkId, $site) : [],
             'pages' => $pages,
             'total' => $total,
             'page' => $page,
             'pageCount' => $pageCount,
         ]);
+    }
+
+    /**
+     * The pages without an entry that have this issue, as the list shows them.
+     *
+     * @return list<array{title: string, editUrl: string|null, uri: string, site: Site|null, detail: string|null}>
+     */
+    private static function withoutEntry(string $checkId, ?Site $site): array
+    {
+        $canEdit = Craft::$app->getUser()->checkPermission(Plugin::PERMISSION_PAGES);
+
+        return array_map(static fn(array $row): array => [
+            'title' => $row['page']->label() ?? Craft::t('livehand-seo', 'Homepage'),
+            'editUrl' => $canEdit ? TemplatePages::editUrl($row['page']) : null,
+            'uri' => $row['page']->uri,
+            'site' => Craft::$app->getSites()->getSiteById($row['page']->siteId),
+            'detail' => FindingText::detail($checkId, $row['data']),
+        ], Plugin::getInstance()->getFindings()->templatePagesWith($checkId, $site?->id));
     }
 
     /**

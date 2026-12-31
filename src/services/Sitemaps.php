@@ -28,6 +28,7 @@ use livehand\seo\engine\Sitemap\SitemapPolicy;
 use livehand\seo\engine\Sitemap\SitemapRow;
 use livehand\seo\engine\Sitemap\SitemapXml;
 use livehand\seo\helpers\Sites;
+use livehand\seo\helpers\TagsBefore;
 use livehand\seo\Plugin;
 use livehand\seo\subjects\ElementSubject;
 use livehand\seo\sources\PageSources;
@@ -432,8 +433,9 @@ class Sitemaps extends Component
     }
 
     /**
-     * The rows of a site's custom sitemap file: its custom URLs, then those
-     * modules add (EVENT_REGISTER_URLS).
+     * The rows of a site's custom sitemap file: its custom URLs, those
+     * modules add (EVENT_REGISTER_URLS), then its listed pages without an
+     * entry (see TemplatePages).
      *
      * @return list<SitemapRow>
      */
@@ -456,7 +458,13 @@ class Sitemaps extends Component
             }
         }
 
-        return CustomUrls::rows($entries, $baseUrl);
+        $rows = [];
+        foreach ([...CustomUrls::rows($entries, $baseUrl), ...Plugin::getInstance()->getTemplatePages()->sitemapRows($site)] as $row) {
+            // One entered by hand can have a date: it stays.
+            $rows[rtrim($row->loc, '/')] ??= $row;
+        }
+
+        return array_values($rows);
     }
 
     /** One page of the custom sitemap file, or null when it doesn't exist. */
@@ -718,8 +726,9 @@ class Sitemaps extends Component
             return $cached['value'];
         }
 
+        $tags = TagsBefore::of([self::CACHE_TAG . $site->id]);
         $value = $build();
-        $cache->set($cacheKey, ['value' => $value], $this->cacheDuration($site), new TagDependency(['tags' => [self::CACHE_TAG . $site->id]]));
+        $cache->set($cacheKey, ['value' => $value], $this->cacheDuration($site), $tags);
 
         return $value;
     }

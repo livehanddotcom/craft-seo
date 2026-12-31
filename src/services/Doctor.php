@@ -41,6 +41,7 @@ use livehand\seo\helpers\SiteContexts;
 use livehand\seo\jobs\RunDoctor;
 use livehand\seo\Plugin;
 use livehand\seo\sources\PageSources;
+use livehand\seo\subjects\TemplatePage;
 use yii\base\Component;
 use yii\queue\Queue as YiiQueue;
 
@@ -51,10 +52,11 @@ use yii\queue\Queue as YiiQueue;
  * First, from the settings alone, whether search engines may look at the
  * site at all (see SearchAccess). Then per site a sample of pages (the
  * homepage, then the most recently updated page of each section, category
- * group, product type and other page type, since templates differ by those),
- * the sitemap and llms.txt. Per host it checks robots.txt and HTTPS. Only
- * the site's own URLs are requested (see SafeFetcher). Each run's report is
- * stored; the last few are kept.
+ * group, product type and other page type, since templates differ by those,
+ * and the pages without an entry that people added), the sitemap and
+ * llms.txt. Per host it checks robots.txt and HTTPS. Only the site's own
+ * URLs are requested (see SafeFetcher). Each run's report is stored; the
+ * last few are kept.
  */
 class Doctor extends Component
 {
@@ -344,7 +346,7 @@ class Doctor extends Component
      * What to fetch, in report order: per site its pages, then per host
      * robots.txt and HTTPS, then the site's sitemap and llms.txt.
      *
-     * @return array{0: list<array{siteId: int, kind: string, label: string, url: string, elementId?: int, expected?: string|null, file?: bool, hasOwnTags?: bool}>, 1: list<string>}
+     * @return array{0: list<array{siteId: int, kind: string, label: string, url: string, elementId?: int, pageId?: int|null, expected?: string|null, file?: bool, hasOwnTags?: bool}>, 1: list<string>}
      */
     private function plan(?int $siteId, int $maxPages): array
     {
@@ -381,13 +383,30 @@ class Doctor extends Component
                 ];
             }
 
-            foreach ($this->samplePages($site, $maxPages - (int)$hasPlainHome) as $element) {
+            // Pages without an entry that people added have a third of the
+            // sample, and what the others leave of it.
+            $listed = $this->listedPages($site);
+            $room = $maxPages - (int)$hasPlainHome;
+            $sample = $this->samplePages($site, $room - min(count($listed), intdiv($maxPages, 3)));
+            foreach ($sample as $element) {
                 $url = $element->getUrl();
                 $head = $documents->headHtml($element);
                 if ($url === null || $head === null) {
                     continue;
                 }
                 $plan[] = ['siteId' => $id, 'kind' => self::KIND_PAGE, 'label' => self::pageLabel($element), 'url' => $url, 'elementId' => (int)$element->id, 'expected' => $head];
+            }
+            foreach (array_slice($listed, 0, max(0, $room - count($sample))) as $page) {
+                $plan[] = [
+                    'siteId' => $id,
+                    'kind' => self::KIND_PAGE,
+                    'label' => (string)$page->label(),
+                    'url' => TemplatePages::url($page),
+                    'pageId' => $page->id,
+                    'expected' => $documents->getRenderer()->render($documents->pageDocument($site, $page->uri)),
+                    // Its title can be its main heading, which can change with every view.
+                    'hasOwnTags' => $page->own !== [] || ($page->name === null && $page->overrides->title === null),
+                ];
             }
 
             // robots.txt and HTTPS belong to a host: checked once, with its main site.
@@ -430,7 +449,7 @@ class Doctor extends Component
     }
 
     /**
-     * @param array{siteId: int, kind: string, label: string, url: string, elementId?: int, expected?: string|null, file?: bool, siteFile?: string, hasOwnTags?: bool} $target
+     * @param array{siteId: int, kind: string, label: string, url: string, elementId?: int, pageId?: int|null, expected?: string|null, file?: bool, siteFile?: string, hasOwnTags?: bool} $target
      * @return array<string, mixed>
      */
     private function check(SafeFetcher $fetcher, array $target): array
@@ -468,6 +487,8 @@ class Doctor extends Component
             'label' => $target['label'],
             'url' => $target['url'],
             'elementId' => $target['elementId'] ?? null,
+            // A page without an entry (see TemplatePages).
+            'pageId' => $target['pageId'] ?? null,
             'status' => $fetch?->final()->status,
             'seconds' => self::seconds($fetch),
             'verdict' => Verdict::of($findings)->value,
@@ -667,6 +688,27 @@ class Doctor extends Component
     {
         return !Craft::$app->getConfig()->getGeneral()->headlessMode
             && Craft::$app->getElements()->getElementByUri(Element::HOMEPAGE_URI, (int)$site->id, true) === null;
+    }
+
+    /**
+     * The pages without an entry that people added (see TemplatePages), the
+     * ones at the top of the site first. Not on a headless site: another app
+     * serves those.
+     *
+     * @return list<TemplatePage>
+     */
+    private function listedPages(Site $site): array
+    {
+        if (Craft::$app->getConfig()->getGeneral()->headlessMode) {
+            return [];
+        }
+        $pages = array_filter(
+            Plugin::getInstance()->getTemplatePages()->findable((int)$site->id),
+            static fn(TemplatePage $page): bool => !$page->isHome(),
+        );
+        usort($pages, static fn(TemplatePage $a, TemplatePage $b): int => [substr_count($a->uri, '/'), $a->uri] <=> [substr_count($b->uri, '/'), $b->uri]);
+
+        return $pages;
     }
 
     /**

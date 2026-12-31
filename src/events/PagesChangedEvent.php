@@ -14,6 +14,7 @@ use yii\base\Event;
  * ```php
  * Event::on(Documents::class, Documents::EVENT_AFTER_CHANGE_PAGES, function(PagesChangedEvent $event) {
  *     foreach ($event->elementIds as $elementType => $ids) { … }
+ *     foreach ($event->urls as $url) { … }
  * });
  * ```
  */
@@ -21,6 +22,9 @@ class PagesChangedEvent extends Event
 {
     /** @var array<class-string, list<int>> element IDs by element type */
     public array $elementIds = [];
+
+    /** @var list<string> the addresses of changed pages without an entry */
+    public array $urls = [];
 
     /** @var list<int> the sites the changed pages are in */
     public array $siteIds = [];

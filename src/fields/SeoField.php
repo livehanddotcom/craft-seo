@@ -119,6 +119,29 @@ class SeoField extends Field
 
     protected function inputHtml(mixed $value, ?ElementInterface $element, bool $inline): string
     {
+        // In a Content Block, $element is the block.
+        $page = FieldPath::page($element);
+        $entryType = $page instanceof Entry ? $page->getType() : null;
+
+        return self::form(
+            $this->handle,
+            $value instanceof Overrides ? $value : new Overrides(),
+            $page !== null ? self::preview($page) : null,
+            $element?->siteId,
+            $entryType !== null ? 'livehand/seo/defaults/entry-types/' . $entryType->id : null,
+        );
+    }
+
+    /**
+     * The inputs, with previews and what the checks find. A page without an
+     * entry has the same (see TemplatePagesController).
+     *
+     * @param string $name what the inputs post under
+     * @param array<string, mixed>|null $preview see Documents::preview()
+     * @param string|null $defaultsUrl where the defaults of its entry type are
+     */
+    public static function form(string $name, Overrides $value, ?array $preview, ?int $siteId, ?string $defaultsUrl = null): string
+    {
         $view = Craft::$app->getView();
         $view->registerAssetBundle(FieldAsset::class);
         $view->registerTranslations('livehand-seo', [
@@ -133,20 +156,14 @@ class SeoField extends Field
         ]);
 
         $canEditDefaults = Craft::$app->getUser()->checkPermission(Plugin::PERMISSION_DEFAULTS);
-        // In a Content Block, $element is the block.
-        $page = FieldPath::page($element);
-        $entryType = $page instanceof Entry ? $page->getType() : null;
 
         return $view->renderTemplate('livehand-seo/_field/input', [
-            'field' => $this,
-            'name' => $this->handle,
-            'value' => $value instanceof Overrides ? $value : new Overrides(),
-            'element' => $element,
-            'preview' => $page !== null ? self::preview($page) : null,
+            'name' => $name,
+            'value' => $value,
+            'siteId' => $siteId,
+            'preview' => $preview,
             'canEditDefaults' => $canEditDefaults,
-            'defaultsUrl' => $entryType !== null && $canEditDefaults
-                ? 'livehand/seo/defaults/entry-types/' . $entryType->id
-                : null,
+            'defaultsUrl' => $canEditDefaults ? $defaultsUrl : null,
         ]);
     }
 

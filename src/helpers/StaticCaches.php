@@ -78,6 +78,49 @@ final class StaticCaches
     }
 
     /**
+     * Pages without an entry whose tags somebody changed (see
+     * TemplatePages): there's no element to name, only an address. Never
+     * throws: saving mustn't fail over a cache.
+     *
+     * @param array<int, list<string>> $urls by site ID
+     */
+    public static function urlsChanged(array $urls): void
+    {
+        $all = array_merge(...array_values($urls));
+        if ($all === []) {
+            return;
+        }
+        try {
+            GraphQl::invalidateCaches();
+            $documents = Plugin::getInstance()->getDocuments();
+            if ($documents->hasEventHandlers(Documents::EVENT_AFTER_CHANGE_PAGES)) {
+                $documents->trigger(Documents::EVENT_AFTER_CHANGE_PAGES, new PagesChangedEvent([
+                    'urls' => $all,
+                    'siteIds' => array_keys($urls),
+                ]));
+            }
+            $blitz = self::activeBlitz();
+            if ($blitz !== null) {
+                $blitz->refreshCache->refreshCachedUrls($all);
+            }
+        } catch (Throwable $e) {
+            Craft::warning('Couldn’t tell static caches about changed pages: ' . $e->getMessage(), __METHOD__);
+        }
+    }
+
+    /** Blitz, if it's installed and refreshes its cache by itself. */
+    private static function activeBlitz(): ?object
+    {
+        $class = 'putyourlightson\\blitz\\Blitz';
+        if (!class_exists($class) || !Craft::$app->getPlugins()->isPluginEnabled('blitz')) {
+            return null;
+        }
+        $blitz = $class::$plugin ?? null;
+
+        return $blitz !== null && ($blitz->settings->refreshCacheEnabled ?? true) ? $blitz : null;
+    }
+
+    /**
      * Blitz refreshes the cached pages that show these elements (listing
      * pages too), at the end of the request, or sooner after many pages.
      *
@@ -85,12 +128,8 @@ final class StaticCaches
      */
     private static function blitz(array $elementIds): void
     {
-        $class = 'putyourlightson\\blitz\\Blitz';
-        if (!class_exists($class) || !Craft::$app->getPlugins()->isPluginEnabled('blitz')) {
-            return;
-        }
-        $blitz = $class::$plugin ?? null;
-        if ($blitz === null || !($blitz->settings->refreshCacheEnabled ?? true)) {
+        $blitz = self::activeBlitz();
+        if ($blitz === null) {
             return;
         }
         foreach ($elementIds as $elementType => $ids) {

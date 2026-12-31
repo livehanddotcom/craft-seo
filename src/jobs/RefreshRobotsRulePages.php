@@ -10,7 +10,6 @@ use livehand\seo\db\Table;
 use livehand\seo\engine\Crawl\RobotsHeaderRules;
 use livehand\seo\engine\Document\Robots;
 use livehand\seo\helpers\Jobs;
-use livehand\seo\Plugin;
 
 /**
  * After the robots header rules change, refreshes the pages whose address
@@ -40,7 +39,7 @@ class RefreshRobotsRulePages extends BaseJob
         $before = RobotsHeaderRules::fromArray($this->before);
         $after = RobotsHeaderRules::fromArray($this->after);
         $sites = Craft::$app->getSites();
-        $documents = Plugin::getInstance()->getDocuments();
+        $documents = Jobs::plugin()->getDocuments();
         $siteId = $this->afterSiteId;
         $elementId = $this->afterElementId;
         $read = 0;

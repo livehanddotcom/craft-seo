@@ -36,6 +36,7 @@ use DateTimeInterface;
 use livehand\seo\helpers\ElementUrls;
 use livehand\seo\services\Defaults;
 use livehand\seo\services\Dependencies;
+use livehand\seo\services\TemplatePages;
 use livehand\seo\helpers\XDefault;
 use livehand\seo\Plugin;
 use livehand\seo\engine\Document\Image;
@@ -779,7 +780,8 @@ final class ElementSubject implements Subject, HasStoreOffer, HasVideos, HasRows
     /**
      * Home › each page found at a parent of this page's URI › this page.
      * Following the URI (not the structure) also covers channel entries
-     * under an index page, like blog/hello-world under blog. Path segments
+     * under an index page, like blog/hello-world under blog. A page without
+     * an entry counts if it's listed (see TemplatePages); path segments
      * with no page at them are skipped.
      *
      * Records each parent address and page as a dependency, so renaming,
@@ -813,6 +815,13 @@ final class ElementSubject implements Subject, HasStoreOffer, HasVideos, HasRows
                     : null;
             });
             if ($parent === null) {
+                $listed = $this->lookups->remember(
+                    "listed:{$siteId}",
+                    static fn(): array => array_column(Plugin::getInstance()->getTemplatePages()->listed($siteId), null, 'uri'),
+                )[$parentUri] ?? null;
+                if ($listed !== null) {
+                    $crumbs[] = new Crumb((string)$listed->label(), TemplatePages::url($listed));
+                }
                 continue;
             }
             // Renaming, moving, disabling or deleting it changes the trail.

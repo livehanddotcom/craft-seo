@@ -20,7 +20,7 @@
 ] %}
 {% set trace = preview.trace ?? {} %}
 {# Any site: volumes with custom propagation keep an asset in one site only. #}
-{% set ogImage = value.ogImageRef ? craft.assets.id(value.ogImageRef).site('*').preferSites(element ? [element.siteId] : []).unique().one() : null %}
+{% set ogImage = value.ogImageRef ? craft.assets.id(value.ogImageRef).site('*').preferSites(siteId ? [siteId] : []).unique().one() : null %}
 
 {% macro why(key, entries, canEditDefaults) %}
     <div data-why="{{ key }}">

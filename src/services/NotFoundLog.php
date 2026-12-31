@@ -79,17 +79,10 @@ class NotFoundLog extends Component
      */
     public function watch(Throwable $exception): void
     {
-        $notFound = $exception instanceof HttpException ? $exception : $exception->getPrevious();
-        if ($this->watching || !$notFound instanceof HttpException || $notFound->statusCode !== 404 || !$this->isLogging()) {
-            return;
-        }
         $request = Craft::$app->getRequest();
-        if (!$request instanceof Request || !$request->getIsSiteRequest() || $request->getIsActionRequest()
-            || $request->getIsPreview() || !in_array($request->getMethod(), ['GET', 'HEAD'], true)) {
-            return;
-        }
         $response = Craft::$app->getResponse();
-        if (!$response instanceof Response) {
+        if ($this->watching || !self::isPageNotFound($exception) || !$this->isLogging()
+            || !$request instanceof Request || !$response instanceof Response) {
             return;
         }
 
@@ -113,6 +106,17 @@ class NotFoundLog extends Component
                 $this->record($path, $siteId, $referrer, $userAgent);
             }
         });
+    }
+
+    /** Whether somebody asked for a page of the site, and Craft is about to answer that there's none. */
+    public static function isPageNotFound(Throwable $exception): bool
+    {
+        $notFound = $exception instanceof HttpException ? $exception : $exception->getPrevious();
+        $request = Craft::$app->getRequest();
+
+        return $notFound instanceof HttpException && $notFound->statusCode === 404
+            && $request instanceof Request && $request->getIsSiteRequest() && !$request->getIsActionRequest()
+            && !$request->getIsPreview() && in_array($request->getMethod(), ['GET', 'HEAD'], true);
     }
 
     /** Whether the referrer is a control panel page on this install. */

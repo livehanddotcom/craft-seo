@@ -26,6 +26,7 @@ use livehand\seo\engine\Redirect\RedirectStore;
 use livehand\seo\engine\Redirect\RedirectUsage;
 use livehand\seo\Feature;
 use livehand\seo\helpers\RedirectSnapshot;
+use livehand\seo\helpers\Sites;
 use livehand\seo\Plugin;
 use Throwable;
 use yii\base\Application;
@@ -542,7 +543,7 @@ class RedirectChecks extends Component
         if (isset($this->rules[(int)$site->id])) {
             return $this->rules[(int)$site->id];
         }
-        $rules = $this->withSite($site, static function() use ($site): array {
+        $rules = Sites::on($site, static function() use ($site): array {
             $rules = Craft::$app->getRoutes()->getConfigFileRoutes();
             foreach (Craft::$app->getProjectConfig()->get(ProjectConfig::PATH_ROUTES) ?? [] as $route) {
                 if (is_array($route) && isset($route['uriPattern']) && (empty($route['siteUid']) || $route['siteUid'] === $site->uid)) {
@@ -583,30 +584,7 @@ class RedirectChecks extends Component
     /** The home page can be one too. */
     private function isTemplate(string $path, Site $site): bool
     {
-        return $this->withSite($site, static fn(): bool => Craft::$app->getView()->doesTemplateExist($path, View::TEMPLATE_MODE_SITE, true));
-    }
-
-    /**
-     * Runs a callback as if on a site's page (routes and templates can be
-     * per site), then puts the current site back.
-     *
-     * @template T
-     * @param callable(): T $callback
-     * @return T
-     */
-    private function withSite(Site $site, callable $callback): mixed
-    {
-        $sites = Craft::$app->getSites();
-        $current = $sites->getCurrentSite();
-        if ((int)$current->id === (int)$site->id) {
-            return $callback();
-        }
-        $sites->setCurrentSite($site);
-        try {
-            return $callback();
-        } finally {
-            $sites->setCurrentSite($current);
-        }
+        return Sites::on($site, static fn(): bool => Craft::$app->getView()->doesTemplateExist($path, View::TEMPLATE_MODE_SITE, true));
     }
 
     // Helpers ----------------------------------------------------------------

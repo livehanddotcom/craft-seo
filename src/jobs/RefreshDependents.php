@@ -7,7 +7,6 @@ use craft\helpers\Queue;
 use craft\queue\BaseJob;
 use livehand\seo\db\Table;
 use livehand\seo\helpers\Jobs;
-use livehand\seo\Plugin;
 
 /**
  * Refreshes the pages that show something that changed (a parent page
@@ -31,7 +30,8 @@ class RefreshDependents extends BaseJob
 
     public function execute($queue): void
     {
-        $documents = Plugin::getInstance()->getDocuments();
+        $plugin = Jobs::plugin();
+        $documents = $plugin->getDocuments();
         $documents->forgetResolvers();
         $done = 0;
         while ($done < self::PAGES_PER_JOB) {
@@ -51,7 +51,7 @@ class RefreshDependents extends BaseJob
                 return;
             }
             $pages = array_map(static fn(array $row): array => [(int)$row['elementId'], (int)$row['siteId']], $rows);
-            Plugin::getInstance()->getIndexNow()->collecting(
+            $plugin->getIndexNow()->collecting(
                 fn() => $documents->resolveAndStoreMany($documents->findPages($pages), false),
             );
             [$this->afterElementId, $this->afterSiteId] = end($pages);

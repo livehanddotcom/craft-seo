@@ -6,6 +6,8 @@ declare(strict_types=1);
 
 namespace livehand\seo\engine\Document;
 
+use livehand\seo\engine\Support\Urls;
+
 /**
  * Changes a template makes to one page's tags as it's served (Craft's
  * `{% do seo.set({…}) %}`): for pages whose tags depend on what the template
@@ -38,6 +40,32 @@ final class PageOverrides
         return $this->title === null && $this->description === null && $this->socialTitle === null
             && $this->socialDescription === null && $this->canonical === null && $this->index === null
             && $this->follow === null && $this->image === null && $this->jsonLd === [] && $this->removeTypes === [];
+    }
+
+    /**
+     * Which of the tags a person can also choose the template has set. The
+     * social title and description follow the others (see applyTo()).
+     *
+     * @return list<string> named like the fields of Subject\Overrides
+     */
+    public function names(): array
+    {
+        return array_keys(array_filter([
+            'title' => $this->title !== null,
+            'description' => $this->description !== null,
+            'canonical' => $this->canonical !== null,
+            'noindex' => $this->index !== null,
+            'nofollow' => $this->follow !== null,
+            'ogTitle' => ($this->socialTitle ?? $this->title) !== null,
+            'ogDescription' => ($this->socialDescription ?? $this->description) !== null,
+            'ogImageRef' => $this->image !== null,
+        ]));
+    }
+
+    /** Whether the template keeps the page out of search: hidden, or another address stands for it. */
+    public function hides(string $url): bool
+    {
+        return $this->index === false || ($this->canonical !== null && !Urls::same($this->canonical, $url));
     }
 
     public function setTitle(?string $title): void

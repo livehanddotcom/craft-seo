@@ -4,7 +4,6 @@ namespace livehand\seo\jobs;
 
 use craft\queue\BaseJob;
 use livehand\seo\helpers\Jobs;
-use livehand\seo\Plugin;
 use yii\queue\RetryableJobInterface;
 
 /**
@@ -16,7 +15,7 @@ class ImportEtherValues extends BaseJob implements RetryableJobInterface
 {
     public function execute($queue): void
     {
-        Plugin::getInstance()->getEtherImport()->importFieldValues(
+        Jobs::plugin()->getEtherImport()->importFieldValues(
             function(int $done, int $total) use ($queue): void {
                 $this->setProgress($queue, $total > 0 ? $done / $total : 1);
             },

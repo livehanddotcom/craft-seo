@@ -40,10 +40,13 @@ class SitemapViewerController extends Controller
         $sitemaps = Plugin::getInstance()->getSitemaps();
         $sites = [];
         $news = Plugin::getInstance()->getNewsSitemap();
+        $templatePages = Plugin::getInstance()->getTemplatePages();
         foreach (Craft::$app->getSites()->getAllSites() as $site) {
             $sites[] = [
                 'site' => $site,
                 'groups' => $sitemaps->groups($site),
+                // The pages without an entry that people added are in the file of custom URLs.
+                'withoutEntry' => count($templatePages->sitemapRows($site)),
                 'news' => $news->isActive($site) ? ['url' => $news->url($site), 'count' => count($news->articles($site))] : null,
             ];
         }
@@ -54,6 +57,7 @@ class SitemapViewerController extends Controller
             // What /sitemap.xml was before the plugin: a file the web server serves first, or a template it replaces.
             'physicalFile' => is_file((string)Craft::getAlias('@webroot/sitemap.xml', false)),
             'hasTemplate' => Craft::$app->getView()->doesTemplateExist('sitemap.xml', \craft\web\View::TEMPLATE_MODE_SITE),
+            'canEditPages' => $templatePages->isAvailable() && Craft::$app->getUser()->checkPermission(Plugin::PERMISSION_PAGES),
             'newsAvailable' => $news->available(),
             'indexNow' => Plugin::getInstance()->hasFeature(\livehand\seo\Feature::IndexNow) ? [
                 'off' => Plugin::getInstance()->getIndexNow()->inactiveReason(),
@@ -130,6 +134,7 @@ class SitemapViewerController extends Controller
                 'sitemaps' => self::tableRows($sitemaps ?? $custom['sitemaps']),
                 'urlErrors' => self::errorLines($errors['urls'] ?? [], $urls ?? []),
                 'sitemapErrors' => self::errorLines($errors['sitemaps'] ?? [], $sitemaps ?? []),
+                'canEditPages' => Plugin::getInstance()->getTemplatePages()->isAvailable() && Craft::$app->getUser()->checkPermission(Plugin::PERMISSION_PAGES),
                 'readOnly' => $readOnly,
             ]);
         if ($readOnly) {

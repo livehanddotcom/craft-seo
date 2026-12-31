@@ -69,6 +69,7 @@ use livehand\seo\services\NotFoundLog;
 use livehand\seo\services\Overview;
 use livehand\seo\services\Findings;
 use livehand\seo\services\FullText;
+use livehand\seo\services\GetFound;
 use livehand\seo\services\RedirectChecks;
 use livehand\seo\services\RedirectImports;
 use livehand\seo\services\SeomateImport;
@@ -83,6 +84,7 @@ use livehand\seo\services\SeomaticImport;
 use livehand\seo\services\EtherImport;
 use livehand\seo\services\Redirects;
 use livehand\seo\services\Sitemaps;
+use livehand\seo\services\TemplatePages;
 use livehand\seo\engine\SiteFiles\SiteFile;
 use livehand\seo\web\twig\CpExtension;
 use livehand\seo\web\twig\Extension;
@@ -118,6 +120,7 @@ class Plugin extends BasePlugin
     public const PERMISSION_ISSUES = 'livehand-seo:view-issues';
     public const PERMISSION_TRAFFIC = 'livehand-seo:view-ai-traffic';
     public const PERMISSION_BULK = 'livehand-seo:bulk-edit';
+    public const PERMISSION_PAGES = 'livehand-seo:edit-pages';
 
     /**
      * The shared "LiveHand" CP nav item. Every LiveHand plugin adds its
@@ -127,6 +130,7 @@ class Plugin extends BasePlugin
     public const NAV_SUBNAV_OVERVIEW = 'seo-overview';
     public const NAV_SUBNAV_ISSUES = 'seo-issues';
     public const NAV_SUBNAV_BULK = 'seo-bulk';
+    public const NAV_SUBNAV_PAGES = 'seo-pages';
     public const NAV_SUBNAV_DOCTOR = 'seo-doctor';
     public const NAV_SUBNAV_DEFAULTS = 'seo-defaults';
     public const NAV_SUBNAV_IDENTITY = 'seo-identity';
@@ -139,7 +143,7 @@ class Plugin extends BasePlugin
     public const NAV_SUBNAV_SETUP = 'seo-setup';
     public const NAV_SUBNAV_SITE_FILES = 'seo-site-files';
 
-    public string $schemaVersion = '1.0.23';
+    public string $schemaVersion = '1.0.24';
     public bool $hasCpSettings = true;
 
     /** No nav item of its own: the plugin joins the shared "LiveHand" item (see registerCpNav()). */
@@ -184,6 +188,8 @@ class Plugin extends BasePlugin
                 'siteState' => SiteState::class,
                 'settingsTransfer' => SettingsTransfer::class,
                 'overview' => Overview::class,
+                'getFound' => GetFound::class,
+                'templatePages' => TemplatePages::class,
             ],
         ];
     }
@@ -340,7 +346,8 @@ class Plugin extends BasePlugin
     /**
      * Notices the plugin being disabled or uninstalled, in the control
      * panel, on the command line or by applied project config (for which
-     * Craft fires no plugin event).
+     * Craft fires no plugin event). An uninstall doesn't touch the project
+     * config if its files don't know the plugin, so that has its event too.
      *
      * Its waiting jobs go: Craft can't run them without the plugin. Saves
      * made while it's off don't reach it either, so what the pages were
@@ -363,24 +370,34 @@ class Plugin extends BasePlugin
                 FailSafe::run('forgetting the sites’ state', fn() => $this->getSiteState()->forget());
             }
         };
+        $setTurnedOff = function(bool $isTurnedOff) use ($clear): void {
+            if ($isTurnedOff === $this->isTurnedOff) {
+                return;
+            }
+            $this->isTurnedOff = $isTurnedOff;
+            if ($isTurnedOff) {
+                $clear();
+                // Again at the end: the rest of this request can still queue some.
+                Craft::$app->on(Application::EVENT_AFTER_REQUEST, $clear);
+            }
+        };
         foreach ([ProjectConfig::EVENT_ADD_ITEM, ProjectConfig::EVENT_UPDATE_ITEM, ProjectConfig::EVENT_REMOVE_ITEM] as $configEvent) {
-            Craft::$app->getProjectConfig()->on($configEvent, function(ConfigEvent $event) use ($path, $clear): void {
+            Craft::$app->getProjectConfig()->on($configEvent, function(ConfigEvent $event) use ($path, $setTurnedOff): void {
                 $isEnabled = match ($event->path) {
                     $path => is_array($event->newValue) && !empty($event->newValue['enabled']),
                     "$path.enabled" => !empty($event->newValue),
                     default => null,
                 };
-                if ($isEnabled === null || $isEnabled === !$this->isTurnedOff) {
-                    return;
-                }
-                $this->isTurnedOff = !$isEnabled;
-                if ($this->isTurnedOff) {
-                    $clear();
-                    // Again at the end: the rest of this request can still queue some.
-                    Craft::$app->on(Application::EVENT_AFTER_REQUEST, $clear);
+                if ($isEnabled !== null) {
+                    $setTurnedOff(!$isEnabled);
                 }
             });
         }
+        Event::on(Plugins::class, Plugins::EVENT_AFTER_UNINSTALL_PLUGIN, function(PluginEvent $event) use ($setTurnedOff): void {
+            if ($event->plugin === $this) {
+                $setTurnedOff(true);
+            }
+        });
     }
 
     public function getDocuments(): Documents
@@ -429,6 +446,18 @@ class Plugin extends BasePlugin
     {
         /** @var Overview */
         return $this->get('overview');
+    }
+
+    public function getGetFound(): GetFound
+    {
+        /** @var GetFound */
+        return $this->get('getFound');
+    }
+
+    public function getTemplatePages(): TemplatePages
+    {
+        /** @var TemplatePages */
+        return $this->get('templatePages');
     }
 
     public function getAiTraffic(): AiTraffic
@@ -646,6 +675,7 @@ class Plugin extends BasePlugin
                     self::PERMISSION_ISSUES => ['label' => Craft::t('livehand-seo', 'View SEO issues')],
                     self::PERMISSION_TRAFFIC => ['label' => Craft::t('livehand-seo', 'View AI traffic')],
                     self::PERMISSION_BULK => ['label' => Craft::t('livehand-seo', 'Use the bulk SEO editor (on pages they can edit)')],
+                    self::PERMISSION_PAGES => ['label' => Craft::t('livehand-seo', 'Edit pages without an entry')],
                 ],
             ];
         });
@@ -746,6 +776,8 @@ class Plugin extends BasePlugin
         Event::on(Gc::class, Gc::EVENT_RUN, fn() => $this->getRedirects()->markAutomatic());
         // So are AI traffic counts.
         Event::on(Gc::class, Gc::EVENT_RUN, fn() => $this->getAiTraffic()->prune());
+        // New pages without an entry that are gone again make room for others.
+        Event::on(Gc::class, Gc::EVENT_RUN, fn() => $this->getTemplatePages()->prune());
         // Pages trashed some other way than one at a time.
         Event::on(Gc::class, Gc::EVENT_RUN, fn() => $this->getDocuments()->forgetTrashed());
         // Cached heads of pages without an element read the plugin's project
@@ -896,6 +928,9 @@ class Plugin extends BasePlugin
             $event->rules['livehand/seo/ai-traffic'] = 'livehand-seo/ai-traffic/index';
             $event->rules['livehand/seo/bulk'] = 'livehand-seo/bulk/index';
             $event->rules['livehand/seo/bulk/import'] = 'livehand-seo/bulk/import';
+            $event->rules['livehand/seo/pages'] = 'livehand-seo/template-pages/index';
+            $event->rules['livehand/seo/pages/new'] = 'livehand-seo/template-pages/new';
+            $event->rules['livehand/seo/pages/<pageId:\\d+>'] = 'livehand-seo/template-pages/edit';
         });
     }
 
@@ -970,6 +1005,9 @@ class Plugin extends BasePlugin
         }
         if ($user->checkPermission(self::PERMISSION_BULK) && $this->hasFeature(Feature::BulkEditor)) {
             $items[self::NAV_SUBNAV_BULK] = ['label' => Craft::t('livehand-seo', 'Bulk SEO editor'), 'url' => 'livehand/seo/bulk'];
+        }
+        if ($user->checkPermission(self::PERMISSION_PAGES) && $this->hasFeature(Feature::TemplatePages)) {
+            $items[self::NAV_SUBNAV_PAGES] = ['label' => Craft::t('livehand-seo', 'Pages without an entry'), 'url' => 'livehand/seo/pages'];
         }
         // Everyday screens first, then the Doctor, then the ones set up once.
         if ($user->checkPermission(self::PERMISSION_REDIRECTS) && $this->hasFeature(Feature::Redirects)) {
@@ -1086,6 +1124,7 @@ class Plugin extends BasePlugin
         Event::on(ErrorHandler::class, ErrorHandler::EVENT_BEFORE_HANDLE_EXCEPTION, function(ExceptionEvent $event): void {
             // Each fails safe: Craft's own 404 page is shown if one breaks.
             FailSafe::run('the 404 log', fn() => $this->getNotFoundLog()->watch($event->exception));
+            FailSafe::run('a page without an entry', fn() => $this->getTemplatePages()->watch($event->exception));
             // A page's Markdown version (/blog/post.md) where nothing else answers.
             FailSafe::run('a Markdown version', fn() => $this->getMarkdown()->handleNotFound($event->exception));
             FailSafe::run('redirects', fn() => $this->getRedirects()->handleException($event->exception));
@@ -1124,6 +1163,10 @@ class Plugin extends BasePlugin
             $event->output = FailSafe::run('the SEO tags', static fn() => $isInserting && !$documents->isHeadRendered()
                 ? $documents->injectIntoPage($output)
                 : $documents->namePage($output), $output);
+            // Seen for the first time, or for the first time in a while.
+            if (($isInserting || $documents->isHeadRendered()) && $documents->newPage() !== null) {
+                FailSafe::run('noting a page without an entry', fn() => $this->getTemplatePages()->visited((string)$event->template, $output));
+            }
         });
     }
 }

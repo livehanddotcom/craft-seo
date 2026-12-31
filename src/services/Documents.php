@@ -27,6 +27,7 @@ use livehand\seo\helpers\Inserts;
 use livehand\seo\helpers\FindingText;
 use livehand\seo\helpers\SiteContexts;
 use livehand\seo\helpers\StaticCaches;
+use livehand\seo\helpers\TagsBefore;
 use livehand\seo\helpers\Visitor;
 use livehand\seo\jobs\ResolveDocuments;
 use livehand\seo\jobs\RefreshDocuments;
@@ -37,7 +38,8 @@ use livehand\seo\subjects\ElementSubject;
 use livehand\seo\subjects\Lookups;
 use livehand\seo\subjects\PageRules;
 use livehand\seo\subjects\PageSubject;
-use yii\caching\TagDependency;
+use livehand\seo\subjects\SitePages;
+use livehand\seo\subjects\TemplatePage;
 use livehand\seo\sources\PageGroup;
 use livehand\seo\sources\PageSources;
 use craft\elements\Category;
@@ -47,8 +49,10 @@ use craft\models\EntryType;
 use craft\models\Site;
 use livehand\seo\engine\Document\MainHeading;
 use livehand\seo\engine\Document\PageOverrides;
+use livehand\seo\engine\Document\Image;
 use livehand\seo\engine\Document\Robots;
 use livehand\seo\engine\Document\SeoDocument;
+use livehand\seo\engine\Document\TemplateTags;
 use livehand\seo\engine\Render\HeadRenderer;
 use livehand\seo\engine\Render\HtmlHeadRenderer;
 use livehand\seo\engine\Resolve\Layer;
@@ -71,6 +75,7 @@ use livehand\seo\engine\Resolve\DocumentField;
 use livehand\seo\engine\Resolve\Resolution;
 use livehand\seo\engine\Resolve\Resolver;
 use livehand\seo\engine\Resolve\TraceEntry;
+use livehand\seo\engine\Subject\Crumb;
 use livehand\seo\engine\Template\SafeTokenEngine;
 use livehand\seo\engine\Support\Urls;
 use livehand\seo\engine\Template\TemplateSyntaxError;
@@ -153,8 +158,17 @@ class Documents extends Component
     /** @var array<int, PageRules> per site, for this request */
     private array $pageRules = [];
 
-    /** @var array<string, array{siteName: string, heads: array<int, array{title: string|null, html: string}>}> what pageHeadHtml() has cached for this page */
+    /** See pageHeadTags(). */
+    private ?TagsBefore $pageHeadTags = null;
+
+    /** @var array<string, array{siteName: string, visited: array<string, string>, heads: array<int, array{title: string|null, html: string}>}> what pageHeadHtml() has cached for this page */
     private array $pageHeads = [];
+
+    /** @var array{path: string, siteName: string, pages: SitePages}|null see newPage() */
+    private ?array $newPage = null;
+
+    /** What {{ seo.head }} gave the template. */
+    private ?string $printedHead = null;
 
     private ?Lookups $lookups = null;
 
@@ -261,22 +275,37 @@ class Documents extends Component
         $this->indexable = [];
         $this->siteContexts = [];
         $this->pageRules = [];
+        $this->pageHeadTags = null;
         $this->lookups?->forget();
         Plugin::getInstance()->getIdentity()->forget();
         Plugin::getInstance()->getVideos()->forget();
     }
 
-    /** The resolver for pages with no element: the site's defaults and structured data. */
-    private function getPageResolver(Site $site): Resolver
+    /**
+     * The resolver for pages with no element: the site's defaults and
+     * structured data. A listed one also has values of its own.
+     */
+    private function getPageResolver(Site $site, bool $isListed): Resolver
     {
-        return $this->resolver ?? ($this->resolvers["page:{$site->id}"] ??= new LayeredResolver($this->pageLayers($this->pageRules($site))));
+        return $this->resolver ?? ($this->resolvers["page:{$site->id}:" . (int)$isListed]
+            ??= new LayeredResolver($this->pageLayers($this->pageRules($site), $isListed)));
     }
 
     /** @return list<Layer> */
-    private function pageLayers(PageRules $rules): array
+    private function pageLayers(PageRules $rules, bool $isListed, bool $withOverrides = true): array
     {
         $layers = [new SubjectLayer(), ...self::settingsLayers()];
         $this->addTemplateLayer($layers, self::LAYER_SITE_DEFAULTS, $rules->defaults);
+        if ($isListed) {
+            if ($withOverrides) {
+                $layers[] = new OverridesLayer();
+            }
+            // As for an entry: these win, and they decide what's in the sitemap.
+            $robotsRules = Plugin::getInstance()->getCrawl()->robotsHeaderRules();
+            if ($robotsRules->rules !== []) {
+                $layers[] = new RobotsRulesLayer($robotsRules);
+            }
+        }
         if ($this->structuredDataEnabled()) {
             $layers[] = new StructuredDataLayer(new SchemaSettings($rules->identity, PageType::WebPage, null));
         }
@@ -300,6 +329,7 @@ class Documents extends Component
             defaults: $defaults,
             identity: $this->structuredDataEnabled() ? $plugin->getIdentity()->forSite($site) : null,
             image: $asset !== null ? AssetImages::image($asset, $site, $this->getLookups()) : null,
+            pages: $plugin->getTemplatePages()->ofSite((int)$site->id),
         );
     }
 
@@ -310,12 +340,61 @@ class Documents extends Component
      */
     private function cachedPageRules(Site $site, string $key): PageRules
     {
-        return $this->pageRules[(int)$site->id] ??= Craft::$app->getCache()->getOrSet(
-            "livehand-seo:page-rules:{$key}",
-            fn(): PageRules => $this->pageRules($site),
-            3600,
-            new TagDependency(['tags' => [self::PAGE_HEAD_TAG]]),
-        );
+        // What's made with these is kept, too.
+        $this->pageHeadTags();
+        if (!isset($this->pageRules[(int)$site->id])) {
+            $cache = Craft::$app->getCache();
+            $rules = $cache->get("livehand-seo:page-rules:{$key}");
+            if (!$rules instanceof PageRules) {
+                $tags = TagsBefore::of([self::PAGE_HEAD_TAG, TemplatePages::CACHE_TAG]);
+                $rules = $this->pageRules($site);
+                $cache->set("livehand-seo:page-rules:{$key}", $rules, 3600, $tags);
+            }
+            $this->pageRules[(int)$site->id] = $rules;
+        }
+
+        return $this->pageRules[(int)$site->id];
+    }
+
+    /**
+     * What the tags kept for page views depend on, from before this request
+     * read anything to make them.
+     */
+    private function pageHeadTags(): TagsBefore
+    {
+        return $this->pageHeadTags ??= TagsBefore::of([self::PAGE_HEAD_TAG]);
+    }
+
+    /** Has the next visit to a page of the current site count as its first one today (see newPage()). */
+    public function forgetVisits(string $path): void
+    {
+        $key = $this->pageRulesKey(Craft::$app->getSites()->getCurrentSite());
+        Craft::$app->getCache()->delete(self::pageHeadKey($key, 1, $path));
+    }
+
+    /** Changes with everything that what's kept for the page views of a site is made from, besides what its tags are for. */
+    private function pageRulesKey(Site $site): string
+    {
+        return md5(Json::encode([
+            $site->id,
+            $site->getName(),
+            $site->getBaseUrl(),
+            $this->rulesVersion(),
+            Plugin::getInstance()->getVersion(),
+            $this->forcesNoindex(),
+            // The plugin's project config isn't hashed in on every request:
+            // a change to it drops these (see Plugin, PAGE_HEAD_TAG). Craft
+            // stores it a moment later, with a new version: a view in between
+            // still has the old config, and must not keep it for the new one.
+            Craft::$app->getInfo()->configVersion,
+            Plugin::getInstance()->getSettings()->toArray(),
+            Plugin::getInstance()->edition,
+        ]));
+    }
+
+    private static function pageHeadKey(string $rulesKey, int $pageNum, string $path): string
+    {
+        return 'livehand-seo:page-head:' . md5("{$rulesKey}:{$pageNum}:{$path}");
     }
 
     /**
@@ -1752,7 +1831,6 @@ class Documents extends Component
 
         $full = $this->resolveNow($element, subject: $subject);
         $base = $this->resolveNow($element, withOverrides: false, subject: $subject);
-        $defaults = $base->document;
 
         // Where each defaults layer is edited, for "Change this default" links.
         $editUrls = [self::LAYER_SITE_DEFAULTS => 'livehand/seo/defaults/sites/' . $element->getSite()->handle];
@@ -1764,6 +1842,46 @@ class Documents extends Component
             $editUrls[$type->layerName()] = $type->defaultsUrl();
         }
 
+        return $this->presentPreview($full, $base, $editUrls, Plugin::getInstance()->getDefaults()->excludesFromSitemap($element)) + [
+            // New entries have a temporary slug until first saved; show the
+            // site's address rather than "/blog/__temp_…".
+            'url' => ElementHelper::isTempSlug($element->slug) ? ($site->baseUrl ?: null) : $element->getUrl(),
+            'siteName' => $site->name,
+            'findings' => $this->presentFindings($full, $element),
+        ];
+    }
+
+    /**
+     * The same for a page without an entry, with the values it has now or
+     * the ones somebody just entered.
+     *
+     * @return array<string, mixed>
+     */
+    public function previewPage(Site $site, TemplatePage $page): array
+    {
+        $full = $this->resolvePage($site, $page);
+        $editUrls = [self::LAYER_SITE_DEFAULTS => 'livehand/seo/defaults/sites/' . $site->handle];
+        $findings = Plugin::getInstance()->getFindings();
+
+        $base = $this->resolvePage($site, $page, withOverrides: false);
+
+        return $this->presentPreview($full, $base, $editUrls, Plugin::getInstance()->getDefaults()->siteExcludesFromSitemap($site)) + [
+            'url' => TemplatePages::url($page),
+            'siteName' => $this->siteContext($site)->name,
+            'findings' => $findings->isChecking() ? array_map(
+                static fn(Finding $finding): array => FindingText::present($finding->toArray()),
+                $findings->ofTemplatePage($page, $full),
+            ) : null,
+        ];
+    }
+
+    /**
+     * @param array<string, string|null> $editUrls where each layer of defaults is edited, by its name
+     * @return array<string, mixed>
+     */
+    private function presentPreview(Resolution $full, Resolution $base, array $editUrls, bool $isExcludedByDefault): array
+    {
+        $defaults = $base->document;
         $trace = [];
         foreach ([
             'title' => DocumentField::Title,
@@ -1790,16 +1908,11 @@ class Documents extends Component
                 'ogDescription' => $base->trace->winner(DocumentField::OgDescription) !== null ? $defaults->openGraph?->description : null,
                 'noindex' => !$defaults->robots->index,
                 'nofollow' => !$defaults->robots->follow,
-                'excludeFromSitemap' => Plugin::getInstance()->getDefaults()->excludesFromSitemap($element),
+                'excludeFromSitemap' => $isExcludedByDefault,
             ],
-            // New entries have a temporary slug until first saved; show the
-            // site's address rather than "/blog/__temp_…".
-            'url' => ElementHelper::isTempSlug($element->slug) ? ($site->baseUrl ?: null) : $element->getUrl(),
-            'siteName' => $site->name,
             'image' => $full->document->openGraph?->image?->url,
             'trace' => $trace,
             'schema' => $this->schemaSummary($full->document),
-            'findings' => $this->presentFindings($full, $element),
         ];
     }
 
@@ -1923,7 +2036,7 @@ class Documents extends Component
             // A template without an element often writes its own title: keep
             // the page's, never output two.
             $head = $this->pageHeadHtml($html);
-            $head = $head !== null ? self::withoutTagsIn($head, substr($html, 0, $position)) : null;
+            $head = $head !== null ? TemplateTags::without($head, TemplateTags::in(substr($html, 0, $position))) : null;
         }
         if ($head === null || $head === '') {
             return $html;
@@ -1957,7 +2070,21 @@ class Documents extends Component
     {
         $element = Craft::$app->getUrlManager()->getMatchedElement();
 
-        return $element instanceof ElementInterface ? $this->headHtml($element) : $this->pageHeadHtml();
+        return $element instanceof ElementInterface ? $this->headHtml($element) : $this->printedHead = $this->pageHeadHtml();
+    }
+
+    /**
+     * The page without an entry on this view, if this is its first visit
+     * today, if an admin is looking at it, or if its template sets tags
+     * itself (those aren't kept, so nobody knows whether it's the first).
+     * With what's known about its site's pages, and the tags as the template
+     * got them (see TemplatePages::visited()).
+     *
+     * @return array{path: string, siteName: string, pages: SitePages, tags: string}|null
+     */
+    public function newPage(): ?array
+    {
+        return $this->newPage !== null ? $this->newPage + ['tags' => (string)$this->printedHead] : null;
     }
 
     /**
@@ -1981,24 +2108,9 @@ class Documents extends Component
 
         $site = Craft::$app->getSites()->getCurrentSite();
         $path = trim($request->getPathInfo(), '/');
-        $noindex = $this->forcesNoindex();
         $pageNum = $request->getPageNum();
-        $rulesKey = md5(Json::encode([
-            $site->id,
-            $site->getName(),
-            $site->getBaseUrl(),
-            $this->rulesVersion(),
-            Plugin::getInstance()->getVersion(),
-            $noindex,
-            // The plugin's project config isn't hashed in on every request:
-            // a change to it drops these (see Plugin, PAGE_HEAD_TAG). Craft
-            // stores it a moment later, with a new version: a view in between
-            // still has the old config, and must not keep it for the new one.
-            Craft::$app->getInfo()->configVersion,
-            Plugin::getInstance()->getSettings()->toArray(),
-            Plugin::getInstance()->edition,
-        ]));
-        $key = 'livehand-seo:page-head:' . md5("{$rulesKey}:{$pageNum}:{$path}");
+        $rulesKey = $this->pageRulesKey($site);
+        $key = self::pageHeadKey($rulesKey, $pageNum, $path);
         // Only pages that exist are cached: error pages (any address a bot
         // makes up) would add a cache entry each.
         $response = Craft::$app->getResponse();
@@ -2008,8 +2120,22 @@ class Documents extends Component
             && ($this->overrides === null || $this->overrides->isEmpty());
         $cache = Craft::$app->getCache();
         $kept = $cacheable ? $this->pageHeads[$key] ?? $cache->get($key) : null;
-        if (!is_array($kept) || !isset($kept['siteName'], $kept['heads'])) {
-            $kept = ['siteName' => $this->cachedPageRules($site, $rulesKey)->context->name, 'heads' => []];
+        if (!is_array($kept) || !isset($kept['siteName'], $kept['visited'], $kept['heads'])) {
+            $kept = ['siteName' => $this->cachedPageRules($site, $rulesKey)->context->name, 'visited' => [], 'heads' => []];
+        }
+        // Once a day, a visit shows what the page is like (see newPage()).
+        // One that can't, such as from a link with a query string, leaves
+        // that to the next: people expect a page they opened in the list.
+        // An admin's always does: they may have just changed the template.
+        $today = gmdate('Y-m-d');
+        $visitor = $pageNum === 1 ? TemplatePages::visitor() : null;
+        $isAdmin = $visitor === TemplatePages::ADMIN;
+        $isFirst = $visitor !== null && !in_array($today, [$kept['visited'][TemplatePages::ANYONE] ?? '', $kept['visited'][$visitor] ?? ''], true);
+        if ($isFirst || $isAdmin) {
+            $this->newPage = ['path' => $path, 'siteName' => $kept['siteName'], 'pages' => $this->cachedPageRules($site, $rulesKey)->pages];
+        }
+        if ($isFirst) {
+            $kept['visited'][$isAdmin ? TemplatePages::ANYONE : $visitor] = $today;
         }
         // The home page is named after the site.
         $title = $page !== null && $path !== '' ? MainHeading::in($page, $kept['siteName']) : null;
@@ -2017,7 +2143,7 @@ class Documents extends Component
         // one for each: a title that follows the query string or the visitor
         // ("Results for …") would add an entry each time.
         $head = $kept['heads'][(int)($title !== null)] ?? null;
-        if ($head !== null && $head['title'] === $title) {
+        if ($head !== null && $head['title'] === $title && !$isFirst) {
             $this->pageHeads[$key] = $kept;
 
             return $head['html'];
@@ -2031,13 +2157,13 @@ class Documents extends Component
         if ($this->overrides !== null) {
             $document = $this->overrides->applyTo($document);
             // Again, after the template's: it can't make a staging site indexable.
-            $document = $noindex ? $document->withRobots(Robots::noindex()) : $document;
+            $document = $this->forcesNoindex() ? $document->withRobots(Robots::noindex()) : $document;
         }
         $html = $this->getRenderer()->render($document);
         if ($cacheable) {
             $kept['heads'][(int)($title !== null)] = ['title' => $title, 'html' => $html];
             $this->pageHeads[$key] = $kept;
-            $cache->set($key, $kept, 86400, new TagDependency(['tags' => [self::PAGE_HEAD_TAG]]));
+            $cache->set($key, $kept, 86400, $this->pageHeadTags());
         }
 
         return $html;
@@ -2052,30 +2178,69 @@ class Documents extends Component
     public function pageDocument(Site $site, string $path, ?string $title = null): SeoDocument
     {
         $path = trim($path, '/');
-        $url = UrlHelper::siteUrl($path, null, null, $site->id);
         $rules = $this->pageRules($site);
-        $document = $this->getPageResolver($site)
-            ->resolve(new PageSubject($site, $url, $path, $rules->image, $title), $rules->context)
-            ->document;
+        $listed = $rules->pages->listed[$path] ?? null;
+        $document = $listed !== null
+            ? $this->resolvePage($site, $listed, $title)->document
+            : $this->getPageResolver($site, false)
+                ->resolve(new PageSubject($site, UrlHelper::siteUrl($path, null, null, $site->id), $path, $rules->image, $title), $rules->context)
+                ->document;
 
         return $this->forcesNoindex() ? $document->withRobots(Robots::noindex()) : $document;
     }
 
-    /** Drops the title, description and canonical from $head when the page's own head already has them. */
-    private static function withoutTagsIn(string $head, string $pageHead): string
+    /**
+     * A listed page's tags as they are in production, and where each value
+     * comes from.
+     *
+     * @param string|null $heading its main heading on this view, when it's known
+     * @param bool $withOverrides false for what they'd be without the values entered for it
+     */
+    public function resolvePage(Site $site, TemplatePage $page, ?string $heading = null, bool $withOverrides = true): Resolution
     {
-        $tags = [
-            '~<title[\s>]~i' => '~<title>.*?</title>\n?~s',
-            '~<meta\s[^>]*name=["\']description["\']~i' => '~<meta name="description"[^>]*>\n?~',
-            '~<link\s[^>]*rel=["\']canonical["\']~i' => '~<link rel="canonical"[^>]*>\n?~',
-        ];
-        foreach ($tags as $onPage => $ours) {
-            if (preg_match($onPage, $pageHead)) {
-                $head = (string)preg_replace($ours, '', $head, 1);
-            }
+        $rules = $this->pageRules($site);
+        $url = TemplatePages::url($page);
+        $name = $page->label($heading);
+        $home = $site->getBaseUrl();
+        $above = $name !== null && $home !== null ? $rules->pages->above($page) : null;
+        $subject = new PageSubject(
+            $site,
+            $url,
+            $page->uri,
+            $rules->image,
+            $name,
+            $page->overrides,
+            $withOverrides && $page->overrides->ogImageRef !== null ? $this->pageImage($site, $page->overrides->ogImageRef) : null,
+            $above !== null ? [
+                new Crumb($site->getName(), (string)$home),
+                ...array_map(static fn(TemplatePage $listed): Crumb => new Crumb((string)$listed->label(), TemplatePages::url($listed)), $above),
+                new Crumb((string)$name, $url),
+            ] : [],
+        );
+        $resolver = $withOverrides
+            ? $this->getPageResolver($site, true)
+            : new LayeredResolver($this->pageLayers($rules, true, withOverrides: false));
+
+        return $resolver->resolve($subject, $rules->context);
+    }
+
+    /** The picture chosen for a page without an entry (an asset ID), found once an hour: such a page can be made on every view. */
+    private function pageImage(Site $site, string $ref): ?Image
+    {
+        if (!ctype_digit($ref)) {
+            return null;
         }
 
-        return $head;
+        return $this->getLookups()->remember("page-image:{$site->id}:{$ref}", fn(): ?Image => Craft::$app->getCache()->getOrSet(
+            'livehand-seo:page-image:' . md5("{$site->id}:{$site->getBaseUrl()}:{$ref}"),
+            function() use ($site, $ref): ?Image {
+                $asset = AssetImages::find((int)$ref, (int)$site->id, $this->getLookups());
+
+                return $asset !== null ? AssetImages::image($asset, $site, $this->getLookups()) : null;
+            },
+            3600,
+            $this->pageHeadTags(),
+        ));
     }
 
     public function markHeadRendered(): void

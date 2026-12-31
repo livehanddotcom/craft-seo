@@ -1,0 +1,47 @@
+{#
+    Ticking rows of a list: "select all", a bar with what can be done with
+    them that shows once one is ticked, and a question with the count
+    before what can't be undone.
+
+    Variable: prefix, the start of the names the list uses. The form is
+    #{prefix}-bulk; data-{prefix}-pick, -all, -bulkbar, -selected and
+    -confirm (JSON: {one, many}) mark the rest.
+#}
+{% css %}
+    .{{ prefix }}-bulkbar { gap: 8px; align-items: center; margin-left: auto; padding: 4px 8px; background: var(--gray-050, #f3f7fc); border-radius: 6px; }
+    .{{ prefix }}-bulkbar[hidden] { display: none; }
+{% endcss %}
+{% js %}
+    (() => {
+        const prefix = {{ prefix|json_encode|raw }};
+        const form = document.getElementById(`${prefix}-bulk`);
+        if (!form) return;
+        const picks = [...form.querySelectorAll(`[data-${prefix}-pick]`)];
+        const all = form.querySelector(`[data-${prefix}-all]`);
+        const bar = document.querySelector(`[data-${prefix}-bulkbar]`);
+        const label = document.querySelector(`[data-${prefix}-selected]`);
+        const text = {{ {
+            one: '1 selected'|t('livehand-seo'),
+            many: '{count} selected'|t('livehand-seo'),
+        }|json_encode|raw }};
+        const update = () => {
+            const count = picks.filter((p) => p.checked).length;
+            bar.hidden = count === 0;
+            label.textContent = count === 1 ? text.one : text.many.replace('{count}', count);
+            all.checked = count > 0 && count === picks.length;
+            all.indeterminate = count > 0 && count < picks.length;
+        };
+        picks.forEach((p) => p.addEventListener('change', update));
+        all.addEventListener('change', () => { picks.forEach((p) => { p.checked = all.checked; }); update(); });
+        form.addEventListener('submit', (event) => {
+            // getAttribute, not dataset: a digit after a dash ("-404") doesn't camel-case.
+            const messages = event.submitter?.getAttribute(`data-${prefix}-confirm`);
+            if (!messages) return;
+            const count = picks.filter((p) => p.checked).length;
+            const { one, many } = JSON.parse(messages);
+            if (!confirm(count === 1 ? one : many.replace('{count}', count))) {
+                event.preventDefault();
+            }
+        });
+    })();
+{% endjs %}

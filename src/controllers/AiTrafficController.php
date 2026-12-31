@@ -6,6 +6,7 @@ use Craft;
 use livehand\seo\helpers\Input;
 use craft\web\Controller;
 use livehand\seo\engine\Crawl\BotPurpose;
+use livehand\seo\engine\Crawl\CrawlerSilence;
 use livehand\seo\Feature;
 use livehand\seo\Plugin;
 use livehand\seo\services\AiTraffic;
@@ -56,6 +57,8 @@ class AiTrafficController extends Controller
             'site' => $site,
             'sites' => $sites->getAllSites(),
             'counting' => $traffic->isCounting(),
+            'silence' => $traffic->silence($site !== null ? [(int)$site->id] : []),
+            'silenceDays' => CrawlerSilence::DAYS,
             'checks' => $checks,
             'verifying' => $checks && $verification->isEnabled(),
             'proxyNotes' => $checks ? $verification->proxyNotes() : [],

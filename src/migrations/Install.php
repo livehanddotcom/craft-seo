@@ -19,6 +19,7 @@ class Install extends Migration
 
     public function safeDown(): bool
     {
+        $this->dropTableIfExists(Table::TEMPLATE_PAGES);
         $this->dropTableIfExists(Table::STATE);
         $this->dropTableIfExists(Table::NOT_FOUND_DAILY);
         $this->dropTableIfExists(Table::SCHEDULE);
@@ -166,6 +167,7 @@ class Install extends Migration
         $this->createTable(Table::SCHEDULE, m261223_000000_schedule::columns($this));
         $this->createTable(Table::NOT_FOUND_DAILY, m261225_000000_not_found_daily::columns($this));
         $this->createTable(Table::STATE, m261226_000000_state::columns($this));
+        $this->createTable(Table::TEMPLATE_PAGES, m261230_000000_template_pages::columns($this));
     }
 
     private function createIndexes(): void
@@ -212,6 +214,7 @@ class Install extends Migration
         m261223_000000_schedule::createIndexes($this);
         m261225_000000_not_found_daily::createIndexes($this);
         m261226_000000_state::createIndexes($this);
+        m261230_000000_template_pages::createIndexes($this);
     }
 
     private function addForeignKeys(): void
@@ -238,5 +241,6 @@ class Install extends Migration
         m261220_000000_verified_bots::addForeignKeys($this);
         m261223_000000_schedule::addForeignKeys($this);
         m261225_000000_not_found_daily::addForeignKeys($this);
+        m261230_000000_template_pages::addForeignKeys($this);
     }
 }

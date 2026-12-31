@@ -30,7 +30,7 @@ class SaveSeoValues extends BaseJob implements RetryableJobInterface
         $site = Craft::$app->getSites()->getSiteById($this->siteId);
         // Active users only (the query's default status), who may still use the editor.
         $user = User::find()->id($this->userId)->one();
-        $editor = Plugin::getInstance()->getBulkEditor();
+        $editor = Jobs::plugin()->getBulkEditor();
         if ($site === null || !$user instanceof User || !$user->can(Plugin::PERMISSION_BULK) || !$editor->isAvailable()) {
             Craft::warning("Bulk SEO import for user {$this->userId} not saved: the user is gone, inactive or may no longer use the bulk editor.", __METHOD__);
 

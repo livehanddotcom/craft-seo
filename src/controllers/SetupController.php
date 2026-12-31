@@ -8,6 +8,7 @@ use livehand\seo\helpers\ElementUrls;
 use livehand\seo\helpers\FieldPath;
 use livehand\seo\helpers\Input;
 use livehand\seo\helpers\SearchAccess;
+use livehand\seo\helpers\SiteContexts;
 use craft\elements\Entry;
 use craft\elements\User;
 use craft\helpers\UrlHelper;
@@ -518,6 +519,8 @@ class SetupController extends Controller
             'doctor' => $plugin->hasFeature(Feature::Doctor) ? $plugin->getDoctor()->summary() : null,
             'questions' => $questions,
             'links' => $links,
+            'hasGetFound' => isset($links['defaults'], $links['overview']) && $plugin->hasFeature(Feature::GetFound),
+            'isLive' => SiteContexts::isProduction(),
         ];
     }
 

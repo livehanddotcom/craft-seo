@@ -5,7 +5,6 @@ namespace livehand\seo\jobs;
 use Craft;
 use craft\queue\BaseJob;
 use livehand\seo\helpers\Jobs;
-use livehand\seo\Plugin;
 use yii\queue\RetryableJobInterface;
 
 /**
@@ -19,7 +18,7 @@ class BuildLlmsFull extends BaseJob implements RetryableJobInterface
 
     public function execute($queue): void
     {
-        $plugin = Plugin::getInstance();
+        $plugin = Jobs::plugin();
         $plugin->getDocuments()->forgetResolvers(); // a long-running worker may hold what an earlier job looked up
         $plugin->getLlms()->rebuildFull($this->siteId, Craft::$app->getSites()->getSiteById($this->siteId));
     }

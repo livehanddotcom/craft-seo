@@ -80,10 +80,15 @@ final class FindingText
     public static function detail(string $id, array $data): ?string
     {
         $setOnPage = (bool)($data['setOnPage'] ?? false);
+        // A page without an entry (see TemplatePages).
+        $noEntry = (bool)($data['noEntry'] ?? false);
 
         return match ($id) {
-            'title.too-long' => self::tooLong($data) . ' '
-                . ($setOnPage ? Craft::t('livehand-seo', 'Shorten the SEO title on this page.') : Craft::t('livehand-seo', 'It comes from the defaults: shorten the entry’s title, or set an SEO title on this page.')),
+            'title.too-long' => self::tooLong($data) . ' ' . match (true) {
+                $setOnPage => Craft::t('livehand-seo', 'Shorten the SEO title on this page.'),
+                $noEntry => Craft::t('livehand-seo', 'It comes from the page’s name: give it a shorter one, or an SEO title.'),
+                default => Craft::t('livehand-seo', 'It comes from the defaults: shorten the entry’s title, or set an SEO title on this page.'),
+            },
             'description.too-long' => self::tooLong($data) . ' '
                 . ($setOnPage ? Craft::t('livehand-seo', 'Shorten the SEO description on this page.') : Craft::t('livehand-seo', 'It comes from the defaults: set a shorter SEO description on this page.')),
             // Only for a page whose defaults take it from a field.
@@ -93,9 +98,11 @@ final class FindingText
                 (isset($data['value']) && $data['value'] !== '' ? '“' . $data['value'] . '”. ' : '')
                 . Craft::t('livehand-seo', '{count, plural, =1{1 other page has it.} other{# other pages have it.}}', self::numbers($data, ['count']))
             ),
-            'robots.noindex', 'robots.nosnippet' => $setOnPage
-                ? Craft::t('livehand-seo', 'Set in this page’s SEO field.')
-                : Craft::t('livehand-seo', 'Set by the defaults.'),
+            'robots.noindex', 'robots.nosnippet' => match (true) {
+                $setOnPage && $noEntry => Craft::t('livehand-seo', 'Set on this page.'),
+                $setOnPage => Craft::t('livehand-seo', 'Set in this page’s SEO field.'),
+                default => Craft::t('livehand-seo', 'Set by the defaults.'),
+            },
             'canonical.elsewhere' => Craft::t('livehand-seo', 'Canonical URL: {url}', ['url' => (string)($data['canonical'] ?? '')]),
             'canonical.broken' => match ($data['reason'] ?? null) {
                 CanonicalTarget::GONE => Craft::t('livehand-seo', '{url} is gone (410).', ['url' => (string)($data['canonical'] ?? '')]),
@@ -222,8 +229,17 @@ final class FindingText
     public static function toFix(string $id, array $data = []): string
     {
         $field = (string)($data['field'] ?? '');
+        // A page without an entry has its values on a screen of its own (see TemplatePages).
+        $noEntry = (bool)($data['noEntry'] ?? false);
 
         return match (true) {
+            $noEntry && str_starts_with($id, 'title.') => Craft::t('livehand-seo', 'Enter an SEO title for this page, or give it another name.'),
+            $noEntry && str_starts_with($id, 'description.') => Craft::t('livehand-seo', 'Write an SEO description for this page.'),
+            $noEntry && $id === 'social-image.missing' => Craft::t('livehand-seo', 'Choose a social image for this page, or a default image in SEO defaults.'),
+            $noEntry && $id === 'robots.noindex' => Craft::t('livehand-seo', 'If people should find the page, turn off “Hide from search engines” for it or in the site’s SEO defaults, or remove the robots header rule that matches it.'),
+            $noEntry && $id === 'robots.nosnippet' => Craft::t('livehand-seo', 'If the page should appear in AI answers, remove nosnippet from the robots header rule that matches it.'),
+            $noEntry && $id === 'canonical.elsewhere' => Craft::t('livehand-seo', 'If the page should appear in search itself, clear its canonical URL.'),
+            $noEntry && $id === 'canonical.broken' => Craft::t('livehand-seo', 'Change its canonical URL to an address that loads, or clear it so the page names itself.'),
             $field !== '' && $id === 'description.missing' => Craft::t('livehand-seo', 'Fill in “{field}”, or write an SEO description in the page’s SEO field.', ['field' => $field]),
             $field !== '' && $id === 'social-image.missing' => Craft::t('livehand-seo', 'Choose a picture in “{field}”, or a social image in the page’s SEO field.', ['field' => $field]),
             default => self::toFixAnywhere($id),

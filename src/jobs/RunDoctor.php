@@ -4,7 +4,6 @@ namespace livehand\seo\jobs;
 
 use craft\queue\BaseJob;
 use livehand\seo\helpers\Jobs;
-use livehand\seo\Plugin;
 use yii\queue\RetryableJobInterface;
 
 /**
@@ -17,7 +16,7 @@ class RunDoctor extends BaseJob implements RetryableJobInterface
 
     public function execute($queue): void
     {
-        Plugin::getInstance()->getDoctor()->run(
+        Jobs::plugin()->getDoctor()->run(
             $this->siteId,
             progress: function(int $done, int $total, string $label) use ($queue): void {
                 $this->setProgress($queue, $total > 0 ? $done / $total : 1, $label);

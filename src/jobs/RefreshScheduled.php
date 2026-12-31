@@ -8,7 +8,6 @@ use craft\helpers\Queue;
 use craft\queue\BaseJob;
 use DateTime;
 use livehand\seo\helpers\Jobs;
-use livehand\seo\Plugin;
 use livehand\seo\services\Schedule;
 use Throwable;
 
@@ -44,7 +43,7 @@ class RefreshScheduled extends BaseJob
 
     private function refresh(): void
     {
-        $plugin = Plugin::getInstance();
+        $plugin = Jobs::plugin();
         $documents = $plugin->getDocuments();
         $schedule = $plugin->getSchedule();
         $refreshed = 0;

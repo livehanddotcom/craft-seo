@@ -4,7 +4,6 @@ namespace livehand\seo\jobs;
 
 use craft\queue\BaseJob;
 use livehand\seo\helpers\Jobs;
-use livehand\seo\Plugin;
 use yii\queue\RetryableJobInterface;
 
 /**
@@ -21,7 +20,7 @@ class SubmitIndexNow extends BaseJob implements RetryableJobInterface
 
     public function execute($queue): void
     {
-        $indexNow = Plugin::getInstance()->getIndexNow();
+        $indexNow = Jobs::plugin()->getIndexNow();
         if ($this->siteId === 0) {
             $indexNow->submitWaiting();
         } else {
