@@ -20,11 +20,12 @@ if (!isset(Route::getRoutes()->get('GET')[$landing])) {
 Route::get('livehand/seo', [OverviewController::class, 'index']);
 Route::get('livehand/seo/overview', [OverviewController::class, 'index'])->name('livehand-seo.overview');
 Route::post('livehand/seo/overview/add-widget', [OverviewController::class, 'addWidget']);
+Route::post('livehand/seo/overview/mark', [OverviewController::class, 'mark'])->middleware(RequireFeature::class.':'.Feature::GetFound->value);
 
 // Inertia fetches deferred shell props at the URL of a rendered POST.
 // Give these URLs a read-only GET that never calls the form action again.
 foreach ([
-    'transfer/run', 'setup/save-identity', 'setup/save-defaults', 'bulk/preview-import',
+    'transfer/run', 'setup/save-identity', 'setup/save-defaults', 'bulk/preview-import', 'pages/create',
     'redirects/save', 'redirects/preview', 'defaults/save', 'identity/save',
     'sitemaps/save-custom', 'crawlers/save', 'crawlers/save-headers', 'llms-txt/save', 'site-files/save',
 ] as $path) {
@@ -68,6 +69,19 @@ Route::prefix('livehand/seo/bulk')->middleware(RequireFeature::class.':'. Featur
     Route::post('save', 'save');
     Route::post('clear', 'clear');
 });
+
+Route::prefix('livehand/seo/pages')->middleware(RequireFeature::class.':'.Feature::TemplatePages->value)
+    ->controller(\LiveHand\Seo\Cp\TemplatePagesController::class)->group(function () {
+        Route::get('/', 'index')->name('livehand-seo.pages');
+        Route::get('new', 'new');
+        Route::get('{pageId}', 'edit')->whereNumber('pageId');
+        Route::post('create', 'create');
+        Route::post('save', 'save');
+        Route::post('preview', 'preview');
+        Route::post('add', 'add');
+        Route::post('ignore', 'ignore');
+        Route::post('delete', 'delete');
+    });
 
 Route::prefix('livehand/seo/redirects')->middleware(RequireFeature::class.':'. Feature::Redirects->value)->controller(\LiveHand\Seo\Cp\RedirectsController::class)->group(function () {
     Route::get('/', 'index')->name('livehand-seo.redirects');

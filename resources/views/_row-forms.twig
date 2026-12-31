@@ -1,0 +1,19 @@
+{#
+    The forms which the rows' menus send (see _row-menu.twig).
+    Variables: prefix, rows (with an id), inputs (what else to send, by name, optional).
+#}
+{% for row in rows %}
+    <form method="post" id="{{ prefix }}-form-{{ row.id }}" class="{{ prefix }}-form">
+        {{ csrfInput() }}
+        {{ hiddenInput('ids[]', row.id) }}
+        {% for name, value in inputs ?? {} %}{{ hiddenInput(name, value) }}{% endfor %}
+    </form>
+{% endfor %}
+<script>
+    document.querySelectorAll({{ ('.' ~ prefix ~ '-form')|json_encode|raw }}).forEach((form) => {
+        form.addEventListener('submit', (event) => {
+            const question = event.submitter?.dataset.confirm;
+            if (question && !confirm(question)) event.preventDefault();
+        });
+    });
+</script>

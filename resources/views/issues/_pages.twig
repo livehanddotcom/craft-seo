@@ -1,0 +1,26 @@
+{#
+    Pages with an issue, each with an edit link and its specifics.
+    Variables: rows (title, editUrl, uri, site, detail), showSites.
+#}
+{% set showDetails = rows|filter(p => p.detail ?? false)|length > 0 %}
+<table class="data fullwidth lh-seo-issues-table">
+    <thead>
+        <tr>
+            <th scope="col">{{ 'Page'|t('livehand-seo') }}</th>
+            {% if showSites %}<th scope="col">{{ 'Site'|t('livehand-seo') }}</th>{% endif %}
+            {% if showDetails %}<th scope="col">{{ 'Details'|t('livehand-seo') }}</th>{% endif %}
+        </tr>
+    </thead>
+    <tbody>
+        {% for p in rows %}
+            <tr>
+                <th scope="row">
+                    {% if p.editUrl %}<a href="{{ p.editUrl }}">{{ p.title }}</a>{% else %}{{ p.title }}{% endif %}
+                    {% if p.uri is not null %}<div class="light smalltext"><code>/{{ p.uri == '__home__' ? '' : p.uri }}</code></div>{% endif %}
+                </th>
+                {% if showSites %}<td>{{ p.site ? p.site.name|t('site') }}</td>{% endif %}
+                {% if showDetails %}<td>{{ p.detail }}</td>{% endif %}
+            </tr>
+        {% endfor %}
+    </tbody>
+</table>

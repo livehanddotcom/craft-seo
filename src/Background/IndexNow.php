@@ -80,8 +80,8 @@ final class IndexNow
         $this->remember("$siteId:$id", $url);
     }
 
-    /** An address which was in the sitemap, and isn't any more. */
-    public function pageRemoved(int $siteId, string $url): void
+    /** Something about an address without an entry: a custom URL, a page of a template, or one which isn't in the sitemap any more. */
+    public function urlChanged(int $siteId, string $url): void
     {
         $this->remember("$siteId:u".md5($url), $url);
     }
@@ -107,11 +107,11 @@ final class IndexNow
         $new = $rows($after);
         foreach ($new as $url => $date) {
             if (!array_key_exists($url, $old) || $old[$url] !== $date) {
-                $this->remember("$site->id:u".md5($url), $url);
+                $this->urlChanged($site->id, $url);
             }
         }
         foreach (array_diff_key($old, $new) as $url => $_) {
-            $this->pageRemoved($site->id, $url);
+            $this->urlChanged($site->id, $url);
         }
     }
 

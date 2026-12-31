@@ -10,6 +10,9 @@
 {{ hiddenInput('siteId', site.id) }}
 
 <p>{{ 'For pages without an entry behind them, like a page from a template route or another app on the same domain. Use a path relative to the site (/about) or a full URL on {host}. The date is optional: when the page last changed.'|t('livehand-seo', { host: site.baseUrl|split('/')[2] ?? site.baseUrl }) }}</p>
+{% if canEditPages %}
+    <p>{{ 'Is it one of your templates? Then add it under {link} instead: there you can give it a title, description and picture too.'|t('livehand-seo', { link: tag('a', { href: cpUrl('livehand/seo/pages', { forSite: site.handle }), text: 'Pages without an entry'|t('livehand-seo') }) })|raw }}</p>
+{% endif %}
 
 {{ forms.editableTableField({
     label: 'Custom URLs'|t('livehand-seo'),

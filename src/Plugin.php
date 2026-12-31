@@ -37,6 +37,7 @@ class Plugin extends CraftPlugin
     public const PERMISSION_ISSUES = 'livehand-seo:view-issues';
     public const PERMISSION_TRAFFIC = 'livehand-seo:view-ai-traffic';
     public const PERMISSION_BULK = 'livehand-seo:bulk-edit';
+    public const PERMISSION_PAGES = 'livehand-seo:edit-pages';
 
     /**
      * The shared "LiveHand" CP nav item. Every LiveHand plugin adds its
@@ -174,7 +175,7 @@ class Plugin extends CraftPlugin
         \Illuminate\Console\Events\CommandFinished::class => [Publishing\CraftChanges::class, Background\Maintenance::class],
 
         \Illuminate\Foundation\Http\Events\RequestHandled::class => Publishing\Responses::class,
-        \CraftCms\Cms\GarbageCollection\Events\RunningGarbageCollection::class => [Redirects\ElementChanges::class, Cp\AiTraffic::class],
+        \CraftCms\Cms\GarbageCollection\Events\RunningGarbageCollection::class => [Redirects\ElementChanges::class, Cp\AiTraffic::class, Publishing\PageList::class],
         \CraftCms\Cms\View\Events\PageTemplateRendering::class => Output::class,
         PageTemplateRendered::class => Output::class,
         TwigCreated::class => Output::class,
@@ -273,6 +274,7 @@ class Plugin extends CraftPlugin
             new Permission(self::PERMISSION_ISSUES, Cp\Text::t('View SEO issues')),
             new Permission(self::PERMISSION_TRAFFIC, Cp\Text::t('View AI traffic')),
             new Permission(self::PERMISSION_BULK, Cp\Text::t('Use the bulk SEO editor (on pages they can edit)')),
+            new Permission(self::PERMISSION_PAGES, Cp\Text::t('Edit pages without an entry')),
         ];
     }
 }

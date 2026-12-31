@@ -1,4 +1,5 @@
-/* SEO check findings, shared by the SEO field, the entry sidebar and LiveHand → SEO issues. */
+/* SEO check findings, shared by the SEO field, the entry sidebar and LiveHand → SEO issues,
+   and what other screens have in common. */
 
 /* SEO checks: what's worth fixing on this page. */
 .lh-seo-issues {
@@ -338,6 +339,48 @@ livehand-seo-checks {
   margin-bottom: 20px;
 }
 
+/* The one thing to do next, over the cards. */
+.lh-seo-next {
+  display: grid;
+  gap: 4px 16px;
+  margin-bottom: 20px;
+  padding: 14px 16px;
+  border: 1px solid var(--link-color, #2563eb);
+  border-radius: var(--large-border-radius, 6px);
+}
+
+.lh-seo-next h2 {
+  margin: 0;
+  font-size: 13px;
+}
+
+.lh-seo-next p {
+  max-width: 75ch;
+  margin: 0;
+  font-size: 15px;
+}
+
+.lh-seo-next .btn {
+  justify-self: start;
+  margin-top: 8px;
+}
+
+@media (min-width: 700px) {
+  .lh-seo-next {
+    grid-template-columns: 1fr auto;
+    align-items: center;
+  }
+
+  .lh-seo-next p {
+    grid-column: 1;
+  }
+
+  .lh-seo-next .btn {
+    grid-area: 1 / 2 / 3 / 3;
+    margin-top: 0;
+  }
+}
+
 .lh-seo-overview {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
@@ -373,9 +416,111 @@ livehand-seo-checks {
   margin: 0;
 }
 
+/* What the owner does elsewhere, such as in Google Search Console. */
+.lh-seo-get-found {
+  margin-top: 28px;
+}
+
+.lh-seo-get-found h3 {
+  margin: 20px 0 0;
+}
+
+.lh-seo-get-found :is(p, code) {
+  max-width: 75ch;
+  overflow-wrap: anywhere;
+}
+
+.lh-seo-get-found code {
+  display: block;
+  width: fit-content;
+  margin-top: 4px;
+}
+
+.lh-seo-get-found__steps > li {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--hairline-color, #e3e5e8);
+}
+
+.lh-seo-get-found__steps p {
+  margin: 0 0 6px;
+}
+
+.lh-seo-get-found__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.lh-seo-get-found__done {
+  margin-top: 12px;
+}
+
+.lh-seo-get-found__done summary {
+  width: max-content;
+  cursor: pointer;
+}
+
+.lh-seo-get-found__done li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+}
+
 .lh-seo-overview-widget .lh-seo-overview-summary {
   font-size: inherit;
   margin-bottom: 8px;
+}
+
+/* A list that's wider than the screen scrolls in its box. */
+.lh-seo-scroll {
+  overflow-x: auto;
+}
+
+/* The views of a list (resources/views/_views.twig) */
+.lh-seo-views {
+  display: flex;
+  gap: 16px;
+  margin: 24px 0 8px;
+  border-bottom: 1px solid var(--hairline-color, #e3e5e8);
+}
+
+.lh-seo-views a {
+  margin-bottom: -1px;
+  padding: 8px 2px;
+  border-bottom: 2px solid transparent;
+  color: inherit;
+  text-decoration: none;
+}
+
+.lh-seo-views a.sel {
+  border-bottom-color: currentColor;
+  font-weight: 600;
+}
+
+/* What can be done with the ticked rows (_bulk-select.twig) */
+.lh-seo-bulkbar {
+  gap: 8px;
+  align-items: center;
+  margin-left: auto;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--gray-050, #f3f7fc);
+}
+
+/* What else can be done with one row (_row-menu.twig) */
+.lh-seo-row-menu .pane {
+  position: absolute;
+  inset-inline-end: 1rem;
+  z-index: 5;
+  width: 270px;
+  background: var(--body-bg, white);
+  white-space: normal;
+}
+
+.lh-seo-row-menu .pane p {
+  margin: 4px 0 12px;
 }
 
 .lh-seo-schema-issues { list-style: none; padding: 0; margin: 0 0 12px; }

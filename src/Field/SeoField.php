@@ -139,7 +139,7 @@ final class SeoField extends Field
             ? FailSafe::run(fn () => app(Documents::class)->preview($entry)) : null;
         $defaults = $preview['defaults'] ?? [];
         /** @var array<string, string> $html */
-        $html = $preview ? (FailSafe::run(fn () => FieldHtml::parts($entry, $this->handle, $preview)) ?? []) : [];
+        $html = $preview ? (FailSafe::run(fn () => FieldHtml::parts(FieldHtml::page($entry), $this->handle, $preview, $entry->getType()->id)) ?? []) : [];
 
         // The group gives everything in it the space Craft has between fields.
         $ui = Ui::make([Group::make('seo-'.$this->handle, array_values(array_filter([

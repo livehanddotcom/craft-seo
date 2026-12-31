@@ -15,6 +15,7 @@ This is version 2, for Craft 6. It's a beta, like Craft 6 itself. For Craft 5, u
 - [Upgrading from Craft 5](#upgrading-from-craft-5)
 - [Setup](#setup)
 - [Overview](#overview)
+  - [Get found](#get-found)
 - [SEO defaults](#seo-defaults)
   - [Large pictures in search results](#large-pictures-in-search-results)
 - [Sitemaps](#sitemaps)
@@ -25,6 +26,7 @@ This is version 2, for Craft 6. It's a beta, like Craft 6 itself. For Craft 5, u
 - [Structured data](#structured-data)
 - [SEO checks](#seo-checks)
 - [Bulk SEO editor](#bulk-seo-editor)
+- [Pages without an entry](#pages-without-an-entry)
 - [The Doctor](#the-doctor)
 - [Redirects](#redirects)
   - [Pattern redirects](#pattern-redirects)
@@ -44,6 +46,7 @@ This is version 2, for Craft 6. It's a beta, like Craft 6 itself. For Craft 5, u
   - [llms-full.txt](#llms-fulltxt)
   - [Markdown versions of pages](#markdown-versions-of-pages)
 - [AI traffic](#ai-traffic)
+  - [When AI search crawlers stay away](#when-ai-search-crawlers-stay-away)
   - [Real and fake search engine crawlers](#real-and-fake-search-engine-crawlers)
 - [Site files](#site-files)
 - [Exporting and importing settings](#exporting-and-importing-settings)
@@ -67,7 +70,7 @@ This is version 2, for Craft 6. It's a beta, like Craft 6 itself. For Craft 5, u
 
 ## Requirements
 
-- Craft CMS 6.0.0-beta.6 or later
+- Craft CMS 6.0.0-beta.7 or later
 - PHP 8.5 or later
 - MySQL 8.0.17+, PostgreSQL 13+ or MariaDB 10.4.6+. SQLite 3.38+ works too, but Craft still calls its own support for it experimental.
 - CKEditor 6 is optional. See [Integrations](#integrations).
@@ -81,7 +84,7 @@ From the control panel: go to **Plugin Store**, search for **LiveHand SEO**, and
 Or with Composer, from your project's folder:
 
 ```sh
-composer require "livehand/craft-seo:^2.0.0-beta.3"
+composer require "livehand/craft-seo:^2.0.0-beta.4"
 php craft plugin/install livehand-seo
 ```
 
@@ -100,7 +103,7 @@ Without them, some work waits until someone uses the control panel or visits the
 
 ## Upgrading from Craft 5
 
-Version 2 keeps your settings, SEO values, redirects, 404s, reports and page dates, and builds each page's tags again. Craft 6 and this version are both betas, so try the upgrade on a copy of your site first.
+Version 2 keeps your settings, SEO values, pages without an entry, redirects, 404s, reports and page dates, and builds each page's tags again. Craft 6 and this version are both betas, so try the upgrade on a copy of your site first.
 
 **Before the upgrade, on Craft 5:**
 
@@ -115,7 +118,7 @@ Version 2 keeps your settings, SEO values, redirects, 404s, reports and page dat
 Follow [Craft's upgrade guide](https://craftcms.com/docs/6.x/upgrade). If Craft's upgrade tool says to remove LiveHand SEO, don't uninstall it: that deletes your redirects, 404s and reports. Ask for version 2 instead, before you run `composer update`:
 
 ```sh
-composer require "livehand/craft-seo:^2.0.0-beta.3" --no-update
+composer require "livehand/craft-seo:^2.0.0-beta.4" --no-update
 ```
 
 Check these before you run `php artisan craft:up`:
@@ -148,7 +151,7 @@ After install, **LiveHand SEO → Set up** walks through the essentials, one ste
 5. **Crawlers & AI**: a preset for which AI crawlers may visit. Content-Signal and your own robots.txt rules are kept. Admins can also turn on [large pictures in search results](#large-pictures-in-search-results) and [IndexNow](#indexnow) here.
 6. **Check the live site**: runs [the Doctor](#the-doctor).
 
-The last page counts what the site has now, such as how many pages have a description, and says what's still open.
+The last page counts what the site has now, such as how many pages have a description, and says what's still open. Once the site is live, go on with [Get found](#get-found).
 
 Each step saves through the same settings as its full screen, so a site set up by hand, by an import or by a deploy counts as set up. **Set up** stays in the nav until the identity, defaults and crawler steps are done, or until you choose **Finish setup**; it's offered only where admin changes are allowed, and only to people who can change those settings. It opens again from its URL, `admin/livehand/seo/setup`, or from the link in the plugin settings. After an install, **Set up** has a badge until you open it.
 
@@ -160,12 +163,14 @@ Then:
 
 ## Overview
 
-**LiveHand SEO → Overview** shows each area at a glance, with a light (**OK**, **Could be better**, **Needs attention**, **Broken**, **Info**) and a link to the screen with the details:
+**LiveHand SEO → Overview** starts with one **next step**: what's most worth doing now, with a button that leads there. What's broken on the live site comes first, then an unfinished setup and what the identity lacks, then issues on your pages and redirects. After those come what the site's owner does elsewhere ([Get found](#get-found)), new [pages without an entry](#pages-without-an-entry) and suggestions. Each person gets the first step they may do themselves.
+
+Below it, each area has a light (**OK**, **Could be better**, **Needs attention**, **Broken**, **Info**) and a link to the screen with the details:
 
 - **Live site check**: the Doctor's latest result.
-- **Page issues**: the kinds of issue the SEO checks found, by severity, with the most common ones, and what's missing in the identity.
+- **Page issues**: the kinds of issue the SEO checks found, by severity, with the most common ones, what's missing in the identity, and new [pages without an entry](#pages-without-an-entry).
 - **Redirects and 404s**: how many redirects were used this week, redirects that lead nowhere, loop or chain, and the addresses that returned "not found" this week.
-- **Crawlers**: search engine and AI crawler visits this week, fake crawlers caught, visitors sent by AI assistants, and crawler visits that got an error.
+- **Crawlers**: search engine and AI crawler visits this week, fake crawlers caught, visitors sent by AI assistants, crawler visits that got an error, and whether [AI search crawlers stay away](#when-ai-search-crawlers-stay-away).
 - **Sitemaps and indexing**: pages listed in sitemaps, pages kept out of search on purpose, and the last IndexNow submission.
 - **The plugin** (admins): its version, whether Craft has seen an update, and any of its background jobs that failed this week.
 - **Set up**: steps left, while setup isn't finished.
@@ -174,7 +179,20 @@ If the site's own settings keep search engines away, the overview says so above 
 
 Each person sees only the cards for what they're allowed to see. Everything comes from data the plugin keeps on the site; the screen makes no outside requests (the update notice uses what Craft already fetched). Search performance (clicks, rankings, which pages Google has indexed) comes from Google Search Console, which the plugin doesn't connect to.
 
-**Add to my dashboard** puts the **SEO overview** widget on your Craft dashboard: the same headline and one line per area. It's also in the dashboard's **New widget** menu.
+**Add to my dashboard** puts the **SEO overview** widget on your Craft dashboard: the same headline, the next step and one line per area. It's also in the dashboard's **New widget** menu.
+
+### Get found
+
+Part of what gets a site found happens elsewhere, with an account of the owner's. On the live site, the overview lists it at the bottom, with a link to each place and what to do there:
+
+- **Google Search Console** and **Bing Webmaster Tools**: confirm that the site is yours, and submit its sitemaps. The list shows their addresses.
+- **Google's AI answers**: the setting in Search Console that decides whether AI Overviews and AI Mode may show the site.
+- **Google Business Profile** and **Bing Places for Business**, if the identity is a local business.
+- **Google Merchant Center**, if the site has products.
+- **Favorites at Google**, if the site publishes news.
+- **AI crawlers**, for as long as [they stay away](#when-ai-search-crawlers-stay-away).
+
+The plugin can't see any of that, so mark what's done, or what the site doesn't need. The list is there for everyone who may edit the SEO defaults. Each domain has one of its own, kept in the database: it works where admin changes aren't allowed, too.
 
 ## SEO defaults
 
@@ -218,7 +236,7 @@ Each site's **publication name** must match the name its articles show on news.g
 
 ### Custom URLs and other sitemaps
 
-For pages with no entry behind them (a template route, a page served by another app on the same domain), click **Edit** next to a site under **LiveHand SEO → Sitemaps**. Add each URL as a path relative to the site (`/about`) or a full URL on the site's domain, with an optional date it last changed. They're listed in `/sitemaps/custom-1.xml`, linked from the site's `/sitemap.xml`. On the same screen, **Other sitemaps** links sitemap files made by something else on the same domain (a shop at `/shop/sitemap.xml`) from the index. Both are stored in project config, per site. URLs on another domain are refused, since search engines ignore them. Custom URLs aren't listed in llms.txt. When IndexNow is on, added URLs and URLs with a new date are sent, and so are removed ones.
+A page that a template of yours makes joins the sitemap when you add it under [Pages without an entry](#pages-without-an-entry). For others, such as the pages of another app on the same domain, click **Edit** next to a site under **LiveHand SEO → Sitemaps**. Add each URL as a path relative to the site (`/about`) or a full URL on the site's domain, with an optional date it last changed. They're listed in `/sitemaps/custom-1.xml`, linked from the site's `/sitemap.xml`. On the same screen, **Other sitemaps** links sitemap files made by something else on the same domain (a shop at `/shop/sitemap.xml`) from the index. Both are stored in project config, per site. URLs on another domain are refused, since search engines ignore them. Custom URLs aren't listed in llms.txt. When IndexNow is on, added URLs and URLs with a new date are sent, and so are removed ones.
 
 To add URLs from your module, register a listener in your service provider. Give each page a path or a full URL on the site's domain. You can include the date it last changed as `YYYY-MM-DD` or a `DateTimeInterface`.
 
@@ -308,7 +326,7 @@ Each finding says how serious it is (**Broken**, **Problem**, **Could be better*
 
 - **In the SEO field**: each entry lists what the checks find on it as it is now, draft changes included, and the list refreshes after each autosave. Under it are three questions to ask yourself before you publish. No check can answer them, and nothing about them is saved.
 - **In the sidebar**: an **SEO issues** box on each page's edit screen counts what was found and names the most serious few; **Show details** jumps to the full list in the SEO field. Where the entry type has no SEO field, the box shows the full list and the questions itself. It refreshes after each autosave too. When you edit a page in a slide-out, its boxes are in the **Info** panel.
-- **LiveHand SEO → SEO issues**: every issue across the site, most serious first, with how many pages have it. Click one to list those pages, with a link to edit each. Filter by site. If pages have no description or social image, and their entry type has a field that does, the issue offers that field: one click uses it for every page of the type. This changes the SEO defaults, so it takes the permission to edit those, and a site where admin changes are allowed.
+- **LiveHand SEO → SEO issues**: every issue across the site, most serious first, with how many pages have it. Click one to list those pages, with a link to edit each. The [pages without an entry](#pages-without-an-entry) that you added are among them. Filter by site. If pages have no description or social image, and their entry type has a field that does, the issue offers that field: one click uses it for every page of the type. This changes the SEO defaults, so it takes the permission to edit those, and a site where admin changes are allowed.
 
 ## Bulk SEO editor
 
@@ -324,11 +342,28 @@ Each finding says how serious it is (**Broken**, **Problem**, **Could be better*
 
 The editor lists the pages LiveHand SEO has tags for: live pages with a URL. It only changes the SEO field's title and description; the rest of the field, and every other field, are left as they are.
 
+## Pages without an entry
+
+Some pages have no entry: a template makes them at an address of their own, like the list of your articles at `/blog`. They get the site's tags, with their main heading in the title. Under **LiveHand SEO → Pages without an entry** you say which of them people should find in search, and what each is called there.
+
+- **New**: when somebody opens such a page, it's listed here. **Add** the ones that belong in search. **Ignore** the others, like a cart or a thank-you page.
+- **Added**: these are in the sitemap, the SEO checks, [the Doctor](#the-doctor) and the breadcrumbs of the pages below them (Home › Blog › Post). Each has what an entry has in its SEO field, with the same previews: title, description, social image, canonical URL, and whether search engines may show it. **Name** is what it's called in its title and in breadcrumbs. Leave it blank to use the page's main heading.
+- **Ignored**: the plugin doesn't ask about these again. What you entered is kept.
+- **Add a page** adds one by its address, before anybody has opened it.
+
+Good to know:
+
+- **The template wins.** If it sets a title, a description or another value itself, with [`seo.set()`](#setting-tags-from-a-template) or a tag of its own, the page keeps that. The screen says which values those are.
+- **Not everything is listed as new**: not the pages a template or a [robots header rule](#robots-headers) hides from search engines, addresses with a query string, page 2 of a list, or addresses with a space, a percent sign or something like an order number in them. An address can also have a part that changes, like the month of a calendar. So the plugin lists ten new pages of one template at most. Add more by their address.
+- If an entry has the same address, visitors get the entry. The list tells you, and also when a page no longer seems to exist.
+- They're content, not project config, so people with the **Edit pages without an entry** permission can change them on the live site.
+- What the plugin needs for such a page is cached, so most views take no database query for it.
+
 ## The Doctor
 
 The [SEO checks](#seo-checks) look at what the plugin outputs. **LiveHand SEO → Doctor** checks what the site actually serves: it fetches the live pages over HTTP, the way a crawler does, and compares them with what the plugin outputs. That catches what no setting can show, such as a template without `{{ seo.head }}`, a static cache or CDN serving an old copy, a theme adding its own title or canonical tag, or a server rule adding `noindex`. The report starts with whether the site's own settings [keep search engines away](#when-search-engines-are-kept-away).
 
-Per site it fetches the homepage, also if it's only a template, and the most recently updated page of each section (up to 10 pages per site), plus `sitemap.xml` and its first file, `llms.txt`, and the site files it has (ads.txt, app-ads.txt, security.txt, humans.txt). Per host it fetches `robots.txt` and the `http://` address of an `https://` site. Each page is checked for:
+Per site it fetches the homepage, also if it's only a template, the most recently updated page of each section, and [pages without an entry](#pages-without-an-entry) that you added: 10 pages per site at most. It also fetches `sitemap.xml` and its first file, `llms.txt`, and the site files it has (ads.txt, app-ads.txt, security.txt, humans.txt). Per host it fetches `robots.txt` and the `http://` address of an `https://` site. Each page is checked for:
 
 - **Loading**: errors, no answer, redirect loops, and the page's own address redirecting (often a base URL with the wrong scheme or `www`).
 - **The plugin's tags**: none of them in the page (broken), some different (an old cached copy, or the template's own), a second `<title>`, or a second canonical, description, robots or Open Graph tag with a different value.
@@ -614,6 +649,12 @@ Turn on **Also at the page's own address** in the plugin settings to answer requ
 
 Crawlers are recognized by the name in their user agent, from the same list as Crawlers & AI. Bots that aren't on the list aren't counted. User agents can be faked, so read most of these as trends. The search engines that publish how to check their crawlers are checked, as below.
 
+### When AI search crawlers stay away
+
+A firewall or CDN can turn AI crawlers away before they reach the site, whatever robots.txt says. Cloudflare has settings for that, for example. Nothing on the site can see it, but there's a sign: Google comes by, and no AI search crawler does.
+
+If it's been like that for 30 days, and robots.txt lets them in, the AI traffic screen says so, with where to look. It's a hint, not an issue: a cache in front of the site may have answered them, or they haven't found the site yet. The overview has it among the crawlers and under [Get found](#get-found).
+
 ### Real and fake search engine crawlers
 
 Scrapers and SEO tools often call themselves Googlebot to get past rules meant for others. Requests claiming to be **Googlebot**, **Bingbot** or **Applebot** are checked the way Google, Microsoft and Apple describe. The address must reverse-resolve to a name in the operator's domain (`googlebot.com` or `google.com`; `search.msn.com`; `applebot.apple.com`), and that name must resolve back to the same address. A PTR record alone isn't enough, since anyone can point their own address's PTR at `googlebot.com`. Google also lists `googleusercontent.com` for some of its fetchers, but any Google Cloud customer's server resolves there too, so it doesn't count as proof.
@@ -799,6 +840,7 @@ On Craft Team and Pro, give editors what they need under Settings → Users → 
 | **Manage redirects** | Redirects (with import, export and checks) and 404s, and the Redirects box on entry edit screens. Redirects are content, so they can be managed on the live site too. |
 | **Manage SEO settings** | Crawlers & AI, llms.txt (with Full text for AI tools) and Site files. Crawlers & AI and llms.txt are project config, so they can only be changed where admin changes are allowed; site files can be changed anywhere. |
 | **View SEO issues** | SEO issues and the Doctor (seeing its report and running it). Anyone who can edit an entry sees its own checks in the SEO field and the sidebar. |
+| **Edit pages without an entry** | Pages without an entry, in the sites they can edit. They're content, so they can be changed on the live site too. |
 | **View AI traffic** | AI traffic. |
 | **Use the bulk SEO editor (on pages they can edit)** | The bulk SEO editor, with CSV export and import. Changing a page still needs permission to save it (for entries, **Save entries** in its section, and access to the site on multi-site installs). Pages they can view but not save are listed read-only; pages they can't view aren't listed. |
 
@@ -815,8 +857,9 @@ Support for Commerce, Digital Products, Solspace Calendar, Campaign, Shopify, Ne
 With [Feed Me](https://plugins.craftcms.com/feed-me), a LiveHand SEO field gets a row for each of its parts on a feed's mapping screen: title, description, canonical URL, social title, social description, social image, and the noindex, nofollow and "Leave out of the sitemap" switches. Map the columns you have; each part can also have a default.
 
 - Only mapped parts change. The others keep what each page already has, so a feed that only brings descriptions leaves titles alone. An empty value keeps what's there too, unless the feed is set to **Set empty values**, which clears it (back to the defaults).
-- **Social image**: an existing image's ID or filename (a URL works too: its filename is used). Images aren't uploaded, so add them to a volume first. One that can't be found is skipped and logged in Feed Me's logs.
+- **Social image**: an existing image's ID or filename (a URL works too: its filename is used). Images aren't uploaded, so add them to a volume first. One that can't be found is skipped and logged.
 - **Switches**: yes or no (also true/false, 1/0, on/off). Anything else is skipped and logged.
+- What was skipped is in Feed Me's logs and in Craft's own (`storage/logs`). If your site has no queue worker, look in Craft's: Feed Me's can miss it.
 - Values are taken whole: a `|` in a title isn't read as Feed Me's separator for lists. If a column has several values, the first one counts.
 
 Imported pages get their tags, sitemap entries and checks like any saved page. Feeds you made on Craft 5 keep working.
@@ -841,7 +884,7 @@ Tags are inserted before `</head>` automatically. To place them yourself, turn o
 
 Change the tags with [`seo.set()`](#setting-tags-from-a-template), not with a filter such as `|replace`. In a preview, and until a change to the page has been stored, they're only put in when the rest of the page is ready, so a filter wouldn't see them.
 
-Pages with no element behind them (a template Craft routes to directly, or a custom route) get the site's tags. A title, description or canonical the template outputs itself is kept. If the template has no title of its own, the page's main heading (`<h1>`) goes into the site's title template, also if you place the tags with `{{ seo.head }}`. The home page is named after the site.
+Pages with no element behind them (a template Craft routes to directly, or a custom route) get the site's tags, and what you entered for them under [Pages without an entry](#pages-without-an-entry). A title, description or canonical the template outputs itself is kept. If the template has no title of its own, the page's main heading (`<h1>`) goes into the site's title template, also if you place the tags with `{{ seo.head }}`. The home page is named after the site.
 
 ### Setting tags from a template
 
@@ -899,15 +942,15 @@ Craft 6’s MCP server lets AI agents work with the site as a signed-in user. Li
 
 | Tool | What it answers | Needs |
 |---|---|---|
-| `livehand_seo_page` | A page's SEO tags as served (title, description, canonical, robots, hreflang, Open Graph, X card, structured data), the issues found on it, its Markdown version if it has one, and its edit link. By URL, path or element ID. | No additional permission for live pages by address. Looking up an element ID requires permission to view it. |
+| `livehand_seo_page` | A page's SEO tags as served (title, description, canonical, robots, hreflang, Open Graph, X card, structured data), the issues found on it, its Markdown version if it has one, and its edit link. By URL, path or element ID. Also for a page without an entry that you added. | No additional permission for live pages by address. Looking up an element ID requires permission to view it. |
 | `livehand_seo_issues` | Every SEO issue with how many pages have it, and what the site's identity lacks; or the pages with one issue. By site and section. | **View SEO issues** |
 | `livehand_seo_doctor` | The Doctor's latest check of the live site: what's broken or has a problem, URL by URL. | **View SEO issues** |
 | `livehand_seo_redirect_check` | What happens at an address: the redirect that answers it and every step of a chain, a loop, a page, or a 404 (with its request count and pages it could redirect to). | **Manage redirects** |
 | `livehand_seo_not_found` | The most requested 404s, with suggested pages. | **Manage redirects** |
 | `livehand_seo_sitemaps` | Each site's sitemap files and URL counts, custom URLs and IndexNow. | **Edit SEO defaults** |
-| `livehand_seo_ai_traffic` | AI crawler requests and AI referrals for the last 7 or 30 days. | **View AI traffic** |
+| `livehand_seo_ai_traffic` | AI crawler requests and AI referrals for the last 7 or 30 days, and whether AI search crawlers stay away. | **View AI traffic** |
 
-Craft only offers an agent the tools its user's permissions allow, and because every tool is read-only, a token with Craft's "Read only" access can use them all. None of them changes anything or calls LiveHand. To change a page's SEO, an agent edits the page's LiveHand SEO field with Craft's own element tools; the defaults are changed in the control panel. The tools also add a short guide to the instructions Craft's `info_get` gives agents.
+Craft only offers an agent the tools its user's permissions allow, and because every tool is read-only, a token with Craft's "Read only" access can use them all. None of them changes anything or calls LiveHand. To change a page's SEO, an agent edits the page's LiveHand SEO field with Craft's own element tools; the defaults and the pages without an entry are changed in the control panel. The tools also add a short guide to the instructions Craft's `info_get` gives agents.
 
 ## Background work
 
@@ -940,7 +983,7 @@ Craft’s queue indicator shows the progress. You can use Craft’s automatic qu
 
 Pages carry cache tags for their site and entry. Craft’s [HTTP cache package](https://github.com/craftcms/http-cache), which isn’t released yet, uses those tags with Cloudflare (all plans), Fastly, Varnish or a static cache. Craft clears the entry’s cached pages when you save it, just before its new tags are published. If the tags changed, the plugin clears the same pages once more, so that a cache can’t keep a copy from in between. For changes it picks up in the background, it clears each page whose tags changed. If there are more than 200, it clears their sites once at the end instead. Settings that affect how the tags are displayed, such as the language or x-default site, clear the affected sites even if the stored text stays the same.
 
-For other caches, listen for `PagesChangedEvent` in your service provider so your listener runs in queue workers too. Use the element IDs together with the site IDs.
+For other caches, listen for `PagesChangedEvent` in your service provider so your listener runs in queue workers too. Use the element IDs together with the site IDs. The addresses of changed pages without an entry are in `urls`.
 
 ```php
 use Illuminate\Support\Facades\Event;
@@ -950,6 +993,7 @@ Event::listen(PagesChangedEvent::class, function (PagesChangedEvent $event) {
     foreach ($event->elementIds as $elementType => $ids) {
         // Refresh these IDs for the sites in $event->siteIds.
     }
+    // and the ones in $event->urls, which have no element
 });
 ```
 

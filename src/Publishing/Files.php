@@ -35,6 +35,7 @@ use LiveHand\Seo\Engine\Sitemap\CustomUrls;
 use LiveHand\Seo\Engine\Sitemap\NewsArticle;
 use LiveHand\Seo\Engine\Sitemap\NewsSitemap;
 use LiveHand\Seo\Engine\Sitemap\SitemapFile;
+use LiveHand\Seo\Engine\Sitemap\SitemapRow;
 use LiveHand\Seo\Engine\Sitemap\SitemapXml;
 use LiveHand\Seo\Feature;
 use LiveHand\Seo\Plugin;
@@ -114,10 +115,24 @@ final class Files
 
     private function custom(Site $site): array
     {
-        $custom = (array)$this->config->get('livehandSeo.sitemaps.'.$site->uid);
-        $custom['urls'] = [...($custom['urls'] ?? []), ...app(\LiveHand\Seo\Cp\Sitemaps::class)->registeredUrls($site)];
+        return (array)$this->config->get('livehandSeo.sitemaps.'.$site->uid);
+    }
 
-        return $custom;
+    /**
+     * What's in custom-1.xml and so on: the addresses people and modules add, then the listed
+     * pages without an entry. Each once, as somebody can have added such a page here before.
+     *
+     * @return list<SitemapRow>
+     */
+    public function customRows(Site $site): array
+    {
+        $rows = [];
+        $urls = [...($this->custom($site)['urls'] ?? []), ...app(\LiveHand\Seo\Cp\Sitemaps::class)->registeredUrls($site)];
+        foreach ([...CustomUrls::rows($urls, $site->getBaseUrl()), ...PageList::sitemapRows($site)] as $row) {
+            $rows[rtrim($row->loc, '/')] ??= $row;
+        }
+
+        return array_values($rows);
     }
 
     /**
@@ -189,13 +204,12 @@ final class Files
         if ($news !== null) {
             $files[] = new SitemapFile(self::url($site, 'sitemaps/news.xml'), $news[0]->publicationDate ?? null);
         }
-        $custom = $this->custom($site);
-        foreach (array_chunk(CustomUrls::rows($custom['urls'] ?? [], $site->getBaseUrl()), self::SIZE) as $n => $rows) {
+        foreach (array_chunk($this->customRows($site), self::SIZE) as $n => $rows) {
             $dates = array_filter(array_column($rows, 'lastModified'));
             $files[] = new SitemapFile(self::url($site, 'sitemaps/custom-'.($n + 1).'.xml'), $dates ? max($dates) : null);
         }
 
-        return $this->xml->index([...$files, ...CustomUrls::sitemapFiles($custom['sitemaps'] ?? [], $site->getBaseUrl())]);
+        return $this->xml->index([...$files, ...CustomUrls::sitemapFiles($this->custom($site)['sitemaps'] ?? [], $site->getBaseUrl())]);
     }
 
     public function articles(Site $site): ?array
@@ -238,7 +252,7 @@ final class Files
         }
         $offset = ((int)$match[3] - 1) * self::SIZE;
         if ($match[1] === 'custom') {
-            $rows = array_slice(CustomUrls::rows($this->custom($site)['urls'] ?? [], $site->getBaseUrl()), $offset, self::SIZE);
+            $rows = array_slice($this->customRows($site), $offset, self::SIZE);
 
             return $rows ? $this->xml->urlset($rows) : null;
         }

@@ -9,6 +9,7 @@ use CraftCms\Cms\Site\Data\Site;
 use Illuminate\Support\Facades\Gate;
 use LiveHand\Seo\Plugin;
 use LiveHand\Seo\Engine\Crawl\BotPurpose;
+use LiveHand\Seo\Engine\Crawl\CrawlerSilence;
 
 final class AiTrafficController extends Screen
 {
@@ -39,6 +40,8 @@ final class AiTrafficController extends Screen
             'sites' => $sites->getAllSites()->all(),
             'canChangeSettings' => \CraftCms\Cms\currentUser()?->isAdmin() && app(\CraftCms\Cms\Config\GeneralConfig::class)->allowAdminChanges,
             'counting' => $traffic->isCounting(),
+            'silence' => $traffic->silence($site !== null ? [(int)$site->id] : []),
+            'silenceDays' => CrawlerSilence::DAYS,
             'checks' => $checks,
             'doctorAvailable' => Feature::Doctor->enabled() && Gate::allows(Plugin::PERMISSION_ISSUES),
             'verifying' => $verification->isEnabled(),

@@ -122,6 +122,25 @@ livehand-seo-checks {
   margin-block: 0;
 }
 
+/* What the SEO field shows around its inputs, in the form of a page without an entry. Inside
+   it, field.css sets the space. */
+:where(.lh-seo-screen) [data-lh-seo-part] {
+  max-inline-size: 54rem;
+  margin-block: 1.5rem;
+}
+
+:where(.lh-seo-screen) .field > [data-lh-seo-part] {
+  margin-block: 0.5rem 0;
+}
+
+:where(.lh-seo-screen) [data-lh-seo-part]:empty {
+  display: none;
+}
+
+:where(.lh-seo-screen [data-lh-seo-part]) :where(p, details) {
+  margin-block: 0;
+}
+
 :where(.lh-seo-screen) table + .btn {
   margin-block-start: 1rem;
 }
@@ -208,14 +227,14 @@ livehand-seo-checks {
   color: var(--c-color-danger-on-normal);
 }
 
-/* On a coloured note Craft's light grey hardly shows. */
+/* On a coloured note, or the grey of the bar for ticked rows, Craft's light grey hardly shows. */
 
-.lh-seo-screen.lh-seo-screen .lh-seo-note .btn {
+.lh-seo-screen.lh-seo-screen :is(.lh-seo-note, .lh-seo-bulkbar) .btn {
   border-color: var(--c-color-neutral-border-normal);
   background-color: var(--c-surface-default);
 }
 
-.lh-seo-screen.lh-seo-screen .lh-seo-note .btn:hover {
+.lh-seo-screen.lh-seo-screen :is(.lh-seo-note, .lh-seo-bulkbar) .btn:hover {
   background-color: var(--c-color-neutral-fill-quiet);
 }
 

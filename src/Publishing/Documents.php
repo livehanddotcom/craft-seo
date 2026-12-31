@@ -26,6 +26,7 @@ use LiveHand\Seo\Engine\Schema\PageType;
 use LiveHand\Seo\Engine\Schema\SchemaSettings;
 use LiveHand\Seo\Engine\Site\SiteContext;
 use LiveHand\Seo\Engine\Sitemap\SitemapPolicy;
+use LiveHand\Seo\Engine\Subject\Overrides;
 use LiveHand\Seo\Engine\Template\SafeTokenEngine;
 use LiveHand\Seo\Engine\Template\TemplateSyntaxError;
 use LiveHand\Seo\Plugin;
@@ -59,6 +60,8 @@ final class Documents
     private array $identities = [];
     /** @var array<string,array{site: list<Layer>, type: list<Layer>, image: DefaultImage, robots: list<Layer>, schema: ?SchemaSettings}> */
     private array $layers = [];
+    /** @var array<int,array{0: list<Layer>, 1: list<Layer>}> For pages without an entry: what goes before the robots rules, and after */
+    private array $pageLayers = [];
     private ?RobotsHeaderRules $robots = null;
 
     public function __construct(public readonly Defaults $defaults = new Defaults(), public readonly Lookups $lookups = new Lookups())
@@ -124,17 +127,42 @@ final class Documents
         return $page->overrides()->excludeFromSitemap ?? $this->defaults->excludesFromSitemap($page->entry);
     }
 
-    /** A page without an entry, except for the robots rules of its address. Use TemplatePages, which keeps the result. */
-    public function templatePage(Site $site, PageSubject $subject): SeoDocument
+    /**
+     * A page without an entry. A visit uses TemplatePages, which keeps the result.
+     *
+     * @param bool $hasRules Whether with the robots rules of its address
+     */
+    public function templatePage(Site $site, PageSubject $subject, bool $hasRules = false): Resolution
     {
-        $defaults = Defaults::layerConfig($this->defaults->effectiveSiteDefaults($site));
-        $layers = [new SubjectLayer(), ...self::settingsLayers(), ...$this->templateLayer(self::LAYER_SITE_DEFAULTS, $defaults),
-            new DefaultImage($defaults[TemplateLayer::IMAGE_KEY])];
-        if (self::hasStructuredData()) {
-            $layers[] = new StructuredDataLayer(new SchemaSettings($this->identity($site), PageType::WebPage, null));
+        if (!isset($this->pageLayers[$site->id])) {
+            $defaults = Defaults::layerConfig($this->defaults->effectiveSiteDefaults($site));
+            $this->pageLayers[$site->id] = [
+                [new SubjectLayer(), ...self::settingsLayers(), ...$this->templateLayer(self::LAYER_SITE_DEFAULTS, $defaults),
+                    new OverridesLayer(), new DefaultImage($defaults[TemplateLayer::IMAGE_KEY])],
+                self::hasStructuredData() ? [new StructuredDataLayer(new SchemaSettings($this->identity($site), PageType::WebPage, null))] : [],
+            ];
         }
+        [$layers, $schema] = $this->pageLayers[$site->id];
+        $rules = $hasRules ? [new RobotsRulesLayer($this->robots ??= Rules::robots())] : [];
 
-        return (new LayeredResolver($layers))->resolve($subject, $this->context($site))->document;
+        return (new LayeredResolver([...$layers, ...$rules, ...$schema]))->resolve($subject, $this->context($site));
+    }
+
+    /**
+     * A page without an entry which somebody has listed: its tags as they are in production,
+     * and where each value comes from.
+     *
+     * @param ?string $heading Its main heading on this view, when it's known
+     * @param bool $hasValues False for what they'd be without the values entered for it
+     * @param bool $hasRules Whether with the robots rules of its address
+     */
+    public function resolvePage(Site $site, TemplatePage $page, ?string $heading = null, bool $hasValues = true, bool $hasRules = true): Resolution
+    {
+        $title = $page->label($heading);
+
+        return $this->templatePage($site, new PageSubject($site, TemplatePages::url($site, $page->uri), $page->uri, $this->lookups, $title,
+            $hasValues ? $page->overrides : new Overrides(),
+            $this->lookups->sitePages((int)$site->id)->crumbs($page, $title, $site)), $hasRules);
     }
 
     /**
@@ -289,13 +317,40 @@ final class Documents
         $page = $this->page($element);
         $site = $this->context($element->getSite());
         $full = $this->resolve($page);
-        $base = $this->defaults($page);
+
+        return $this->presentPreview($full, $this->defaults($page), $element->getSite(),
+            [self::entryTypeLayerName($type) => 'livehand/seo/defaults/entry-types/' . $type->id], $this->defaults->excludesFromSitemap($element)) + [
+            // New entries have a temporary slug until first saved; show the
+            // site's address rather than "/blog/__temp_…".
+            'url' => ElementHelper::isTempSlug($element->slug) ? ($site->baseUrl ?: null) : $element->getUrl(),
+            'siteName' => $site->name,
+            'findings' => Feature::LocalChecks->enabled() ? $this->presentFindings($full, $page) : [],
+        ];
+    }
+
+    /** The same for a page without an entry, with the values somebody is entering for it. */
+    public function previewPage(Site $site, TemplatePage $page): array
+    {
+        $full = $this->resolvePage($site, $page);
+
+        return $this->presentPreview($full, $this->resolvePage($site, $page, hasValues: false), $site, [], $this->defaults->siteExcludesFromSitemap($site)) + [
+            'url' => TemplatePages::url($site, $page->uri),
+            'siteName' => $this->context($site)->name,
+            'findings' => Feature::LocalChecks->enabled() ? array_map(
+                static fn (Finding $finding): array => FindingText::present($finding->toArray()),
+                app(Findings::class)->ofTemplatePage($page, $full),
+            ) : [],
+        ];
+    }
+
+    /**
+     * @param Resolution $base What it would be without values of its own
+     * @param array<string,string> $editUrls Where each layer is edited besides the site's defaults, for "Change this default" links
+     */
+    private function presentPreview(Resolution $full, Resolution $base, Site $site, array $editUrls, bool $isExcludedByDefault): array
+    {
         $defaults = $base->document;
-
-        // Where each defaults layer is edited, for "Change this default" links.
-        $editUrls = [self::LAYER_SITE_DEFAULTS => 'livehand/seo/defaults/sites/' . $element->getSite()->handle];
-        $editUrls[self::entryTypeLayerName($type)] = 'livehand/seo/defaults/entry-types/' . $type->id;
-
+        $editUrls[self::LAYER_SITE_DEFAULTS] = 'livehand/seo/defaults/sites/' . $site->handle;
         $trace = [];
         foreach ([
             'title' => DocumentField::Title,
@@ -322,16 +377,11 @@ final class Documents
                 'ogDescription' => $base->trace->winner(DocumentField::OgDescription) !== null ? $defaults->openGraph?->description : null,
                 'noindex' => !$defaults->robots->index,
                 'nofollow' => !$defaults->robots->follow,
-                'excludeFromSitemap' => $this->defaults->excludesFromSitemap($element),
+                'excludeFromSitemap' => $isExcludedByDefault,
             ],
-            // New entries have a temporary slug until first saved; show the
-            // site's address rather than "/blog/__temp_…".
-            'url' => ElementHelper::isTempSlug($element->slug) ? ($site->baseUrl ?: null) : $element->getUrl(),
-            'siteName' => $site->name,
             'image' => $full->document->openGraph?->image?->url,
             'trace' => $trace,
             'schema' => $this->schemaSummary($full->document),
-            'findings' => Feature::LocalChecks->enabled() ? $this->presentFindings($full, $page) : [],
         ];
     }
 

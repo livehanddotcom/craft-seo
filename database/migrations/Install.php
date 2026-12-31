@@ -9,7 +9,11 @@ use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
-    private const PAGES = __DIR__.'/2026_12_22_000001_pages.php';
+    /** Migrations which also set up a new site. Each checks what is there already. */
+    private const PARTS = [
+        __DIR__.'/2026_12_22_000001_pages.php',
+        __DIR__.'/2026_12_30_000001_template_pages.php',
+    ];
     private const TABLES = [
         'livehandseo_redirects',
         'livehandseo_404s',
@@ -28,7 +32,6 @@ return new class extends Migration
 
     public function up(): void
     {
-        $pages = require self::PAGES;
         $missing = array_filter(self::TABLES, static fn (string $table) => !Schema::hasTable($table));
         if (count($missing) < count(self::TABLES)) {
             $isEmpty = !Schema::hasTable('livehandseo_documents') && array_all(array_diff(self::TABLES, $missing),
@@ -38,7 +41,7 @@ return new class extends Migration
             }
             if (!$isEmpty) {
                 // The site has the full schema already, after restoring a backup.
-                $pages->up();
+                $this->parts();
                 return;
             }
             // MySQL can't undo an earlier try which stopped halfway.
@@ -254,12 +257,21 @@ return new class extends Migration
             $table->uuid('uid');
             $table->unique(['name'], 'livehandseo_state_0');
         });
-        $pages->up();
+        $this->parts();
+    }
+
+    private function parts(): void
+    {
+        foreach (self::PARTS as $file) {
+            (require $file)->up();
+        }
     }
 
     public function down(): void
     {
-        (require self::PAGES)->down();
+        foreach (array_reverse(self::PARTS) as $file) {
+            (require $file)->down();
+        }
         foreach (array_reverse(self::TABLES) as $table) {
             Schema::dropIfExists($table);
         }

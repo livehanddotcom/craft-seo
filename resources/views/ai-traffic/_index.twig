@@ -31,6 +31,19 @@
         <p class="light smalltext" data-lh-seo-proxy-pointer>{{ 'Crawler checks may be unreliable on this server.'|t('livehand-seo') }}{% if doctorAvailable %} <a href="{{ cpUrl('livehand/seo/doctor') }}">{{ 'See the Doctor'|t('livehand-seo') }}</a>{% endif %}</p>
     {% endif %}
 
+    {% if silence %}
+        {# A hint, not an issue: a refused visit never gets here, so nothing on the site can tell. #}
+        <section class="lh-seo-ai-silence" data-lh-seo-silence aria-labelledby="lh-seo-ai-silence">
+            <h2 id="lh-seo-ai-silence">{{ 'No AI search crawler came by in the last {days} days.'|t('livehand-seo', { days: silenceDays }) }}</h2>
+            <p>{{ 'Google came {count, number} times, and robots.txt lets these in: {crawlers}. What can be behind it:'|t('livehand-seo', { count: silence.google, crawlers: silence.crawlers|join(', ') }) }}</p>
+            <ul class="bullets">
+                <li>{{ 'A firewall or CDN turns them away before they reach the site. At Cloudflare, look under Security → Settings for “AI Crawler and Agent access policies”. Elsewhere, look for its settings about bots.'|t('livehand-seo') }} <a href="https://developers.cloudflare.com/bots/additional-configurations/block-ai-bots/" target="_blank" rel="noopener">{{ 'How it works at Cloudflare'|t('livehand-seo') }}</a></li>
+                <li>{{ 'A cache in front of the site answers them, so their visits aren’t counted here.'|t('livehand-seo') }}</li>
+                <li>{{ 'They haven’t found the site yet. Then there’s nothing to do.'|t('livehand-seo') }}</li>
+            </ul>
+        </section>
+    {% endif %}
+
     <form method="get" class="flex lh-seo-ai-filters" data-lh-seo-autosubmit>
         {% if site %}{{ hiddenInput('forSite', site.handle) }}{% endif %}
         <div class="select">
@@ -274,6 +287,9 @@
 
 <style>
     .lh-seo-ai-filters { margin: 16px 0 24px; gap: 8px; }
+    .lh-seo-ai-silence { max-width: 75ch; margin: 16px 0; padding: 12px 16px; border: 1px solid var(--hairline-color, #e3e5e8); border-radius: 6px; }
+    .lh-seo-ai-silence h2 { margin: 0 0 4px; font-size: 14px; }
+    .lh-seo-ai-silence :is(p, ul) { margin-bottom: 0; }
     .lh-seo-ai-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; margin-bottom: 24px; }
     .lh-seo-ai-tile { border: 1px solid var(--hairline-color, #e3e5e8); border-radius: 6px; padding: 12px 16px; }
     .lh-seo-ai-tile h2 { font-size: 13px; margin: 0 0 4px; font-weight: 600; }
@@ -294,7 +310,6 @@
     .lh-seo-ai-fakes { margin-bottom: 24px; }
     .lh-seo-ai-pages code { overflow-wrap: anywhere; }
     .lh-seo-ai-note { margin-top: 24px; }
-    .lh-seo-scroll { overflow-x: auto; }
     .lh-seo-ai-ymax { margin: -6px 0 4px; }
     .lh-seo-ai-table { margin: -16px 0 24px; }
     .lh-seo-ai-table > summary, .lh-seo-ai-group > summary { cursor: pointer; color: var(--link-color); }

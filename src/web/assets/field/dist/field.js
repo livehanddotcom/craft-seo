@@ -196,6 +196,9 @@
       const ogDescriptionDefault = this.value('description') || d.ogDescription || description;
       const ogTitle = this.value('ogTitle') || ogTitleDefault;
       const ogDescription = this.value('ogDescription') || ogDescriptionDefault;
+      // In an entry, Craft has done these two. The form of a page without one leaves them to us.
+      this.placeholder('title', d.title);
+      this.placeholder('description', d.description);
       this.placeholder('ogTitle', ogTitleDefault);
       this.placeholder('ogDescription', ogDescriptionDefault);
 

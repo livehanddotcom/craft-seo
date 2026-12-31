@@ -438,6 +438,11 @@ final class Page implements Subject, HasRows, HasVideos
             $this->dependencies[self::uriKey($siteId, $parentUri)] = true;
             $parent = $this->lookups->parent($siteId, $parentUri);
             if ($parent === null) {
+                // A page without an entry counts if somebody has listed it.
+                $listed = $this->lookups->sitePages($siteId)->listed($parentUri);
+                if ($listed) {
+                    $crumbs[] = new Crumb((string)$listed->label(), TemplatePages::url($site, $listed->uri));
+                }
                 continue;
             }
             // Renaming, moving, disabling or deleting it changes the trail.

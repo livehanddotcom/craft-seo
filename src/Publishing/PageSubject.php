@@ -7,6 +7,7 @@ namespace LiveHand\Seo\Publishing;
 use CraftCms\Cms\Site\Data\Site;
 use DateTimeImmutable;
 use LiveHand\Seo\Engine\Document\Image;
+use LiveHand\Seo\Engine\Subject\Crumb;
 use LiveHand\Seo\Engine\Subject\Overrides;
 use LiveHand\Seo\Engine\Subject\Subject;
 use LiveHand\Seo\Engine\Subject\SubjectKey;
@@ -18,6 +19,9 @@ use LiveHand\Seo\Engine\Subject\SubjectKey;
  * structured data. Its own title is the page's main heading, once the page
  * is rendered (see Output). Without one, the site's title is usually only
  * the site name.
+ *
+ * A listed one (see PageList) can have values of its own on top of those,
+ * like an entry's SEO field, and breadcrumbs.
  */
 final class PageSubject implements Subject
 {
@@ -28,6 +32,8 @@ final class PageSubject implements Subject
      * @param string $url the page's URL without its query string
      * @param string $path the path within the site, '' for the home page
      * @param string|null $title the page's main heading, when it's known
+     * @param Overrides $overrides what somebody entered for it
+     * @param list<Crumb> $crumbs
      */
     public function __construct(
         private readonly Site $site,
@@ -35,6 +41,8 @@ final class PageSubject implements Subject
         private readonly string $path,
         private readonly Lookups $lookups,
         private readonly ?string $title = null,
+        private readonly Overrides $overrides = new Overrides(),
+        private readonly array $crumbs = [],
     ) {
     }
 
@@ -65,16 +73,19 @@ final class PageSubject implements Subject
 
     public function overrides(): Overrides
     {
-        return new Overrides();
+        return $this->overrides;
     }
 
-    /** Only a default image chosen in the site's defaults ("asset:{uid}"). */
+    /** Its own (an asset's ID), or a default image chosen in the site's defaults ("asset:{uid}"). */
     public function image(string $ref): ?Image
     {
-        if (!str_starts_with($ref, Defaults::IMAGE_REF_ASSET)) {
-            return null;
-        }
-        return $this->lookups->socialImage(substr($ref, strlen(Defaults::IMAGE_REF_ASSET)), $this->site);
+        $asset = match (true) {
+            $ref === $this->overrides->ogImageRef => ctype_digit($ref) ? $ref : null,
+            str_starts_with($ref, Defaults::IMAGE_REF_ASSET) => substr($ref, strlen(Defaults::IMAGE_REF_ASSET)),
+            default => null,
+        };
+
+        return $asset === null ? null : $this->lookups->socialImage($asset, $this->site);
     }
 
     public function localizations(): array
@@ -99,7 +110,7 @@ final class PageSubject implements Subject
 
     public function breadcrumbs(): array
     {
-        return [];
+        return $this->crumbs;
     }
 
     public function isLive(): bool

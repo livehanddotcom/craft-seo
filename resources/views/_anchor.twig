@@ -1,0 +1,17 @@
+{#
+    For the part of a screen that an address ending in "#{id}" leads to. Craft scrolls
+    there only if it finds the element, which comes with our HTML and sometimes a moment
+    too late. This scrolls there every time, and lets the keyboard go on from there too.
+    The element needs tabindex="-1". Variable: id.
+#}
+<style>
+    #{{ id }} { scroll-margin-top: 16px; }
+    #{{ id }}:focus { outline: none; }
+</style>
+<script>
+    if (location.hash === {{ ('#' ~ id)|json_encode|raw }}) {
+        const target = document.getElementById({{ id|json_encode|raw }});
+        target?.scrollIntoView();
+        target?.focus({ preventScroll: true });
+    }
+</script>

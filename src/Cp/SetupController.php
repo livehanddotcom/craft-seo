@@ -440,6 +440,8 @@ final class SetupController extends Screen
             'gaps' => app(Identity::class)->gaps(),
             'doctor' => Feature::Doctor->enabled() ? app(Doctor::class)->summary() : null,
             'questions' => $questions,
+            'hasGetFound' => Feature::GetFound->enabled() && Gate::allows(Plugin::PERMISSION_DEFAULTS),
+            'isLive' => SearchAccess::isProduction(),
         ];
     }
 

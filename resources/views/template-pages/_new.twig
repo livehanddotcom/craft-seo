@@ -1,0 +1,42 @@
+{#
+    Adding a page without an entry by its address. Variables: sites (those the person may
+    edit), siteId, typed and error (after a failed save).
+#}
+{% import 'livehand-seo/_forms' as forms %}
+
+<p>{{ 'For a page that a template makes, with no entry behind it. For a page that has an entry, use the SEO field there.'|t('livehand-seo') }}</p>
+
+<form method="post" id="lh-seo-page-new" action="{{ cpUrl('livehand/seo/pages/create') }}">
+    {{ csrfInput() }}
+    {% if sites|length > 1 %}
+        {{ forms.selectField({
+            label: 'Site'|t('app'),
+            id: 'siteId',
+            name: 'siteId',
+            options: sites|map(s => { label: s.name|t('site'), value: s.id }),
+            value: siteId,
+        }) }}
+    {% else %}
+        {{ hiddenInput('siteId', siteId) }}
+    {% endif %}
+
+    {{ forms.textField({
+        label: 'Address'|t('livehand-seo'),
+        instructions: 'As it is in the browser, like `/blog`.'|t('livehand-seo'),
+        id: 'uri',
+        name: 'uri',
+        value: typed,
+        placeholder: '/blog',
+        autocapitalize: 'none',
+        autocorrect: 'off',
+        spellcheck: 'false',
+        errors: error ? [error] : [],
+    }) }}
+
+    <button type="submit" class="btn submit">{{ 'Add page'|t('livehand-seo') }}</button>
+</form>
+
+<script>
+    // The one thing to fill in here, and where the error is if there is one.
+    document.getElementById('uri').focus();
+</script>

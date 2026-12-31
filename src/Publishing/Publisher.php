@@ -368,7 +368,7 @@ final class Publisher
             self::writeDependencies($page, $known['dependencies']["$page->elementId:$page->siteId"] ?? []);
         }
         if ($url = $page->removedUrl()) {
-            app(IndexNow::class)->pageRemoved($page->siteId, $url);
+            app(IndexNow::class)->urlChanged($page->siteId, $url);
         }
         if ($url = $page->changedUrl()) {
             app(IndexNow::class)->changed($page->siteId, $page->elementId, $url);
@@ -461,7 +461,7 @@ final class Publisher
                     ->update(array_fill_keys(['source', 'policy', 'served', 'rest', 'sitemap', 'text'], null)
                         + ['indexable' => false, 'listed' => false, 'token' => random_int(1, PHP_INT_MAX)]);
                 if ($isHidden && $row->listed) {
-                    app(IndexNow::class)->pageRemoved((int)$row->siteId, $row->url);
+                    app(IndexNow::class)->urlChanged((int)$row->siteId, $row->url);
                 }
             }
             Purges::add([$id => $sites]);

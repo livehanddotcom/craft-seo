@@ -34,6 +34,7 @@ use LiveHand\Seo\Engine\Redirect\RedirectUsage;
 use LiveHand\Seo\Publishing\FailSafe;
 use LiveHand\Seo\Publishing\Files;
 use LiveHand\Seo\Publishing\Later;
+use LiveHand\Seo\Publishing\OnSite;
 use LiveHand\Seo\Publishing\PageCache;
 use Throwable;
 use function CraftCms\Cms\t;
@@ -490,30 +491,7 @@ final class RedirectChecks
     /** The home page can be one too. */
     private function isTemplate(string $path, Site $site): bool
     {
-        return $this->withSite($site, static fn(): bool => app(TemplateResolver::class)->exists($path, TemplateMode::Site, true));
-    }
-
-    /**
-     * Runs a callback as if on a site's page (routes and templates can be
-     * per site), then puts the current site back.
-     *
-     * @template T
-     * @param callable(): T $callback
-     * @return T
-     */
-    private function withSite(Site $site, callable $callback): mixed
-    {
-        $sites = app(Sites::class);
-        $current = $sites->getCurrentSite();
-        if ((int)$current->id === (int)$site->id) {
-            return $callback();
-        }
-        $sites->setCurrentSite($site);
-        try {
-            return $callback();
-        } finally {
-            $sites->setCurrentSite($current);
-        }
+        return OnSite::run($site, static fn(): bool => app(TemplateResolver::class)->exists($path, TemplateMode::Site, true));
     }
 
     // Helpers ----------------------------------------------------------------

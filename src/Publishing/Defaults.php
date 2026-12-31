@@ -222,11 +222,14 @@ final class Defaults
     public function excludesFromSitemap(Entry $element): bool
     {
         $value = $this->typeDefaults($element)['excludeFromSitemap'] ?? null;
-        if (is_bool($value)) {
-            return $value;
-        }
 
-        return ($this->getSiteDefaults($element->getSite()->uid)['excludeFromSitemap'] ?? false) === true;
+        return is_bool($value) ? $value : $this->siteExcludesFromSitemap($element->getSite());
+    }
+
+    /** The same for pages without an entry: only the site has a default for them. */
+    public function siteExcludesFromSitemap(Site $site): bool
+    {
+        return ($this->getSiteDefaults($site->uid)['excludeFromSitemap'] ?? false) === true;
     }
 
     public static function schemaLists(array $values): array

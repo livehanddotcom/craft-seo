@@ -7,6 +7,7 @@ namespace LiveHand\Seo\Cp;
 use Illuminate\Support\Facades\Gate;
 use LiveHand\Seo\Background\Doctor;
 use LiveHand\Seo\Plugin;
+use LiveHand\Seo\Publishing\PageList;
 
 final class DoctorController extends Screen
 {
@@ -24,8 +25,7 @@ final class DoctorController extends Screen
                         // Said at the top of the screen, as it is now.
                         $target['findings'] = array_map(static fn (array $finding): array => ['detail' => null] + $finding, $target['findings']);
                     }
-                    $element = isset($target['elementId']) ? app(\CraftCms\Cms\Element\Elements::class)->getElementById((int)$target['elementId'], null, (int)$site['siteId']) : null;
-                    $target['editUrl'] = $element && $element->canView(\CraftCms\Cms\currentUserElement()) ? $element->getCpEditUrl() : null;
+                    $target['editUrl'] = self::editUrl($target, (int)$site['siteId']);
 
                     return $target;
                 }, $site['targets'] ?? []);
@@ -49,6 +49,23 @@ final class DoctorController extends Screen
             'proxyNotes' => Plugin::getInstance()->hasFeature(\LiveHand\Seo\Feature::VerifiedBotLog) && app(BotVerification::class)->isEnabled()
                 ? app(BotVerification::class)->proxyNotes() : [],
         ]);
+    }
+
+    /**
+     * Where a checked page is edited, for who may.
+     *
+     * @param array<string,mixed> $target
+     */
+    private static function editUrl(array $target, int $siteId): ?string
+    {
+        if (isset($target['pageId'])) {
+            $page = Gate::allows(Plugin::PERMISSION_PAGES) ? PageList::get((int)$target['pageId']) : null;
+
+            return $page ? PageList::editUrl($page) : null;
+        }
+        $element = isset($target['elementId']) ? app(\CraftCms\Cms\Element\Elements::class)->getElementById((int)$target['elementId'], null, $siteId) : null;
+
+        return $element?->canView(\CraftCms\Cms\currentUserElement()) ? $element->getCpEditUrl() : null;
     }
 
     public function run(Doctor $doctor)

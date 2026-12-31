@@ -10,6 +10,7 @@ final readonly class PagesChangedEvent
     /**
      * @param array<class-string, list<int>> $elementIds
      * @param list<int> $siteIds
+     * @param list<string> $urls The addresses of changed pages without an entry
      */
-    public function __construct(public array $elementIds, public array $siteIds) {}
+    public function __construct(public array $elementIds, public array $siteIds, public array $urls = []) {}
 }

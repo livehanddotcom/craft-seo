@@ -67,6 +67,10 @@ class SeoFieldMapping extends Field implements FieldInterface
             };
             if ($value === null) {
                 FeedMe::info('LiveHand SEO: `{value}` isn’t a usable value for {part}; kept what the page has.', ['value' => $raw, 'part' => $key]);
+                // Feed Me's log loses what a queue job says while the browser runs it (craftcms/cms#22402).
+                logger()->warning('LiveHand SEO: a feed has a value that isn’t usable, so the page keeps what it has.', [
+                    'feed' => $this->feed['name'] ?? null, 'page' => $this->element?->title, 'part' => $key, 'value' => mb_strimwidth($raw, 0, 200, '…'),
+                ]);
                 continue;
             }
             $values[$key] = $value;

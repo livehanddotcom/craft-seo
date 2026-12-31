@@ -43,6 +43,11 @@ final class Responses
             if (!in_array($request->method(), ['GET', 'HEAD'], true) || $request->isActionRequest()) {
                 return;
             }
+            // Before the site's own headers: those of its template say something about the page.
+            $made = $request->attributes->get('livehand.made');
+            if ($made) {
+                FailSafe::run(static fn () => Visits::see($request, $response, ...$made));
+            }
             foreach (Rules::hasRobots() ? Rules::robots()->headerValues($request->getRequestUri()) : [] as $value) {
                 $response->headers->set('X-Robots-Tag', $value, false);
             }
@@ -87,6 +92,7 @@ final class Responses
         }
         if ($response->getStatusCode() === 404) {
             app(Redirects::class)->answer($original, $request, $response);
+            Visits::miss($request, $response);
         }
     }
 

@@ -21,6 +21,7 @@ use LiveHand\Seo\Engine\Document\Image;
 use LiveHand\Seo\Engine\Document\PageOverrides;
 use LiveHand\Seo\Engine\Document\Robots;
 use LiveHand\Seo\Engine\Document\SeoDocument;
+use LiveHand\Seo\Engine\Document\TemplateTags;
 use LiveHand\Seo\Plugin;
 use Twig\Markup;
 
@@ -48,6 +49,7 @@ final class Output
                 request()->attributes->set('livehand.status', (int)($event->variables['statusCode'] ?? 200));
                 return;
             }
+            $made = $event->output;
             if (request()->attributes->get('livehand.placeholder')) {
                 // Twig escapes it if a filter such as |trim has made it an ordinary string.
                 $places = [HeadPlaceholder::HTML, e(HeadPlaceholder::HTML)];
@@ -55,16 +57,20 @@ final class Output
                     $event->output = str_replace($places, $this->finishedTags(), $event->output);
                 }
             }
-            if (!Plugin::settings()->autoInjectHead || request()->attributes->get('livehand.head')) {
+            $isAsked = request()->attributes->get('livehand.head');
+            if ($isAsked || !Plugin::settings()->autoInjectHead) {
                 $event->output = $this->named($event->output);
-                return;
+            } elseif (($end = stripos($event->output, '</head>')) !== false) {
+                // The template's own title, description and canonical URL stay.
+                $html = TemplateTags::without((string)$this->tags(page: $event->output), TemplateTags::in(substr($event->output, 0, $end)));
+                if ($html !== '') {
+                    $event->output = substr_replace($event->output, $html."\n", $end, 0);
+                }
+                $isAsked = true;
             }
-            if (($end = stripos($event->output, '</head>')) === false) {
-                return;
-            }
-            $html = self::withoutTagsIn((string)$this->tags(page: $event->output), substr($event->output, 0, $end));
-            if ($html !== '') {
-                $event->output = substr_replace($event->output, $html."\n", $end, 0);
+            if ($isAsked && !MatchedElement::get()) {
+                // What its visitor gets is only known at the end (see Responses).
+                request()->attributes->set('livehand.made', [$event->template, $made]);
             }
         });
     }
@@ -85,22 +91,6 @@ final class Output
 
         return $position === false ? $html
             : substr_replace($html, (string)$this->tags(page: $html), $position, strlen($unnamed));
-    }
-
-    private static function withoutTagsIn(string $head, string $pageHead): string
-    {
-        $tags = [
-            '~<title[\s>]~i' => '~<title>.*?</title>\n?~s',
-            '~<meta\s[^>]*name=["\']description["\']~i' => '~<meta name="description"[^>]*>\n?~',
-            '~<link\s[^>]*rel=["\']canonical["\']~i' => '~<link rel="canonical"[^>]*>\n?~',
-        ];
-        foreach ($tags as $onPage => $ours) {
-            if (preg_match($onPage, $pageHead)) {
-                $head = (string)preg_replace($ours, '', $head, 1);
-            }
-        }
-
-        return $head;
     }
 
     /**
@@ -182,7 +172,7 @@ final class Output
             return null;
         }
         [$document, $hasText] = $made;
-        $url = $entry ? Pages::url($entry) : $document->canonical;
+        $url = $entry ? Pages::url($entry) : TemplatePages::url($site, $path);
         if ($url && $number > 1) {
             $document = $document->forPage($number, $url, static fn (string $link) =>
                 $link.(str_contains($link, '?') ? '&' : '?').rawurlencode($trigger).'='.$number);

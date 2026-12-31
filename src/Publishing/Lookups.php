@@ -38,8 +38,9 @@ final class Lookups
     /**
      * @param array<string,?array<string,mixed>> $images What images() gave another time
      * @param array<int,string> $groups The groups of sites which are known, as group() gives them
+     * @param array<int,SitePages> $sitePages The pages without an entry of sites which are known
      */
-    public function __construct(array $images = [], private array $groups = [])
+    public function __construct(array $images = [], private array $groups = [], private array $sitePages = [])
     {
         $this->images = array_map(static fn (?array $image) => [$image ? Image::fromArray($image) : null], $images);
     }
@@ -54,6 +55,12 @@ final class Lookups
     public function group(Site $site): string
     {
         return $this->groups[$site->id] ??= $site->getGroup()->uid;
+    }
+
+    /** A site's pages without an entry. */
+    public function sitePages(int $siteId): SitePages
+    {
+        return $this->sitePages[$siteId] ??= SitePages::read($siteId);
     }
 
     /** @param string $ref The ID or UID of an asset */

@@ -1,0 +1,174 @@
+{#
+    LiveHand → Pages without an entry: the ones somebody visited, and the ones people added,
+    with how each looks in search results and what the checks find. Variables: rows, shown
+    (new, added or ignored), counts, total, page, pageCount, site, sites.
+#}
+{% set siteParam = { forSite: site ? site.handle : null }|filter(v => v is not null) %}
+
+<div class="flex">
+    <a class="btn submit" href="{{ cpUrl('livehand/seo/pages/new', siteParam) }}">{{ 'Add a page'|t('livehand-seo') }}</a>
+</div>
+
+<p>{{ 'Some pages have no entry: a template makes them at an address of their own, like the list of your articles. When somebody visits one, it’s listed here as new.'|t('livehand-seo') }}</p>
+<p>{{ 'Add the ones people should find in search. They join the sitemap, the SEO checks and the breadcrumbs of the pages below them, and you can give each a title, description and picture. Ignore the rest, like a cart or a thank-you page.'|t('livehand-seo') }}</p>
+
+<div class="lh-seo-pages-head">
+    {% include 'livehand-seo/_views' with {
+        class: 'lh-seo-pages-views',
+        views: [
+            { label: 'New'|t('livehand-seo'), url: cpUrl('livehand/seo/pages', siteParam|merge({ view: 'new' })), count: counts.new, selected: shown == 'new' },
+            { label: 'Added'|t('livehand-seo'), url: cpUrl('livehand/seo/pages', siteParam|merge({ view: 'added' })), count: counts.added, selected: shown == 'added' },
+            { label: 'Ignored'|t('livehand-seo'), url: cpUrl('livehand/seo/pages', siteParam|merge({ view: 'ignored' })), count: counts.ignored, selected: shown == 'ignored' },
+        ],
+    } only %}
+
+    {% if rows|length %}
+        {# Beside the tabs, so ticking a row doesn't move the table. #}
+        <div class="flex lh-seo-bulkbar" data-lh-seo-pages-bulkbar hidden>
+            <span data-lh-seo-pages-selected aria-live="polite"></span>
+            {% if shown != 'added' %}
+                <button type="submit" form="lh-seo-pages-bulk" class="btn small" formaction="{{ cpUrl('livehand/seo/pages/add') }}">{{ 'Add'|t('livehand-seo') }}</button>
+            {% endif %}
+            {% if shown != 'ignored' %}
+                <button type="submit" form="lh-seo-pages-bulk" class="btn small" formaction="{{ cpUrl('livehand/seo/pages/ignore') }}">{{ 'Ignore'|t('livehand-seo') }}</button>
+            {% else %}
+                <button type="submit" form="lh-seo-pages-bulk" class="btn small" formaction="{{ cpUrl('livehand/seo/pages/delete') }}" data-lh-seo-pages-confirm="{{ { one: 'Remove 1 page, with what was entered for it?'|t('livehand-seo'), many: 'Remove {count} pages, with what was entered for them?'|t('livehand-seo') }|json_encode }}">{{ 'Remove'|t('livehand-seo') }}</button>
+            {% endif %}
+        </div>
+    {% endif %}
+</div>
+
+{% if rows|length %}
+    <form method="post" id="lh-seo-pages-bulk">
+        {{ csrfInput() }}
+        <div class="lh-seo-scroll">
+        <table class="data fullwidth lh-seo-pages">
+            <thead>
+                <tr>
+                    <th scope="col" class="thin checkbox-cell">
+                        <input type="checkbox" class="checkbox" id="lh-seo-pages-all" data-lh-seo-pages-all>
+                        <label for="lh-seo-pages-all"><span class="visually-hidden">{{ 'Select all'|t('livehand-seo') }}</span></label>
+                    </th>
+                    <th scope="col">{{ 'Page'|t('livehand-seo') }}</th>
+                    <th scope="col">{{ 'In search results'|t('livehand-seo') }}</th>
+                    {% if shown == 'added' %}<th scope="col">{{ 'To fix'|t('livehand-seo') }}</th>{% endif %}
+                    <th scope="col"><span class="visually-hidden">{{ 'Actions'|t('livehand-seo') }}</span></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in rows %}
+                    <tr data-id="{{ row.id }}" data-lh-seo-page="{{ row.path }}">
+                        <td class="thin checkbox-cell">
+                            <input type="checkbox" class="checkbox" name="ids[]" value="{{ row.id }}" id="lh-seo-pages-pick-{{ row.id }}" data-lh-seo-pages-pick>
+                            <label for="lh-seo-pages-pick-{{ row.id }}"><span class="visually-hidden">{{ 'Select {address}'|t('livehand-seo', { address: row.path }) }}</span></label>
+                        </td>
+                        <th scope="row">
+                            <a href="{{ row.editUrl }}">{{ row.name }}</a>
+                            <div class="light smalltext">
+                                <a href="{{ row.url }}" target="_blank" rel="noopener"><code>{{ row.path }}</code></a>
+                                {% if sites|length > 1 and not site %}· {{ row.site.name|t('site') }}{% endif %}
+                            </div>
+                            {% if row.taken %}
+                                <p class="warning has-icon smalltext" data-lh-seo-page-taken><span class="icon" aria-hidden="true"></span><span>{{ 'An entry has this address now. Visitors see that instead.'|t('livehand-seo') }}</span></p>
+                            {% elseif row.gone %}
+                                <p class="warning has-icon smalltext" data-lh-seo-page-gone><span class="icon" aria-hidden="true"></span><span>{{ 'This page doesn’t seem to exist.'|t('livehand-seo') }}</span></p>
+                            {% endif %}
+                        </th>
+                        <td class="lh-seo-pages__result">
+                            {% if row.title is null %}
+                                <div class="light">{{ 'Title set by its template'|t('livehand-seo') }}</div>
+                            {% else %}
+                                <div>{{ row.title }}</div>
+                            {% endif %}
+                            {% if row.description is null %}
+                                <div class="light smalltext">{{ 'Description set by its template'|t('livehand-seo') }}</div>
+                            {% elseif row.description %}
+                                <div class="light smalltext">{{ row.description }}</div>
+                            {% else %}
+                                <div class="light smalltext">{{ 'No description'|t('livehand-seo') }}</div>
+                            {% endif %}
+                            {% if row.hidden and shown != 'ignored' %}<div class="smalltext"><strong>{{ 'Hidden from search engines'|t('livehand-seo') }}</strong></div>{% endif %}
+                        </td>
+                        {% if shown == 'added' %}
+                            <td>
+                                {% for finding in row.findings %}
+                                    <div class="lh-seo-pages__finding"><span class="lh-seo-finding lh-seo-finding--{{ finding.severity }}">{{ finding.severityLabel }}</span> {{ finding.label }}</div>
+                                {% else %}
+                                    {% if row.checked %}<span class="light">{{ 'Nothing'|t('livehand-seo') }}</span>{% endif %}
+                                {% endfor %}
+                            </td>
+                        {% endif %}
+                        <td class="thin nowrap">
+                            <div class="flex flex-nowrap lh-seo-pages__actions">
+                                {% if shown == 'added' %}
+                                    <a class="btn small" href="{{ row.editUrl }}" aria-label="{{ 'Edit {address}'|t('livehand-seo', { address: row.path }) }}">{{ 'Edit'|t('app') }}</a>
+                                {% else %}
+                                    <a class="btn small" href="{{ row.editUrl }}" aria-label="{{ 'Add… {address}'|t('livehand-seo', { address: row.path }) }}">{{ 'Add…'|t('livehand-seo') }}</a>
+                                {% endif %}
+                                {% include 'livehand-seo/_row-menu' with {
+                                    prefix: 'lh-seo-pages',
+                                    id: row.id,
+                                    label: 'More actions for {address}'|t('livehand-seo', { address: row.path }),
+                                    items: [shown == 'ignored' ? {
+                                        label: 'Remove'|t('livehand-seo'),
+                                        description: 'It’s listed as new again if somebody visits it.'|t('livehand-seo'),
+                                        path: 'livehand/seo/pages/delete',
+                                        confirm: 'Remove {address}, with what was entered for it?'|t('livehand-seo', { address: row.path }),
+                                        class: 'lh-seo-pages-delete',
+                                    } : {
+                                        label: 'Ignore'|t('livehand-seo'),
+                                        description: shown == 'added'
+                                            ? 'Take it out of the sitemap, the checks and breadcrumbs. What you entered is kept.'|t('livehand-seo')
+                                            : 'Don’t ask about it again.'|t('livehand-seo'),
+                                        path: 'livehand/seo/pages/ignore',
+                                        class: 'lh-seo-pages-ignore',
+                                    }],
+                                } only %}
+                            </div>
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        </div>
+    </form>
+    {% include 'livehand-seo/_row-forms' with { prefix: 'lh-seo-pages', rows: rows } only %}
+
+    {% if pageCount > 1 %}
+        {% set baseParams = siteParam|merge({ view: shown }) %}
+        <nav class="flex lh-seo-pagination" aria-label="{{ 'Pages'|t('livehand-seo') }}">
+            {% if page > 1 %}<a class="btn" href="{{ cpUrl('livehand/seo/pages', baseParams|merge({ page: page - 1 })) }}">{{ 'Previous'|t('livehand-seo') }}</a>{% endif %}
+            {% include 'livehand-seo/_showing' with { page: page, pageCount: pageCount, total: total, shown: rows|length, message: 'Showing {from}–{to} of {total} pages' } only %}
+            {% if page < pageCount %}<a class="btn" href="{{ cpUrl('livehand/seo/pages', baseParams|merge({ page: page + 1 })) }}">{{ 'Next'|t('livehand-seo') }}</a>{% endif %}
+        </nav>
+    {% endif %}
+{% else %}
+    <p class="light lh-seo-pages-empty">
+        {% if shown == 'new' %}
+            {{ 'No new pages. Open one on your site, like the list of your articles, and it’s listed here.'|t('livehand-seo') }}
+        {% elseif shown == 'added' %}
+            {{ 'No pages added yet.'|t('livehand-seo') }}
+        {% else %}
+            {{ 'No ignored pages.'|t('livehand-seo') }}
+        {% endif %}
+    </p>
+{% endif %}
+
+<style>
+    .lh-seo-pages { min-width: 640px; }
+    .lh-seo-pages td, .lh-seo-pages th { vertical-align: top; }
+    .lh-seo-pages code { overflow-wrap: anywhere; }
+    .lh-seo-pages th .light, .lh-seo-pages th p { margin: 2px 0 0; font-weight: normal; }
+    .lh-seo-pages__result { max-width: 420px; overflow-wrap: anywhere; }
+    .lh-seo-pages__finding + .lh-seo-pages__finding { margin-top: 4px; }
+    .lh-seo-pages__actions { gap: 6px; align-items: center; }
+    .lh-seo-pages .checkbox-cell { width: 24px; }
+    .lh-seo-pages .checkbox-cell label { padding-left: 0; }
+    .lh-seo-pages-head { display: grid; align-items: center; margin-bottom: 16px; }
+    .lh-seo-pages-head > * { grid-area: 1 / 1; }
+    .lh-seo-pages-head > .lh-seo-bulkbar { justify-self: end; margin-block: 16px 0; }
+    @media (max-width: 800px) { .lh-seo-pages-head > .lh-seo-bulkbar { grid-area: auto; justify-self: start; } }
+    .lh-seo-pagination { margin-top: 16px; gap: 12px; align-items: center; }
+</style>
+
+{% include 'livehand-seo/_bulk-select' with { prefix: 'lh-seo-pages' } only %}

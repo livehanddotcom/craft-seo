@@ -82,10 +82,15 @@ final class FindingText
     public static function detail(string $id, array $data): ?string
     {
         $setOnPage = (bool)($data['setOnPage'] ?? false);
+        // A page without an entry (see Publishing\PageList).
+        $noEntry = (bool)($data['noEntry'] ?? false);
 
         return match ($id) {
-            'title.too-long' => self::tooLong($data) . ' '
-                . ($setOnPage ? Text::t('Shorten the SEO title on this page.') : Text::t('It comes from the defaults: shorten the entry’s title, or set an SEO title on this page.')),
+            'title.too-long' => self::tooLong($data) . ' ' . match (true) {
+                $setOnPage => Text::t('Shorten the SEO title on this page.'),
+                $noEntry => Text::t('It comes from the page’s name: give it a shorter one, or an SEO title.'),
+                default => Text::t('It comes from the defaults: shorten the entry’s title, or set an SEO title on this page.'),
+            },
             'description.too-long' => self::tooLong($data) . ' '
                 . ($setOnPage ? Text::t('Shorten the SEO description on this page.') : Text::t('It comes from the defaults: set a shorter SEO description on this page.')),
             // Only for a page whose defaults take it from a field.
@@ -95,9 +100,11 @@ final class FindingText
                 (isset($data['value']) && $data['value'] !== '' ? '“' . $data['value'] . '”. ' : '')
                 . Text::t('{count, plural, =1{1 other page has it.} other{# other pages have it.}}', self::numbers($data, ['count']))
             ),
-            'robots.noindex', 'robots.nosnippet' => $setOnPage
-                ? Text::t('Set in this page’s SEO field.')
-                : Text::t('Set by the defaults.'),
+            'robots.noindex', 'robots.nosnippet' => match (true) {
+                $setOnPage && $noEntry => Text::t('Set on this page.'),
+                $setOnPage => Text::t('Set in this page’s SEO field.'),
+                default => Text::t('Set by the defaults.'),
+            },
             'canonical.elsewhere' => Text::t('Canonical URL: {url}', ['url' => (string)($data['canonical'] ?? '')]),
             'canonical.broken' => match ($data['reason'] ?? null) {
                 CanonicalTarget::GONE => Text::t('{url} is gone (410).', ['url' => (string)($data['canonical'] ?? '')]),
@@ -224,8 +231,17 @@ final class FindingText
     public static function toFix(string $id, array $data = []): string
     {
         $field = (string)($data['field'] ?? '');
+        // A page without an entry has its values on a screen of its own (see Publishing\PageList).
+        $noEntry = (bool)($data['noEntry'] ?? false);
 
         return match (true) {
+            $noEntry && str_starts_with($id, 'title.') => Text::t('Enter an SEO title for this page, or give it another name.'),
+            $noEntry && str_starts_with($id, 'description.') => Text::t('Write an SEO description for this page.'),
+            $noEntry && $id === 'social-image.missing' => Text::t('Choose a social image for this page, or a default image in SEO defaults.'),
+            $noEntry && $id === 'robots.noindex' => Text::t('If people should find the page, turn off “Hide from search engines” for it or in the site’s SEO defaults, or remove the robots header rule that matches it.'),
+            $noEntry && $id === 'robots.nosnippet' => Text::t('If the page should appear in AI answers, remove nosnippet from the robots header rule that matches it.'),
+            $noEntry && $id === 'canonical.elsewhere' => Text::t('If the page should appear in search itself, clear its canonical URL.'),
+            $noEntry && $id === 'canonical.broken' => Text::t('Change its canonical URL to an address that loads, or clear it so the page names itself.'),
             $field !== '' && $id === 'description.missing' => Text::t('Fill in “{field}”, or write an SEO description in the page’s SEO field.', ['field' => $field]),
             $field !== '' && $id === 'social-image.missing' => Text::t('Choose a picture in “{field}”, or a social image in the page’s SEO field.', ['field' => $field]),
             default => self::toFixAnywhere($id),

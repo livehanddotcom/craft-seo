@@ -108,6 +108,8 @@
 {% if canSeeIssues %}    <li><a href="{{ cpUrl(issues) }}">{{ 'SEO issues'|t('livehand-seo') }}</a>{{ ': what to fix across the site, most serious first.'|t('livehand-seo') }}</li>{% endif %}
 {% if links.bulk ?? false %}    <li><a href="{{ cpUrl('livehand/seo/bulk') }}">{{ 'Bulk SEO editor'|t('livehand-seo') }}</a>{{ ': titles and descriptions for many pages on one screen.'|t('livehand-seo') }}</li>{% endif %}
 {% if links.redirects ?? false %}    <li><a href="{{ cpUrl('livehand/seo/redirects') }}">{{ 'Redirects'|t('livehand-seo') }}</a>{{ ': old addresses, and the 404s worth redirecting.'|t('livehand-seo') }}</li>{% endif %}
+{% if hasGetFound and isLive %}    <li data-lh-seo-setup-get-found><a href="{{ cpUrl('livehand/seo/overview#get-found') }}">{{ 'Get found'|t('livehand-seo') }}</a>{{ ': what to do elsewhere, such as in Google Search Console.'|t('livehand-seo') }}</li>
+{% elseif hasGetFound %}    <li data-lh-seo-setup-get-found>{{ 'Once the site is live, the overview lists what to do elsewhere to get found, such as in Google Search Console.'|t('livehand-seo') }}</li>{% endif %}
 </ul>
 
 {% css %}

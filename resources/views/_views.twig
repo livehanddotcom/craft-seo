@@ -1,0 +1,10 @@
+{#
+    The views of a list as tabs, each with how many it has.
+    Variables: views (list of {label, url, count, selected}), class (one of the screen's
+    own, optional).
+#}
+<nav class="lh-seo-views{{ class ?? false ? ' ' ~ class }}" aria-label="{{ 'Views'|t('livehand-seo') }}">
+    {% for tab in views %}
+        <a href="{{ tab.url }}"{{ tab.selected ? ' class="sel" aria-current="page"' }}>{{ tab.label }} <span class="badge">{{ tab.count|number }}</span></a>
+    {% endfor %}
+</nav>

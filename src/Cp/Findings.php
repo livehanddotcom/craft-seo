@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace LiveHand\Seo\Cp;
 
+use CraftCms\Cms\Site\Sites;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use LiveHand\Seo\Engine\Checks\CanonicalTarget;
@@ -14,7 +15,11 @@ use LiveHand\Seo\Engine\Checks\Severity;
 use LiveHand\Seo\Engine\Document\SeoDocument;
 use LiveHand\Seo\Engine\Redirect\RedirectStore;
 use LiveHand\Seo\Engine\Resolve\Resolution;
+use LiveHand\Seo\Feature;
+use LiveHand\Seo\Publishing\Documents;
+use LiveHand\Seo\Publishing\PageList;
 use LiveHand\Seo\Publishing\Pages;
+use LiveHand\Seo\Publishing\TemplatePage;
 use LiveHand\Seo\Redirects\RedirectChecks;
 use LiveHand\Seo\Redirects\RedirectSnapshot;
 use LiveHand\Seo\Redirects\Redirects;
@@ -46,15 +51,7 @@ final class Findings
 
     public function forPage(Resolution $resolution, ?string $url, int $siteId, ?int $canonicalId, array $altGaps = [], array $fields = []): array
     {
-        $findings = PageChecks::run($resolution, $url, $altGaps, $fields);
-        foreach ($findings as $finding) {
-            if ($finding->id === 'canonical.elsewhere' && is_string($finding->data['canonical'] ?? null)) {
-                $target = $this->checkCanonical($finding->data['canonical']);
-                if ($target !== null) {
-                    $findings[] = $target;
-                }
-            }
-        }
+        $findings = $this->withCanonicalTarget(PageChecks::run($resolution, $url, $altGaps, $fields));
         $facts = self::facts($resolution->document, $url);
         if ($facts['indexable']) {
             foreach (self::DUPLICATE_CHECKS as $id => $column) {
@@ -68,6 +65,135 @@ final class Findings
         return self::sorted($findings);
     }
 
+    /**
+     * A page whose canonical URL points elsewhere: also whether that leads anywhere.
+     *
+     * @param list<Finding> $findings
+     * @return list<Finding>
+     */
+    private function withCanonicalTarget(array $findings): array
+    {
+        foreach ($findings as $finding) {
+            if ($finding->id === 'canonical.elsewhere' && is_string($finding->data['canonical'] ?? null)) {
+                $target = $this->checkCanonical($finding->data['canonical']);
+                if ($target !== null) {
+                    $findings[] = $target;
+                }
+            }
+        }
+
+        return $findings;
+    }
+
+    // Pages without an entry -------------------------------------------------
+
+    /**
+     * What the checks find on the listed pages without an entry (see PageList), most serious
+     * first. Worked out when somebody looks and never stored: there are few of them, and
+     * what's on them can change without a save.
+     *
+     * @return list<array{page: TemplatePage, findings: list<Finding>}>
+     */
+    public function onTemplatePages(int|array|null $siteId = null): array
+    {
+        return Feature::LocalChecks->enabled() ? $this->checkTemplatePages(self::templatePages($siteId)) : [];
+    }
+
+    /**
+     * The same for one page, with the values somebody just entered.
+     *
+     * @return list<Finding>
+     */
+    public function ofTemplatePage(TemplatePage $page, Resolution $resolution): array
+    {
+        $others = array_filter(self::templatePages($page->siteId), static fn (array $other) => $other['page']->uri !== $page->uri);
+
+        return array_last($this->checkTemplatePages([...array_values($others), ['page' => $page, 'resolution' => $resolution]]))['findings'];
+    }
+
+    /**
+     * Those which have one issue.
+     *
+     * @return list<array{page: TemplatePage, data: array<string,mixed>}>
+     */
+    public function templatePagesWith(string $checkId, int|array|null $siteId): array
+    {
+        $rows = [];
+        foreach ($this->onTemplatePages($siteId) as ['page' => $page, 'findings' => $findings]) {
+            foreach ($findings as $finding) {
+                if ($finding->id === $checkId) {
+                    $rows[] = ['page' => $page, 'data' => $finding->data];
+                }
+            }
+        }
+
+        return $rows;
+    }
+
+    /** @return list<array{page: TemplatePage, resolution: Resolution}> */
+    private static function templatePages(int|array|null $siteId): array
+    {
+        $documents = new Documents();
+        $checked = [];
+        foreach (PageList::findable($siteId) as $page) {
+            $site = app(Sites::class)->getSiteById($page->siteId, true);
+            if ($site?->getBaseUrl() !== null) {
+                $checked[] = ['page' => $page, 'resolution' => $documents->resolvePage($site, $page)];
+            }
+        }
+
+        return $checked;
+    }
+
+    /**
+     * Checks pages without an entry, against each other and the stored pages.
+     *
+     * @param list<array{page: TemplatePage, resolution: Resolution}> $pages
+     * @return list<array{page: TemplatePage, findings: list<Finding>}>
+     */
+    private function checkTemplatePages(array $pages): array
+    {
+        // How many pages have each title and description, by site and column.
+        $sharing = $keys = [];
+        foreach ($pages as $i => ['page' => $page, 'resolution' => $resolution]) {
+            $facts = self::facts($resolution->document, PageList::url($page));
+            foreach (self::DUPLICATE_CHECKS as $id => $column) {
+                if ($facts['indexable'] && $facts[$column] !== null && PageList::isWorthChecking($page, $id)) {
+                    $keys[$i][$id] = [$page->siteId, $column, $facts[$column]];
+                    $sharing[$page->siteId][$column][$facts[$column]] = ($sharing[$page->siteId][$column][$facts[$column]] ?? 0) + 1;
+                }
+            }
+        }
+        foreach ($sharing as $siteId => $columns) {
+            foreach ($columns as $column => $counts) {
+                $stored = DB::table(Pages::TABLE)->select($column)->selectRaw('COUNT(*) as total')
+                    ->where(['siteId' => $siteId, 'indexable' => true])->whereIn($column, array_map(strval(...), array_keys($counts)))
+                    ->groupBy($column)->pluck('total', $column);
+                foreach ($stored as $key => $total) {
+                    $sharing[$siteId][$column][$key] += (int)$total;
+                }
+            }
+        }
+
+        $checked = [];
+        foreach ($pages as $i => ['page' => $page, 'resolution' => $resolution]) {
+            $findings = $this->withCanonicalTarget(PageChecks::run($resolution, PageList::url($page)));
+            foreach ($keys[$i] ?? [] as $id => [$siteId, $column, $key]) {
+                if ($sharing[$siteId][$column][$key] > 1) {
+                    $value = $column === 'titleKey' ? $resolution->document->title : $resolution->document->description;
+                    $findings[] = Finding::of($id, ['count' => $sharing[$siteId][$column][$key] - 1, 'value' => (string)$value]);
+                }
+            }
+            $findings = array_filter($findings, static fn (Finding $finding) => PageList::isWorthChecking($page, $finding->id));
+            // There's no entry to look at, so the advice says something else.
+            $checked[] = ['page' => $page, 'findings' => self::sorted(array_values(array_map(
+                static fn (Finding $finding) => Finding::of($finding->id, $finding->data + ['noEntry' => true]), $findings)))];
+        }
+
+        return $checked;
+    }
+
+    /** How many pages have each issue, most serious first. Listed pages without an entry count too. */
     public function counts(int|array|null $siteId): array
     {
         $counts = DB::table('livehandseo_findings')->select('checkId')->selectRaw('count(*) as total')
@@ -79,6 +205,11 @@ final class Findings
         foreach ($this->canonicalReport() as $entry) {
             if ($siteId === null || in_array($entry['siteId'], (array)$siteId, true)) {
                 $counts[$entry['checkId']] = ($counts[$entry['checkId']] ?? 0) + 1;
+            }
+        }
+        foreach ($this->onTemplatePages($siteId) as $checked) {
+            foreach ($checked['findings'] as $finding) {
+                $counts[$finding->id] = ($counts[$finding->id] ?? 0) + 1;
             }
         }
         $counts = array_filter(array_map('intval', $counts));
@@ -172,11 +303,13 @@ final class Findings
             ->where('p.indexable', true);
     }
 
+    /** The stored pages, and the listed ones without an entry which people can find. */
     public function checkedCount(int|array|null $siteId = null): int
     {
-        return DB::table(Pages::TABLE)->when($siteId, fn ($q) => $q->whereIn('siteId', (array)$siteId))->count();
+        return DB::table(Pages::TABLE)->when($siteId, fn ($q) => $q->whereIn('siteId', (array)$siteId))->count() + count(PageList::findable($siteId));
     }
 
+    /** The pages with one issue, a page of them at a time. Those without an entry are in templatePagesWith(). */
     public function pages(string $checkId, int|array|null $siteId, int $offset, int $limit): array
     {
         if (in_array($checkId, self::CANONICAL_CHECKS, true)) {

@@ -17,6 +17,7 @@ use Illuminate\Support\Facades\Gate;
 use LiveHand\Seo\Engine\Checks\Catalog;
 use LiveHand\Seo\Plugin;
 use LiveHand\Seo\Publishing\Defaults;
+use LiveHand\Seo\Publishing\PageList;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 
@@ -176,11 +177,31 @@ final class IssuesController extends Screen
             'canUseField' => Gate::allows(Plugin::PERMISSION_DEFAULTS),
             'canEditDefaults' => self::canEditDefaults(),
             'bulkUrl' => $this->bulkUrl($checkId, $site),
+            // Few enough for one list, so it's on the first page.
+            'withoutEntry' => $page === 1 ? self::withoutEntry($checkId, $site) : [],
             'pages' => $pages,
             'total' => $total,
             'page' => $page,
             'pageCount' => $pageCount,
         ]);
+    }
+
+    /**
+     * The pages without an entry that have this issue, as the list shows them.
+     *
+     * @return list<array{title: string, editUrl: string|null, uri: string, site: Site|null, detail: string|null}>
+     */
+    private static function withoutEntry(string $checkId, ?Site $site): array
+    {
+        $canEdit = Gate::allows(Plugin::PERMISSION_PAGES);
+
+        return array_map(static fn(array $row): array => [
+            'title' => $row['page']->label() ?? Text::t('Homepage'),
+            'editUrl' => $canEdit ? PageList::editUrl($row['page']) : null,
+            'uri' => $row['page']->uri,
+            'site' => app(\CraftCms\Cms\Site\Sites::class)->getSiteById($row['page']->siteId),
+            'detail' => FindingText::detail($checkId, $row['data']),
+        ], app(Findings::class)->templatePagesWith($checkId, $site?->id));
     }
 
     /**

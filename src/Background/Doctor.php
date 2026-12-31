@@ -25,6 +25,8 @@ use LiveHand\Seo\Publishing\Later;
 use LiveHand\Seo\Publishing\Llms;
 use LiveHand\Seo\Publishing\Lookups;
 use LiveHand\Seo\Publishing\Output;
+use LiveHand\Seo\Publishing\PageList;
+use LiveHand\Seo\Publishing\TemplatePage;
 use LiveHand\Seo\Publishing\TemplatePages;
 use LiveHand\Seo\Publishing\Views;
 use LiveHand\Seo\Redirects\RedirectChecks;
@@ -54,9 +56,10 @@ use LiveHand\Seo\Plugin;
  * First, from the settings alone, whether search engines may look at the
  * site at all (see SearchAccess). Then per site a sample of pages (the
  * homepage, then the most recently updated page of each section, since
- * templates differ by those), the sitemap and llms.txt. Per host it checks
- * robots.txt and HTTPS. Only the site's own URLs are requested (see
- * SafeFetcher). Each run's report is stored; the last few are kept.
+ * templates differ by those, and the pages without an entry that people
+ * listed), the sitemap and llms.txt. Per host it checks robots.txt and
+ * HTTPS. Only the site's own URLs are requested (see SafeFetcher). Each
+ * run's report is stored; the last few are kept.
  */
 final class Doctor
 {
@@ -389,7 +392,7 @@ final class Doctor
      * What to fetch, in report order: per site its pages, then per host
      * robots.txt and HTTPS, then the site's sitemap and llms.txt.
      *
-     * @return array{0: list<array{siteId: int, kind: string, label: string, url: string, elementId?: int, expected?: string|null, file?: bool, hasOwnTags?: bool}>, 1: list<string>}
+     * @return array{0: list<array{siteId: int, kind: string, label: string, url: string, elementId?: int, pageId?: int|null, expected?: string|null, file?: bool, hasOwnTags?: bool}>, 1: list<string>}
      */
     private function plan(?int $siteId, int $maxPages): array
     {
@@ -419,11 +422,21 @@ final class Doctor
                     'expected' => (new HtmlHeadRenderer())->render(Output::forEnvironment(TemplatePages::document($site, ''))), 'hasOwnTags' => true];
             }
 
-            foreach ($this->samplePages($site, $maxPages - (int)$hasPlainHome) as $element) {
+            // Pages without an entry that people listed have a third of the sample, and what the others leave of it.
+            $listed = self::listedPages($site);
+            $room = $maxPages - (int)$hasPlainHome;
+            $sample = $this->samplePages($site, $room - min(count($listed), intdiv($maxPages, 3)));
+            foreach ($sample as $element) {
                 // With the noindex that the plugin itself adds outside production.
                 $document = Output::forEnvironment(Views::document($element));
                 $plan[] = ['siteId' => $id, 'kind' => self::KIND_PAGE, 'label' => self::pageLabel($element), 'url' => (string)$element->getUrl(),
                     'elementId' => (int)$element->id, 'expected' => (new HtmlHeadRenderer())->render($document)];
+            }
+            foreach (array_slice($listed, 0, max(0, $room - count($sample))) as $page) {
+                $plan[] = ['siteId' => $id, 'kind' => self::KIND_PAGE, 'label' => (string)$page->label(), 'url' => TemplatePages::url($site, $page->uri), 'pageId' => $page->id,
+                    'expected' => (new HtmlHeadRenderer())->render(Output::forEnvironment(TemplatePages::document($site, $page->uri))),
+                    // Its title can be its main heading, which can change with every view.
+                    'hasOwnTags' => $page->own !== [] || ($page->name === null && $page->overrides->title === null)];
             }
 
             // robots.txt and HTTPS belong to a host: checked once, with its main site.
@@ -465,7 +478,7 @@ final class Doctor
     }
 
     /**
-     * @param array{siteId: int, kind: string, label: string, url: string, elementId?: int, expected?: string|null, file?: bool, siteFile?: string, hasOwnTags?: bool} $target
+     * @param array{siteId: int, kind: string, label: string, url: string, elementId?: int, pageId?: int|null, expected?: string|null, file?: bool, siteFile?: string, hasOwnTags?: bool} $target
      * @return array<string, mixed>
      */
     private function check(SafeFetcher $fetcher, array $target): array
@@ -503,6 +516,8 @@ final class Doctor
             'label' => $target['label'],
             'url' => $target['url'],
             'elementId' => $target['elementId'] ?? null,
+            // A page without an entry (see PageList).
+            'pageId' => $target['pageId'] ?? null,
             'status' => $fetch?->final()->status,
             'seconds' => self::seconds($fetch),
             'verdict' => Verdict::of($findings)->value,
@@ -700,6 +715,23 @@ final class Doctor
     private static function hasPlainHome(Site $site): bool
     {
         return !Cms::config()->headlessMode && app(Elements::class)->getElementByUri('', $site->id, true) === null;
+    }
+
+    /**
+     * The pages without an entry that people listed (see PageList), the ones at the top of
+     * the site first. Not on a headless site: another app serves those.
+     *
+     * @return list<TemplatePage>
+     */
+    private static function listedPages(Site $site): array
+    {
+        if (Cms::config()->headlessMode) {
+            return [];
+        }
+        $pages = array_filter(PageList::findable((int)$site->id), static fn (TemplatePage $page) => !$page->isHome());
+        usort($pages, static fn (TemplatePage $a, TemplatePage $b) => [substr_count($a->uri, '/'), $a->uri] <=> [substr_count($b->uri, '/'), $b->uri]);
+
+        return $pages;
     }
 
     /**

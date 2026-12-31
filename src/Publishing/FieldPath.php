@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace LiveHand\Seo\Publishing;
 
 use CraftCms\Cms\Element\Contracts\ElementInterface;
-use CraftCms\Cms\Element\Elements;
 use CraftCms\Cms\Entry\Elements\Entry;
 use CraftCms\Cms\Field\ContentBlock;
 use CraftCms\Cms\Field\Contracts\FieldInterface;
@@ -85,35 +84,11 @@ final class FieldPath
     public static function set(ElementInterface $owner, string $path, mixed $value): void
     {
         $handles = explode('.', $path);
-        self::addBlock($owner, array_slice($handles, 0, -1));
         $field = array_shift($handles);
         foreach (array_reverse($handles) as $handle) {
             $value = ['fields' => [$handle => $value]];
         }
         $owner->setFieldValue($field, $value);
-    }
-
-    /**
-     * Craft copies a new block to every site, with all that's in it. An entry which is older than
-     * the block gets an empty one first, so that the value stays on its own site.
-     *
-     * @param list<string> $handles
-     */
-    private static function addBlock(ElementInterface $owner, array $handles): void
-    {
-        foreach ($handles as $handle) {
-            $field = $owner->getFieldLayout()?->getFieldByHandle($handle);
-            if (!$field instanceof ContentBlock) {
-                return;
-            }
-            $owner = self::block($owner, $field);
-            if (!$owner->id) {
-                // The entry is saved next, and that gives it a new date.
-                $owner->touchOwnersOnSave = false;
-                app(Elements::class)->saveElement($owner, false);
-                return;
-            }
-        }
     }
 
     /**

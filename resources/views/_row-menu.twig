@@ -1,0 +1,16 @@
+{#
+    What else can be done with one row of a list. The buttons send a form of the row's own,
+    which comes after the list (see _row-forms.twig): the list can be in a form itself.
+
+    Variables: prefix and id (its form is #{prefix}-form-{id}), label (which row this is
+    for), items (list of {label, description, path, class, confirm (optional question)}).
+#}
+<details class="lh-seo-row-menu">
+    <summary class="btn small" aria-label="{{ label }}">{{ 'Actions'|t('app') }}</summary>
+    <div class="pane">
+        {% for item in items %}
+            <button class="btn {{ item.class }}" type="submit" form="{{ prefix }}-form-{{ id }}" formaction="{{ cpUrl(item.path) }}"{% if item.confirm ?? null %} data-confirm="{{ item.confirm }}"{% endif %}>{{ item.label }}</button>
+            <p class="light smalltext">{{ item.description }}</p>
+        {% endfor %}
+    </div>
+</details>

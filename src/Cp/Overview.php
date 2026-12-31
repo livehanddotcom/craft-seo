@@ -5,18 +5,35 @@ declare(strict_types=1);
 namespace LiveHand\Seo\Cp;
 
 use LiveHand\Seo\Feature;
+use CraftCms\Cms\Cms;
+use CraftCms\Cms\Queue\Enums\JobStatus;
+use CraftCms\Cms\Queue\JobProgress;
+use CraftCms\Cms\Queue\Models\JobProgress as TrackedJob;
+use CraftCms\Cms\Site\Data\Site;
 use CraftCms\Cms\Site\Sites;
 use CraftCms\Cms\Support\Url;
 use CraftCms\Cms\User\Models\User;
+use CraftCms\Cms\Utility\Utilities;
+use CraftCms\Cms\Utility\Utilities\QueueManager;
+use CraftCms\Cms\Utility\Utilities\Updates as UpdatesUtility;
 use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use LiveHand\Seo\Engine\Checks\Catalog;
 use LiveHand\Seo\Engine\Checks\Severity;
+use LiveHand\Seo\Engine\Crawl\CrawlerSilence;
 use LiveHand\Seo\Plugin;
+use LiveHand\Seo\Publishing\PageList;
 use LiveHand\Seo\Publishing\Pages;
+use LiveHand\Seo\Publishing\TemplatePage;
 use LiveHand\Seo\Redirects\RedirectChecks;
 
+/**
+ * LiveHand → Overview and the "SEO overview" dashboard widget: the one thing to do next,
+ * and one card per area the person may see, each with a status, a headline and a link to
+ * the screen it summarizes. Everything comes from data the plugin already keeps on the
+ * site; nothing here calls out.
+ */
 final class Overview
 {
     public const STATUS_OK = 'ok';
@@ -30,24 +47,78 @@ final class Overview
     /** How far back "this week" looks. */
     public const DAYS = 7;
 
+    /**
+     * What can be the next step, the most pressing first: what's wrong, then what would
+     * help. Info findings aren't here: a page that's hidden from search engines usually is
+     * so on purpose.
+     */
+    private const NEXT = [
+        'broken', 'setup', 'identity', 'critical', 'warning', 'redirects', 'problem', 'jobs', 'indexnow', 'update',
+        'get-found', 'pages', 'suggestion',
+    ];
+
     private const FAILURES_KEY = 'livehand-seo:job-failures';
+
+    /** @var list<array{kind: string, headline: string, text: ?string, link: array{label: string, url: string}|null}> What there is to do, while the cards are made */
+    private array $steps = [];
 
     /** @param array{status: string, headline: string}|null $access what keeps search engines away (SearchAccess::note()) */
     public function cards(?array $access): array
     {
+        return $this->state($access)['cards'];
+    }
+
+    /**
+     * All the overview shows this person: the cards, the one thing to do next, and the
+     * "Get found" lists, if they may mark them (see GetFound).
+     *
+     * There's no next step when there's nothing to do, and while the site's own settings
+     * keep search engines away: the note that says so is the next step then. A step
+     * without a link is one they can't do themselves; it's only next when there's nothing
+     * they can.
+     *
+     * @param array{status: string, headline: string}|null $access what keeps search engines away (SearchAccess::note())
+     * @return array{
+     *     cards: list<array{key: string, title: string, status: string, headline: string, lines: list<array{text: string, url?: string|null}>, link: array{label: string, url: string}|null}>,
+     *     next: array{kind: string, headline: string, text: ?string, link: array{label: string, url: string}|null}|null,
+     *     getFound: list<array{host: string, sitemaps: list<string>, steps: array<string, array{name: string, text: string, link: string, url: string, help: string, isDone: bool}>}>,
+     * }
+     */
+    public function state(?array $access): array
+    {
         $user = \Illuminate\Support\Facades\Auth::user();
         if (!$user instanceof User || !Plugin::canViewOverview()) {
-            return [];
+            return ['cards' => [], 'next' => null, 'getFound' => []];
         }
-        return array_values(array_filter([
+        $this->steps = [];
+        $newPages = self::newPages($user);
+        $cards = array_values(array_filter([
             $this->setupCard($user),
             $this->doctorCard($user),
-            $this->issuesCard($user),
+            $this->issuesCard($user, $newPages),
             $this->redirectsCard($user),
             $this->crawlersCard($user),
             $this->sitemapsCard($user, $access),
             $this->pluginCard($user),
         ]));
+        $getFound = $user->can(Plugin::PERMISSION_DEFAULTS) ? array_values(app(GetFound::class)->lists()) : [];
+        $this->addGetFoundStep($getFound);
+        if ($newPages) {
+            $this->addStep(
+                'pages',
+                Text::t('{count, plural, =1{1 new page has no entry.} other{# new pages have no entry.}}', ['count' => $newPages['count']]),
+                Text::t('Add those that people should find in search, with a title and description. Ignore the others.'),
+                Text::t('See the new pages'),
+                $newPages['path'],
+            );
+        }
+        usort($this->steps, static fn (array $a, array $b): int => self::rank($a) <=> self::rank($b));
+
+        return [
+            'cards' => $cards,
+            'next' => ($access['status'] ?? null) !== self::STATUS_BROKEN ? $this->steps[0] ?? null : null,
+            'getFound' => $getFound,
+        ];
     }
 
     /**
@@ -83,17 +154,106 @@ final class Overview
     {
         $job = $event->job->resolveName();
         if (str_starts_with($job, 'LiveHand\\Seo\\')) {
-            $recent = $this->recentFailures();
-            array_unshift($recent, ['job'=>class_basename($job), 'at'=>time()]);
+            $id = (string)$event->job->uuid();
+            // One which Craft doesn't track can't be asked about later.
+            $id = $id !== '' && app(JobProgress::class)->exists($id) ? $id : '';
+            // One which was retried and failed again counts once.
+            $recent = array_filter($this->recentFailures(), static fn (array $row) => $id === '' || ($row['id'] ?? '') !== $id);
+            array_unshift($recent, ['job' => class_basename($job), 'at' => time(), 'id' => $id]);
             Cache::put(self::FAILURES_KEY, array_slice($recent, 0, 20), now()->addDays(self::DAYS));
         }
     }
 
+    /**
+     * Our jobs which failed in the last week, and still have to be retried.
+     *
+     * @return list<array{job: string, at: int, id?: string}>
+     */
     private function recentFailures(): array
     {
-        return array_values(array_filter(Cache::get(self::FAILURES_KEY, []),
-            static fn (array $row) => $row['at'] >= time() - self::DAYS * 86400));
+        $recent = array_filter(Cache::get(self::FAILURES_KEY, []), static fn (array $row) => $row['at'] >= time() - self::DAYS * 86400);
+        $ids = array_filter(array_column($recent, 'id'));
+        $failed = $ids ? TrackedJob::query()->whereIn('uid', $ids)->where('status', JobStatus::Failed)->pluck('uid')->all() : [];
+
+        return array_values(array_filter($recent, static fn (array $row) => in_array($row['id'] ?? '', ['', ...$failed], true)));
     }
+
+    // The next step --------------------------------------------------------
+
+    /**
+     * Something this person could do next.
+     *
+     * @param string $kind one of NEXT
+     * @param ?string $path null when they can't do it themselves; $text then says who can
+     */
+    private function addStep(string $kind, string $headline, ?string $text, string $label, ?string $path): void
+    {
+        $this->steps[] = [
+            'kind' => $kind,
+            'headline' => $headline,
+            'text' => $text,
+            'link' => $path !== null ? ['label' => $label, 'url' => Url::cpUrl($path)] : null,
+        ];
+    }
+
+    /**
+     * @param array{kind: string, link: array{label: string, url: string}|null} $step
+     * @return array{bool, int}
+     */
+    private static function rank(array $step): array
+    {
+        return [$step['link'] === null, (int)array_search($step['kind'], self::NEXT, true)];
+    }
+
+    /**
+     * What only the site's owner can do, in the order of the list.
+     *
+     * @param list<array{host: string, steps: array<string, array{name: string, text: string, isDone: bool, ...}>, ...}> $lists GetFound::lists()
+     */
+    private function addGetFoundStep(array $lists): void
+    {
+        foreach ($lists as $list) {
+            $step = array_find($list['steps'], static fn (array $step): bool => !$step['isDone']);
+            if ($step !== null) {
+                $this->addStep(
+                    'get-found',
+                    Text::t('Get found: {name}', ['name' => count($lists) > 1 ? "{$step['name']} ({$list['host']})" : $step['name']]),
+                    $step['text'],
+                    Text::t('Go to the list'),
+                    'livehand/seo/overview#get-found',
+                );
+
+                return;
+            }
+        }
+    }
+
+    /**
+     * The pages without an entry which wait for this person to say whether they belong in search
+     * (see PageList): how many, and where they're listed. Who may not edit all sites sees those
+     * of one at a time.
+     *
+     * @return ?array{count: int, path: string} Null when there are none
+     */
+    private static function newPages(User $user): ?array
+    {
+        if (!$user->can(Plugin::PERMISSION_PAGES) || !Feature::TemplatePages->enabled()) {
+            return null;
+        }
+        $sites = app(Sites::class);
+        $editable = $sites->getEditableSites();
+        $counts = PageList::newBySite($editable->pluck('id')->all());
+        $first = $editable->first(static fn (Site $site) => isset($counts[$site->id]));
+        $path = 'livehand/seo/pages?view=new';
+
+        return match (true) {
+            $first === null => null,
+            count($editable) === count($sites->getAllSites()) => ['count' => array_sum($counts), 'path' => $path],
+            default => ['count' => $counts[$first->id], 'path' => "$path&forSite=$first->handle"],
+        };
+    }
+
+    // Cards ---------------------------------------------------------------
 
     private function doctorCard(User $user): ?array
     {
@@ -109,6 +269,17 @@ final class Overview
                 [], Text::t('Open the Doctor'), 'livehand/seo/doctor');
         }
         $status = $summary['broken'] > 0 ? self::STATUS_BROKEN : ($summary['problem'] > 0 ? self::STATUS_PROBLEM : self::STATUS_OK);
+        if ($status !== self::STATUS_OK) {
+            $this->addStep(
+                $status,
+                $summary['broken'] > 0
+                    ? Text::t('{count, plural, =1{1 address on the live site is broken.} other{# addresses on the live site are broken.}}', ['count' => $summary['broken']])
+                    : Text::t('{count, plural, =1{1 address on the live site has a problem.} other{# addresses on the live site have a problem.}}', ['count' => $summary['problem']]),
+                Text::t('The Doctor shows what’s wrong there, and how to fix it.'),
+                Text::t('Open the Doctor'),
+                'livehand/seo/doctor',
+            );
+        }
         $lines = [];
         $finished = $summary['dateFinished'] !== '' ? strtotime($summary['dateFinished']) : false;
         if ($finished !== false) {
@@ -120,8 +291,11 @@ final class Overview
             $lines, Text::t('Open the Doctor'), 'livehand/seo/doctor');
     }
 
-    /** @return array<string, mixed>|null */
-    private function issuesCard(User $user): ?array
+    /**
+     * @param ?array{count: int, path: string} $newPages see newPages()
+     * @return array<string, mixed>|null
+     */
+    private function issuesCard(User $user, ?array $newPages): ?array
     {
         if (!Feature::LocalChecks->enabled() || !$user->can(Plugin::PERMISSION_ISSUES)) {
             return null;
@@ -130,13 +304,27 @@ final class Overview
         if ($siteId === false) {
             return null;
         }
-        $scope = static fn ($q) => $q->when($siteId, fn ($query) => $query->where('siteId', $siteId));
-        $counts = app(Findings::class)->counts($siteId);
+        $findings = app(Findings::class);
+        $counts = $findings->counts($siteId);
         $title = Text::t('Page issues');
-        $checked = $scope(DB::table(Pages::TABLE))->count();
+        $checked = $findings->checkedCount($siteId);
         // What the identity lacks is on every page, and fixed in one place.
         $canAdd = $user->can(Plugin::PERMISSION_DEFAULTS);
-        $lines = array_map(static fn (array $gap): array => ['text' => $gap['text'], 'url' => $canAdd ? $gap['url'] : null], app(Identity::class)->gaps($siteId));
+        $gaps = app(Identity::class)->gaps($siteId);
+        $lines = array_map(static fn (array $gap): array => ['text' => $gap['text'], 'url' => $canAdd ? $gap['url'] : null], $gaps);
+        if ($gaps !== []) {
+            $this->addStep(
+                'identity',
+                $gaps[0]['text'],
+                match (true) {
+                    !$canAdd => Text::t('Someone who may edit the SEO defaults can add it.'),
+                    !Cms::config()->allowAdminChanges => Text::t('It’s on every page. Add it where admin changes are allowed, then deploy.'),
+                    default => Text::t('It’s on every page, and you only have to add it once.'),
+                },
+                Text::t('Open Identity'),
+                $canAdd ? $gaps[0]['url'] : null,
+            );
+        }
         if ($checked === 0) {
             return self::card('issues', $title, $lines !== [] ? self::STATUS_PROBLEM : self::STATUS_INFO,
                 Text::t('No pages have been checked yet.'), $lines, Text::t('Open SEO issues'), 'livehand/seo/issues');
@@ -163,6 +351,29 @@ final class Overview
             $lines[] = [
                 'text' => Text::t('{issue}: {count, plural, =1{1 page} other{# pages}}', ['issue' => FindingText::label($id), 'count' => $count]),
                 'url' => Url::cpUrl('livehand/seo/issues', ['check' => $id]),
+            ];
+        }
+        // The counts have the most serious first.
+        $first = array_key_first($counts);
+        $kind = match ($first !== null && isset(Catalog::all()[$first]) ? Catalog::get($first)['severity'] : null) {
+            Severity::Critical => 'critical',
+            Severity::Warning => 'warning',
+            Severity::Opportunity => 'suggestion',
+            default => null,
+        };
+        if ($first !== null && $kind !== null) {
+            $this->addStep(
+                $kind,
+                Text::t('{issue}: {count, plural, =1{1 page} other{# pages}}', ['issue' => FindingText::label($first), 'count' => $counts[$first]]),
+                FindingText::toFix($first),
+                Text::t('See the pages'),
+                'livehand/seo/issues?check='.$first,
+            );
+        }
+        if ($newPages) {
+            $lines[] = [
+                'text' => Text::t('{count, plural, =1{1 new page without an entry} other{# new pages without an entry}}', ['count' => $newPages['count']]),
+                'url' => Url::cpUrl($newPages['path']),
             ];
         }
 
@@ -198,10 +409,9 @@ final class Overview
             if ($issues !== []) {
                 $serious = count(array_filter($issues, static fn(array $list): bool => in_array(Severity::Critical->value, array_column($list, 'severity'), true)));
                 $status = $serious > 0 ? self::STATUS_BROKEN : self::STATUS_PROBLEM;
-                $lines[] = [
-                    'text' => Text::t('{count, plural, =1{1 redirect needs attention.} other{# redirects need attention.}}', ['count' => count($issues)]),
-                    'url' => Url::cpUrl('livehand/seo/redirects'),
-                ];
+                $text = Text::t('{count, plural, =1{1 redirect needs attention.} other{# redirects need attention.}}', ['count' => count($issues)]);
+                $lines[] = ['text' => $text, 'url' => Url::cpUrl('livehand/seo/redirects')];
+                $this->addStep('redirects', $text, Text::t('The list shows what’s wrong with each, and how to fix it.'), Text::t('Open redirects'), 'livehand/seo/redirects');
             }
         }
 
@@ -224,10 +434,11 @@ final class Overview
     /** @return array<string, mixed>|null */
     private function crawlersCard(User $user): ?array
     {
-        if (!$user->can(Plugin::PERMISSION_TRAFFIC) || !Feature::BotAnalytics->enabled() || !Plugin::settings()->aiTraffic) {
+        $traffic = app(AiTraffic::class);
+        if (!$user->can(Plugin::PERMISSION_TRAFFIC) || !$traffic->isCounting()) {
             return null;
         }
-        $report = app(AiTraffic::class)->report(null, self::DAYS);
+        $report = $traffic->report(null, self::DAYS);
         $totals = $report['totals'];
         $errors = array_sum(array_map(static fn ($group) => array_sum(array_column($group, 'errors')), $report['bots']));
         $lines = [
@@ -241,6 +452,13 @@ final class Overview
         }
         if ($errors > 0) {
             $lines[] = ['text' => Text::t('Crawler visits that got an error or “not found”: {count, number}', ['count' => $errors])];
+        }
+        if ($traffic->silence() !== null) {
+            // Not a step of its own: it's on the "Get found" list, where it can be marked as done.
+            $lines[] = [
+                'text' => Text::t('No AI search crawler came by in the last {days} days.', ['days' => CrawlerSilence::DAYS]),
+                'url' => Url::cpUrl('livehand/seo/ai-traffic'),
+            ];
         }
 
         // Crawlers asking for missing pages is normal; the 404 and Doctor cards flag what to fix.
@@ -260,6 +478,10 @@ final class Overview
             return null;
         }
         $listed = Pages::listed(null)->count();
+        foreach (array_unique(array_map(static fn (TemplatePage $page): int => $page->siteId, PageList::listed(null))) as $siteId) {
+            $site = app(Sites::class)->getSiteById($siteId);
+            $listed += $site?->hasUrls ? count(PageList::sitemapRows($site)) : 0;
+        }
         $hidden = Pages::live(null)->where('p.indexable', false)->count();
         $status = $access['status'] ?? self::STATUS_OK;
         $lines = [
@@ -273,9 +495,13 @@ final class Overview
                 if (!$last['ok'] && $status !== self::STATUS_BROKEN) {
                     $status = self::STATUS_PROBLEM;
                 }
-                $lines[] = ['text' => $last['ok']
+                $text = $last['ok']
                     ? Text::t('Search engines last told about changes {date}.', ['date' => \Illuminate\Support\Carbon::parse($last['dateCreated'], 'UTC')->diffForHumans()])
-                    : Text::t('The last IndexNow submission failed: {message}', ['message' => $last['message']])];
+                    : Text::t('The last IndexNow submission failed: {message}', ['message' => $last['message']]);
+                $lines[] = ['text' => $text];
+                if (!$last['ok']) {
+                    $this->addStep('indexnow', $text, null, Text::t('Open sitemaps'), 'livehand/seo/sitemaps#indexnow');
+                }
             }
         }
         return self::card('sitemaps', Text::t('Sitemaps and indexing'), $status,
@@ -301,9 +527,12 @@ final class Overview
             $update = $updates->plugins[$plugin->handle] ?? null;
             if ($update && $update->hasReleases()) {
                 $status = self::STATUS_PROBLEM;
-                $headline = Text::t('Version {version}. {latest} is available.',
-                    ['version' => $plugin->version, 'latest' => $update->latest()->version ?? '']);
-                $link = 'utilities/updates';
+                $latest = $update->latest()->version ?? '';
+                $headline = Text::t('Version {version}. {latest} is available.', ['version' => $plugin->version, 'latest' => $latest]);
+                if (app(Utilities::class)->checkAuthorization(UpdatesUtility::class)) {
+                    $link = 'utilities/updates';
+                    $this->addStep('update', Text::t('{name} {version} is available.', ['name' => $plugin->productName(), 'version' => $latest]), null, Text::t('See updates'), $link);
+                }
             } else {
                 $headline = Text::t('Version {version}, up to date.', ['version' => $plugin->version]);
             }
@@ -312,7 +541,12 @@ final class Overview
         $failures = $this->recentFailures();
         if ($failures !== []) {
             $status = self::STATUS_PROBLEM;
-            $lines[] = ['text' => Text::t('{count, plural, =1{1 background job failed this week} other{# background jobs failed this week}}, most recently: {job}', ['count' => count($failures), 'job' => $failures[0]['job']]), 'url' => Url::cpUrl('utilities/queue-manager')];
+            $text = Text::t('{count, plural, =1{1 background job failed this week} other{# background jobs failed this week}}, most recently: {job}', ['count' => count($failures), 'job' => $failures[0]['job']]);
+            $canOpen = app(Utilities::class)->checkAuthorization(QueueManager::class);
+            $lines[] = ['text' => $text, 'url' => $canOpen ? Url::cpUrl('utilities/queue-manager') : null];
+            if ($canOpen) {
+                $this->addStep('jobs', $text, null, Text::t('Open the queue'), 'utilities/queue-manager');
+            }
         }
 
         return self::card('plugin', $plugin->productName(), $status, $headline, $lines,
@@ -369,8 +603,9 @@ final class Overview
             return null;
         }
 
-        return self::card('setup', Text::t('Set up'), self::STATUS_PROBLEM,
-            Text::t('{count, plural, =1{1 setup step is left.} other{# setup steps are left.}}', ['count' => count($left)]),
-            [], Text::t('Continue setup'), 'livehand/seo/setup');
+        $headline = Text::t('{count, plural, =1{1 setup step is left.} other{# setup steps are left.}}', ['count' => count($left)]);
+        $this->addStep('setup', $headline, null, Text::t('Continue setup'), 'livehand/seo/setup');
+
+        return self::card('setup', Text::t('Set up'), self::STATUS_PROBLEM, $headline, [], Text::t('Continue setup'), 'livehand/seo/setup');
     }
 }

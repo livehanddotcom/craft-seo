@@ -13,6 +13,7 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use LiveHand\Seo\Engine\Sitemap\CustomUrls;
 use LiveHand\Seo\Engine\Sitemap\NewsSitemap as NewsRules;
 use LiveHand\Seo\Publishing\Files;
+use LiveHand\Seo\Publishing\PageList;
 
 final class SitemapViewerController extends Screen
 {
@@ -30,6 +31,8 @@ final class SitemapViewerController extends Screen
                 'site' => $site,
                 'custom' => $sitemaps->custom($site->uid),
                 'groups' => $sitemaps->groups($site),
+                // The pages without an entry that people listed are in the file of custom URLs.
+                'withoutEntry' => $site->hasUrls ? count(PageList::sitemapRows($site)) : 0,
                 'news' => $articles !== null ? ['url' => $news->url($site), 'count' => count($articles)] : null,
             ];
         }
@@ -47,6 +50,7 @@ final class SitemapViewerController extends Screen
             // What /sitemap.xml was before the plugin: a file the web server serves first, or a template it replaces.
             'physicalFile' => is_file(public_path('sitemap.xml')),
             'hasTemplate' => is_file(resource_path('views/sitemap.xml.twig')),
+            'canEditPages' => self::canEditPages(),
             'newsAvailable' => Feature::NewsSitemap->enabled(),
             'canChangeSettings' => \CraftCms\Cms\currentUser()?->isAdmin() && app(\CraftCms\Cms\Config\GeneralConfig::class)->allowAdminChanges,
         ]);
@@ -104,6 +108,7 @@ final class SitemapViewerController extends Screen
                 'sitemaps' => self::tableRows($sitemaps ?? $custom['sitemaps']),
                 'urlErrors' => self::errorLines($errors['urls'] ?? [], $urls ?? []),
                 'sitemapErrors' => self::errorLines($errors['sitemaps'] ?? [], $sitemaps ?? []),
+                'canEditPages' => self::canEditPages(),
                 'readOnly' => $readOnly,
             ]);
     }
@@ -189,6 +194,12 @@ final class SitemapViewerController extends Screen
         $message = Text::t('Google News sitemap saved.');
         return request()->expectsJson() ? $this->asSuccess($message)
             : $this->redirect('livehand/seo/sitemaps/news')->with('success', $message);
+    }
+
+    /** Whether this person can add pages without an entry on their own screen. */
+    private static function canEditPages(): bool
+    {
+        return Feature::TemplatePages->enabled() && Gate::allows(Plugin::PERMISSION_PAGES);
     }
 
     private static function tableRows(array $entries): array

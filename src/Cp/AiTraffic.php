@@ -21,6 +21,7 @@ use LiveHand\Seo\Engine\Crawl\BotAccess;
 use LiveHand\Seo\Engine\Crawl\BotPurpose;
 use LiveHand\Seo\Engine\Crawl\BotRegistry;
 use LiveHand\Seo\Engine\Crawl\BotVerifier;
+use LiveHand\Seo\Engine\Crawl\CrawlerSilence;
 use LiveHand\Seo\Engine\Import\Csv;
 use LiveHand\Seo\Engine\Redirect\RedirectPath;
 
@@ -243,6 +244,48 @@ final class AiTraffic
         })();
 
         return Csv::write(['date', 'site', 'type', 'name', 'operator', 'purpose', 'requested', 'status', 'checked', 'count'], $rows);
+    }
+
+    /**
+     * Whether something in front of the site may turn AI search crawlers away: how often
+     * Google came by lately, and which of them never did though robots.txt lets them in
+     * (see CrawlerSilence). Only said about the public site, while nothing here keeps
+     * search engines away.
+     *
+     * @param list<int> $siteIds those at one address, whose robots.txt counts; all sites if empty
+     * @return array{google: int, crawlers: list<string>}|null
+     */
+    public function silence(array $siteIds = []): ?array
+    {
+        if (!$this->isCounting() || !SearchAccess::isProduction() || SearchAccess::check() !== null) {
+            return null;
+        }
+        $today = new DateTime('today', new DateTimeZone(Cms::timezone()));
+        $hits = DB::table('livehandseo_bot_hits')->when($siteIds, fn ($q) => $q->whereIn('siteId', $siteIds));
+        $first = self::storedDay((clone $hits)->min('day'));
+        if ($first === '') {
+            return null;
+        }
+        $isVerifying = app(BotVerification::class)->isEnabled();
+        $visits = [];
+        $rows = $hits->select(['bot', 'verdict', DB::raw('SUM(hits) as hits')])
+            ->where('day', '>=', (clone $today)->modify('-'.(CrawlerSilence::DAYS - 1).' days')->format('Y-m-d'))
+            ->where('verdict', '<>', BotVerifier::FAKE)
+            ->groupBy(['bot', 'verdict'])->get();
+        foreach ($rows as $row) {
+            // Anyone can call themselves Googlebot. Where crawlers are checked, only its real visits count here.
+            if ($row->bot !== 'Googlebot' || !$isVerifying || $row->verdict === BotVerifier::VERIFIED) {
+                $visits[(string)$row->bot] = ($visits[(string)$row->bot] ?? 0) + (int)$row->hits;
+            }
+        }
+        $crawl = app(Crawl::class);
+        $site = $siteIds !== [] ? app(Sites::class)->getSiteById($siteIds[0]) : null;
+
+        return CrawlerSilence::check(
+            $visits,
+            (int)(new DateTime($first, $today->getTimezone()))->diff($today)->days + 1,
+            BotAccess::check($crawl->servedRobotsTxt($site), $crawl->policy()),
+        );
     }
 
     /** A stored DATE column as Y-m-d (some drivers add a time). */

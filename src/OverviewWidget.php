@@ -49,9 +49,9 @@ final class OverviewWidget extends Widget
         }
 
         $access = SearchAccess::note();
-        $cards = (new Overview())->cards($access);
+        ['cards' => $cards, 'next' => $next] = (new Overview())->state($access);
 
         return ['html' => \CraftCms\Cms\template('livehand-seo/_widgets/overview',
-            ['cards' => $cards, 'access' => $access, 'summary' => Overview::summary($cards, $access)], TemplateMode::Cp)];
+            ['cards' => $cards, 'next' => $next, 'access' => $access, 'summary' => Overview::summary($cards, $access)], TemplateMode::Cp)];
     }
 }

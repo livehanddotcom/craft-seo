@@ -1,5 +1,32 @@
 # Release Notes for LiveHand SEO
 
+## 2.0.0-beta.4 - 2026-12-31
+
+Everything that 1.3.0 brings to Craft 5. It needs Craft 6.0.0-beta.7 or later, which closes security holes in Craft.
+
+This version adds a table to the database. Updates in the control panel take care of that. With Composer, run `php craft up` right after it: until then, Craft answers visitors with a 503.
+
+### Pages without an entry
+- **Pages without an entry** is a new screen for the pages that only a template makes, such as the list of your articles. When somebody opens one, it's listed there as new. Add the ones that people should find in search, and give each a title, a description, a picture and the other values of the SEO field.
+- The pages you add are in the sitemap, the SEO checks, the Doctor, the breadcrumbs of the pages below them, and the MCP tools.
+- The screen has a permission of its own, **Edit pages without an entry**.
+
+### Overview
+- The overview starts with the **next step**: what's most worth doing now, with a button that leads there. It's in the dashboard widget, too.
+- On the live site, **Get found** lists what the site's owner does elsewhere, such as in Google Search Console and Bing Webmaster Tools, with links to get there. Mark what's done.
+
+### AI traffic
+- If Google comes by for 30 days, but no AI search crawler does, the AI traffic screen, the overview and the MCP tool say so, and where to look. A firewall or CDN may turn them away before they reach the site.
+
+### For developers
+- `PagesChangedEvent` lists the addresses of changed pages without an entry in `urls`.
+
+### Fixed
+- For a week, the overview said that a background job had failed, even after somebody had retried it. Now it stops as soon as they do.
+- On a phone, the 404 list ran out of its box. Now you can scroll it sideways.
+- If a form can't be saved, screen readers now read what's wrong along with the field.
+- What a Feed Me import skips, such as an image that can't be found, is in Craft's own log too. Feed Me's can miss it on a site without a queue worker.
+
 ## 2.0.0-beta.3 - 2026-12-30
 
 Everything that 1.2.0 brings to Craft 5. After the update, the queue refreshes every page's tags, sitemap entry and checks once.
