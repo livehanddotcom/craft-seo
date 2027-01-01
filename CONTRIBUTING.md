@@ -15,7 +15,7 @@ Ideas and suggestions are welcome. By sharing one, in an issue or anywhere else,
 
 ## Security problems
 
-Please report security problems privately, not in a public issue: email [security@livehand.com](mailto:security@livehand.com), or use **Report a vulnerability** on this repository's Security tab.
+Please report security problems privately, not in a public issue. Our [security policy](SECURITY.md) says how.
 
 ## Pull requests
 
