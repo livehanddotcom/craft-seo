@@ -1,5 +1,17 @@
 # Release Notes for LiveHand SEO
 
+## 1.3.1 - 2027-01-01
+
+### Security
+- Fixed a [moderate-severity](https://github.com/livehanddotcom/craft-seo/security/policy#severity) problem in pattern redirects. (GHSA-25j5-4g3g-6wm7)
+
+### Redirects
+- The redirect checks have a new issue, **No fixed domain**, for patterns whose new address doesn't say which domain it leads to, such as `https://$1/`. The plugin no longer uses these. Enter the new address with its whole domain.
+
+### Fixed
+- The import from SEO by Ether read an old address with a slash at both ends, such as `/shop/`, as a pattern, so every missing address with “shop” in it was redirected. If you've used this import, check your pattern redirects.
+- The import from SEO by Ether left out old addresses such as `/contact/us`, and redirects that an older version of it stored for all sites.
+
 ## 1.3.0 - 2026-12-31
 
 This version adds a table to the database. Updates in the control panel take care of that. With Composer, run `php craft up` right after it: until then, Craft answers visitors with a 503.

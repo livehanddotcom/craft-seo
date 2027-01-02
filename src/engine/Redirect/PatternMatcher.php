@@ -14,7 +14,7 @@ namespace livehand\seo\engine\Redirect;
  * Patterns are tried for the site's own redirects first, then those for
  * every site, each in the order given (the adapter's priority order). A
  * pattern that can't be compiled, or whose filled-in destination isn't a
- * safe address, is passed over.
+ * safe address on the domain that was entered, is passed over.
  */
 final class PatternMatcher
 {
@@ -64,7 +64,8 @@ final class PatternMatcher
                         return $redirect;
                     }
                     $destination = RedirectPattern::expand((string)$redirect->destination, $captures, $redirect->matchType);
-                    if (RedirectPath::destinationError($destination) !== null) {
+                    if (RedirectPath::destinationError($destination) !== null
+                        || !RedirectPattern::staysOnDomain((string)$redirect->destination, $destination, $redirect->matchType)) {
                         continue;
                     }
 

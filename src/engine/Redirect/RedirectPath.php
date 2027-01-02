@@ -84,7 +84,8 @@ final class RedirectPath
         if (preg_match('/[\x00-\x20\x7F]/', $destination)) {
             return 'The address can’t contain spaces or invalid characters.';
         }
-        if (str_starts_with($destination, '//')) {
+        // Browsers read a backslash as a slash, so "\/example.com" is another domain too.
+        if (preg_match('~^[/\\\\]{2}~', $destination)) {
             return 'Enter a full URL starting with https://, or a path on this site.';
         }
         if (preg_match('~^[a-z][a-z0-9+.-]*:~i', $destination)) {

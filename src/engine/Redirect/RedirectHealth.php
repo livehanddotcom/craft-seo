@@ -15,8 +15,9 @@ use livehand\seo\engine\Checks\Severity;
  * could be tidier. Issues come most serious first:
  *
  *  - Critical: the visitor gets a 404 (loop, chain too long).
- *  - Warning: it doesn't do what it says (leads nowhere, its page isn't
- *    live, a page answers at its old address for good so it's never used).
+ *  - Warning: it doesn't do what it says (leads nowhere, has no fixed
+ *    domain, its page isn't live, a page answers at its old address for good
+ *    so it's never used).
  *  - Opportunity: it works, but could be sturdier (a chain, a full URL to
  *    this site, a temporary redirect left for months).
  *  - Info: not used for a year, if every use is counted.
@@ -131,7 +132,8 @@ final class RedirectHealth
      * A pattern covers many addresses, so it's followed from one it matches
      * (see PatternSample), the way a visitor there would be:
      *
-     *  - Another pattern answers that address first: this one is overlapped.
+     *  - Another pattern answers that address first: this one is overlapped,
+     *    unless the other is more specific.
      *  - A fixed destination is checked like an exact redirect's.
      *  - A destination built from the address is checked for loops, chains
      *    too long to follow, and chains. Not for "leads nowhere", since the
@@ -141,21 +143,31 @@ final class RedirectHealth
      */
     private static function checkPattern(Redirect $redirect, ?string $siteId, RedirectStore $store, callable $answers): ?RedirectIssue
     {
-        $sample = PatternSample::address($redirect);
-        if ($sample === null) {
-            return null;
+        if (!$redirect->isGone() && !RedirectPattern::namesDomain((string)$redirect->destination, $redirect->matchType)) {
+            return new RedirectIssue(RedirectIssue::NO_DOMAIN, Severity::Warning, Effort::QuickEdit);
         }
-        $trace = RedirectResolver::trace($sample, $siteId, $store);
-        $first = $trace->chain[0] ?? null;
-        if ($first === null) {
-            return null;
-        }
-        if ($first->id !== $redirect->id) {
-            return $first->matchType !== MatchType::Exact
-                ? new RedirectIssue(RedirectIssue::OVERLAPPED, Severity::Warning, Effort::QuickEdit, example: '/' . $sample)
-                : null; // an exact redirect for that one address; the pattern still answers the rest
+        foreach (PatternSample::addresses($redirect) as $sample) {
+            $trace = RedirectResolver::trace($sample, $siteId, $store);
+            $first = $trace->chain[0] ?? null;
+            if ($first?->id === $redirect->id) {
+                return self::fromSample($redirect, $sample, $trace, $store, $answers, $siteId);
+            }
+            // An exact redirect only takes that one address; the pattern still answers the rest.
+            if ($first !== null && $first->matchType !== MatchType::Exact && !PatternSample::isMoreSpecific($first, $redirect)) {
+                return new RedirectIssue(RedirectIssue::OVERLAPPED, Severity::Warning, Effort::QuickEdit, example: '/' . $sample);
+            }
         }
 
+        return null;
+    }
+
+    /**
+     * What a visitor of a pattern's sample address runs into.
+     *
+     * @param callable(string, ?string): bool $answers
+     */
+    private static function fromSample(Redirect $redirect, string $sample, RedirectTrace $trace, RedirectStore $store, callable $answers, ?string $siteId): ?RedirectIssue
+    {
         if (!RedirectPattern::usesCaptures((string)$redirect->destination, $redirect->matchType)) {
             $issue = self::fromTrace($redirect, $trace, $store, $answers, $siteId);
         } else {

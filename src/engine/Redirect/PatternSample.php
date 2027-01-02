@@ -7,15 +7,15 @@ declare(strict_types=1);
 namespace livehand\seo\engine\Redirect;
 
 /**
- * An address a pattern redirect matches, so health checks can follow it
- * the way a visitor would: "/old-blog/*" → "old-blog/example",
+ * Addresses a pattern redirect matches, so health checks can follow it the
+ * way a visitor would: "/old-blog/*" → "old-blog/example",
  * "^/news/(\d{4})/(.+)$" → "news/1111/example".
  *
  * Regular expressions are read for the common building blocks (literals,
  * classes, \d \w and friends, groups, alternatives, quantifiers). Every
- * sample is checked against the pattern itself, so a sample is always an
- * address the pattern really matches; when none can be made, there's
- * simply no sample and nothing is reported.
+ * sample is checked against the redirect itself, so a sample is always an
+ * address it really redirects; when none can be made, there's simply no
+ * sample and nothing is reported.
  */
 final class PatternSample
 {
@@ -25,37 +25,81 @@ final class PatternSample
     /** Characters tried, in order, for a character class. */
     private const CANDIDATES = ['e', 'x', 'a', '1', '-', '_', 'z', '0'];
 
-    /** An address the redirect's pattern matches, without the leading slash, or null. */
-    public static function address(Redirect $redirect): ?string
+    /**
+     * One or two addresses the pattern redirects, without the leading slash, or
+     * none. For "/blog*" that's "blog/example", which is what most of its
+     * addresses look like, and "blogexample".
+     *
+     * @return list<string>
+     */
+    public static function addresses(Redirect $redirect): array
     {
-        $regex = RedirectPattern::regex($redirect->source, $redirect->matchType);
-        if ($regex === null) {
-            return null;
-        }
-        $candidate = match ($redirect->matchType) {
-            MatchType::Wildcard => str_replace('*', self::WORD, RedirectPath::normalizeKeepCase($redirect->source)),
-            MatchType::Regex => self::fromRegex(trim($redirect->source)),
-            MatchType::Exact => null,
-        };
-        if ($candidate === null) {
-            return null;
-        }
-        $candidate = RedirectPath::normalizeKeepCase($candidate);
-        $matches = RedirectPattern::withLimit(static fn(): bool => RedirectPattern::match($regex, $candidate) !== null);
+        $addresses = [...self::answered($redirect, null), ...self::answered($redirect, false)];
 
-        return $matches ? $candidate : null;
+        // A part right behind a domain ("https://blog.example.com$1") needs a slash, wherever it is.
+        return array_values(array_unique($addresses)) ?: self::answered($redirect, true);
     }
 
-    private static function fromRegex(string $source): ?string
+    /**
+     * Whether a pattern that's tried before the redirect is more specific, so
+     * that's the right order: "/blog/*" in front of "/blog*", for example. It
+     * doesn't match the address without the slash, "blogexample".
+     */
+    public static function isMoreSpecific(Redirect $first, Redirect $redirect): bool
+    {
+        $regex = RedirectPattern::regex($first->source, $first->matchType);
+        $address = self::address($redirect, false);
+
+        return $regex !== null && $address !== null
+            && RedirectPattern::withLimit(static fn(): bool => RedirectPattern::match($regex, $address) === null);
+    }
+
+    /** @return list<string> the address, if the redirect really answers it */
+    private static function answered(Redirect $redirect, ?bool $slash): array
+    {
+        $address = self::address($redirect, $slash);
+
+        return $address !== null && (new PatternMatcher([$redirect]))->find($address, $redirect->siteId) !== null ? [$address] : [];
+    }
+
+    private static function address(Redirect $redirect, ?bool $slash): ?string
+    {
+        $address = match ($redirect->matchType) {
+            MatchType::Wildcard => self::fromWildcard(RedirectPath::normalizeKeepCase($redirect->source), $slash),
+            MatchType::Regex => self::fromRegex(trim($redirect->source), $slash),
+            MatchType::Exact => null,
+        };
+
+        return $address !== null ? RedirectPath::normalizeKeepCase($address) : null;
+    }
+
+    private static function fromWildcard(string $source, ?bool $slash): string
+    {
+        $parts = explode('*', $source);
+        $out = array_shift($parts);
+        foreach ($parts as $part) {
+            $out .= (self::takesSlash($out, $slash) ? '/' : '') . self::WORD . $part;
+        }
+
+        return $out;
+    }
+
+    private static function fromRegex(string $source, ?bool $slash): ?string
     {
         $i = str_starts_with($source, '^') ? 1 : 0;
-        $sample = self::sequence($source, $i);
+        $sample = self::sequence($source, $i, $slash, '');
 
         return $sample === null || $i < strlen($source) ? null : $sample;
     }
 
+    /** Whether the next part starts with a slash: always, never, or (null) right behind a letter or digit, as in "/blog*". */
+    private static function takesSlash(string $before, ?bool $slash): bool
+    {
+        return $slash ?? preg_match('/[\p{L}\p{N}]$/u', $before) === 1;
+    }
+
     /** The text for a sequence of atoms, up to ")" or the end; the first alternative only. */
-    private static function sequence(string $x, int &$i): ?string
+    private static function sequence(string $x, int &$i, ?bool $slash, string $before): ?string
     {
         $out = '';
         $length = strlen($x);
@@ -69,7 +113,8 @@ final class PatternSample
                 break;
             }
 
-            $wordable = false;
+            $takesSlash = self::takesSlash($before . $out, $slash);
+            $word = null;
             if ($char === '\\') {
                 $escaped = $x[$i + 1] ?? '';
                 $i += 2;
@@ -83,7 +128,7 @@ final class PatternSample
                 if ($text === null) {
                     return null;
                 }
-                $wordable = in_array($escaped, ['w', 'S', 'D'], true);
+                $word = in_array($escaped, ['w', 'S', 'D'], true) ? self::word('\\' . $escaped, $takesSlash) : null;
             } elseif ($char === '[') {
                 $end = self::classEnd($x, $i);
                 if ($end === null) {
@@ -91,17 +136,17 @@ final class PatternSample
                 }
                 $class = substr($x, $i, $end - $i);
                 $i = $end;
-                $text = self::fromClass($class);
+                $text = self::fromClass($class, $takesSlash);
                 if ($text === null) {
                     return null;
                 }
-                $wordable = @preg_match('~^' . $class . '+$~u', self::WORD) === 1;
+                $word = self::word($class, $takesSlash);
             } elseif ($char === '.') {
                 $i++;
                 $text = 'e';
-                $wordable = true;
+                $word = self::word('.', $takesSlash);
             } elseif ($char === '(') {
-                $text = self::group($x, $i);
+                $text = self::group($x, $i, $slash, $before . $out);
                 if ($text === null) {
                     return null;
                 }
@@ -115,14 +160,17 @@ final class PatternSample
                 $text = $char;
             }
 
-            $out .= self::repeat($x, $i, $text, $wordable);
+            $out .= self::repeat($x, $i, $text, $word);
+            if (strlen($out) > 4 * RedirectPath::MAX_LENGTH) {
+                return null; // longer than any address that's looked up
+            }
         }
 
         return $out;
     }
 
     /** A group's text; lookarounds and inline options add none (the final check covers them). */
-    private static function group(string $x, int &$i): ?string
+    private static function group(string $x, int &$i, ?bool $slash, string $before): ?string
     {
         if (preg_match('/\G\((?:\?:|\?P?<\w+>|\?\'\w+\')?/', $x, $m, 0, $i) !== 1) {
             return null;
@@ -139,7 +187,7 @@ final class PatternSample
             return '';
         }
         $i = $after;
-        $text = self::sequence($x, $i);
+        $text = self::sequence($x, $i, $slash, $before);
         if ($text === null || ($x[$i] ?? '') !== ')') {
             return null;
         }
@@ -149,7 +197,7 @@ final class PatternSample
     }
 
     /** The text repeated as the quantifier after it asks (once for ?, * and +). */
-    private static function repeat(string $x, int &$i, string $text, bool $wordable): string
+    private static function repeat(string $x, int &$i, string $text, ?string $word): string
     {
         $next = $x[$i] ?? '';
         $count = 1;
@@ -172,16 +220,28 @@ final class PatternSample
         if (($x[$i] ?? '') === '?' || ($x[$i] ?? '') === '+') {
             $i++; // lazy or possessive
         }
-        if ($wordable && $open && $count <= strlen(self::WORD)) {
-            return self::WORD;
+        if ($word !== null && $open && $count <= strlen($word)) {
+            return $word;
         }
 
         return str_repeat($text, $count);
     }
 
-    private static function fromClass(string $class): ?string
+    /** The word a repeated atom becomes, with a slash in front if it takes one, or null if the atom doesn't allow it. */
+    private static function word(string $atom, bool $takesSlash): ?string
     {
-        foreach (self::CANDIDATES as $candidate) {
+        foreach ($takesSlash ? ['/' . self::WORD, self::WORD] : [self::WORD] as $word) {
+            if (@preg_match('~^' . $atom . '+$~u', $word) === 1) {
+                return $word;
+            }
+        }
+
+        return null;
+    }
+
+    private static function fromClass(string $class, bool $takesSlash): ?string
+    {
+        foreach ($takesSlash ? ['/', ...self::CANDIDATES] : self::CANDIDATES as $candidate) {
             if (@preg_match('~^' . $class . '$~u', $candidate) === 1) {
                 return $candidate;
             }

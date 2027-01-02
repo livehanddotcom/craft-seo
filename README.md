@@ -356,8 +356,8 @@ Things to know:
 
 - **Case.** Upper and lower case are treated the same when matching, but captured parts keep the case they were requested in, so `/GO/AbC123` with `^/go/(.+)$` → `https://shop.example.com/item/$1` reaches `…/item/AbC123`.
 - **Order.** Patterns are only tried when no exact redirect matches, and pages always win over both. Among patterns, the site's own come before those for all sites, then the highest **Priority**, then the oldest. Leave Priority at 0 unless two patterns overlap.
-- **Safety.** Captured parts are URL-encoded before they go into the new address, so a request can't change which domain a redirect leads to. Matching is capped, so a slow expression can't stall a request, and patterns are only looked up when Craft is about to show a 404.
-- **Checks before saving.** The form rejects invalid expressions, patterns that would catch every address (`/*`, `^/(.*)$`), expressions that take too long (nested repeats like `(a+)+`), `$n` references to parts the pattern doesn't capture, and new addresses that would match the pattern again (which would loop).
+- **Safety.** Captured parts are URL-encoded before they go into the new address, and the domain stays the one you entered, so a request can't change which domain a redirect leads to. Only a subdomain can come from the old address, as in `https://$1.example.com/`. Do that only with a domain of your own: on a shared one, such as `github.io`, anybody can get a subdomain. Matching is capped, so a slow expression can't stall a request, and patterns are only looked up when Craft is about to show a 404.
+- **Checks before saving.** The form rejects invalid expressions, patterns that would catch every address (`/*`, `^/(.*)$`), expressions that take too long (nested repeats like `(a+)+`), `$n` references to parts the pattern doesn't capture, new addresses without a fixed domain (`https://$1/`), and new addresses that would match the pattern again (which would loop).
 - **Test an address.** Below the form, type an address and press **Test** to see where the redirect would send it, using the values in the form. Nothing is saved.
 - Saving a pattern removes the addresses it now answers from the 404 log.
 
@@ -413,7 +413,7 @@ php craft livehand-seo/redirects/check                     # exits 1 on broken r
 The Redirects screen checks every enabled redirect by following it the way a visitor would, and sums up what it finds, most serious first:
 
 - **Broken:** a **loop**, or **too many steps** (more than 10): visitors get "Page not found".
-- **Problem:** it **leads nowhere** (an address on the site that no page, route, template or file answers), its **page isn't live** (an automatic redirect to a disabled, expired or deleted page), it's **hidden by a page** at its old address and never used (unless that page has an expiry date), or (for a pattern) it's **overlapped by another pattern** that's tried first.
+- **Problem:** it **leads nowhere** (an address on the site that no page, route, template or file answers), its **page isn't live** (an automatic redirect to a disabled, expired or deleted page), it's **hidden by a page** at its old address and never used (unless that page has an expiry date), or (for a pattern) its new address has **no fixed domain**, so it isn't used, or it's **overlapped by another pattern** that's tried first.
 - **Could be better:** a **chain** (it leads to another redirect, unless a later one is automatic or temporary and can still change), a **full URL to this site** (breaks if the domain changes), or a redirect that's been **temporary for months**.
 - **Note:** **unused for a year**. In headless mode, or while a GraphQL schema can query redirects, the plugin can't count every use, so it leaves this out.
 
