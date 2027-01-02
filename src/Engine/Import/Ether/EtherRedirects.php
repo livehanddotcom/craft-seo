@@ -33,6 +33,9 @@ final class EtherRedirects
     /** Characters that make an address a pattern ("." alone is taken literally). */
     private const PATTERN_CHARS = '/[*+?()\[\]{}|^$\\\\]/';
 
+    /** What only a regular expression has: "c++" can be an address, "(.*)" can't. */
+    private const EXPRESSION_CHARS = '/[\\\\^$()\[\]|]|\.[*+]/';
+
     /** @param iterable<array<string, mixed>> $rows */
     public static function read(iterable $rows, SiteMap $sites): ImportBatch
     {
@@ -66,6 +69,9 @@ final class EtherRedirects
             $status = 301;
         }
         $siteId = EtherSettings::text($row['siteId'] ?? '');
+        if ($siteId === '0') {
+            $siteId = ''; // "All Sites", as older versions stored it
+        }
         $site = $siteId !== '' ? $sites->byId($siteId) : null;
         if ($siteId !== '' && $site === null) {
             $batch->skip($ref, $uri, 'Its site doesn’t exist any more.');
@@ -74,7 +80,7 @@ final class EtherRedirects
         }
 
         // A full regular expression, delimiters and flags included.
-        if (preg_match('~^/(.+)/([a-zA-Z]*)$~s', $uri, $m) === 1 && @preg_match($uri, '') !== false) {
+        if (preg_match('~^/(.+)/([a-zA-Z]*)$~s', $uri, $m) === 1 && self::isExpression($m[1], $m[2]) && @preg_match($uri, '') !== false) {
             if (str_replace('i', '', $m[2]) !== '') {
                 $batch->skip($ref, $uri, 'A regular expression with flags other than “i”. Add it by hand.');
 
@@ -84,7 +90,9 @@ final class EtherRedirects
 
             return;
         }
-        if (preg_match(self::PATTERN_CHARS, $uri) === 1) {
+        // With a slash at both ends, SEO by Ether only ever matched it as an address.
+        $isPattern = preg_match(str_starts_with($uri, '/') && str_ends_with($uri, '/') ? self::EXPRESSION_CHARS : self::PATTERN_CHARS, $uri) === 1;
+        if ($isPattern) {
             // As SEO by Ether reads it: "?" and "/" literal, anchored at both ends.
             $body = (string)preg_replace('~(?<!\\\\)\?(?![^(]*\))~', '\?', $uri);
             $body = (string)preg_replace('~(?<!\\\\)/(?![^(]*\))~', '\/', $body);
@@ -121,6 +129,17 @@ final class EtherRedirects
                 $ref,
             ));
         }
+    }
+
+    /**
+     * Whether "/…/flags" is a regular expression, not an address that looks
+     * like one: "/shop/" only has a slash at both ends, and the last part of
+     * "/contact/us" happens to be made of flags. With "i" it's always one,
+     * as in SEO by Ether.
+     */
+    private static function isExpression(string $body, string $flags): bool
+    {
+        return $flags === 'i' || preg_match(self::EXPRESSION_CHARS, $body) === 1;
     }
 
     /**

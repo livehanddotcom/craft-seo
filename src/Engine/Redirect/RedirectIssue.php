@@ -21,6 +21,8 @@ final readonly class RedirectIssue
     public const TOO_LONG = 'too-long';
     /** Leads to an address on the site that nothing answers. */
     public const BROKEN = 'broken';
+    /** A pattern whose new address has no fixed domain, so it isn't used: see RedirectPattern::namesDomain(). */
+    public const NO_DOMAIN = 'no-domain';
     /** An automatic redirect whose page isn't live, so its address returns 404. */
     public const UNAVAILABLE = 'unavailable';
     /** A live page answers at the old address, so the redirect is never used. */

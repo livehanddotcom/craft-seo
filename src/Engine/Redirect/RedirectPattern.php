@@ -16,8 +16,8 @@ namespace LiveHand\Seo\Engine\Redirect;
  * Destinations take the captured parts as $1, $2… or ${name}; in a
  * wildcard redirect each * in the destination also takes the next part.
  * Captured parts are URL-encoded (slashes kept) before they go into the
- * destination, so an address can't smuggle in a new host, line breaks or
- * a scheme.
+ * destination, so an address can't smuggle in line breaks or a scheme. The
+ * domain stays the one that was entered: see staysOnDomain().
  *
  * Matching is capped at BACKTRACK_LIMIT steps (pcre.backtrack_limit, which
  * PCRE's JIT honours too): a pattern that needs more simply doesn't match,
@@ -29,6 +29,18 @@ final class RedirectPattern
 
     /** PCRE steps allowed per match. Ordinary patterns on addresses need a few hundred. */
     public const BACKTRACK_LIMIT = 100_000;
+
+    /** A captured part in a destination: $1 or ${name}. */
+    private const REFERENCE = '\$(?:(\d+)|\{(\w+)\})';
+
+    /** Endings of pages and files, not of domains: "$1.html" is a page, "$1.com" a domain. Of these, only zip, mov and map are also top-level domains, and hardly used. */
+    private const FILE_ENDINGS = '[sx]?html?|phtml|php\d?|[aj]spx?|ashx|cfm|cgi|amp|css|m?js|map|json|xml|rss|rdf|atom|ics|vcf|ya?ml|txt|csv|vtt|srt|rtf|pdf|docx?|xlsx?|pptx?|od[st]|epub|jpe?g|png|gif|svg|webp|avif|heic|bmp|tiff?|ico|ttf|woff2?|mp[34]|m4[av]|m3u8?|ts|aac|flac|mpe?g|mov|avi|wav|ogg|webm|wmv|flv|swf|kml|kmz|gpx|zip|t?gz|bz2|xz|tar|rar|jar|iso|dmg|pkg|deb|rpm|exe|msi|apk';
+
+    /** Top-level domains that are taken for the end of a domain, never of a page or file. */
+    private const COMMON_DOMAINS = 'com|net|org|info|biz|edu|gov|app|dev';
+
+    /** The countries' top-level domains that pages and files most often end in, too. */
+    private const SHARED_ENDINGS = 'ai|cc|do|md|pl|ps|py|rs|sh|so';
 
     /** The PCRE for a pattern redirect's source, or null if it can't be compiled. */
     public static function regex(string $source, MatchType $type): ?string
@@ -118,7 +130,7 @@ final class RedirectPattern
             }, $destination);
         }
 
-        return (string)preg_replace_callback('/\$(?:(\d+)|\{(\w+)\})/', static function(array $m) use ($captures, $encode): string {
+        return (string)preg_replace_callback('/' . self::REFERENCE . '/', static function(array $m) use ($captures, $encode): string {
             $key = self::refKey($m);
 
             return $encode((string)($captures[$key] ?? ''));
@@ -128,7 +140,140 @@ final class RedirectPattern
     /** Whether a destination takes parts of the address: $1, ${name}, or * in a wildcard redirect. */
     public static function usesCaptures(string $destination, MatchType $type): bool
     {
-        return preg_match('/\$(?:\d+|\{\w+\})/', $destination) === 1 || ($type === MatchType::Wildcard && str_contains($destination, '*'));
+        return preg_match('/' . self::REFERENCE . '/', $destination) === 1 || ($type === MatchType::Wildcard && str_contains($destination, '*'));
+    }
+
+    // Domain -----------------------------------------------------------------
+
+    /**
+     * Whether a destination says which domain it leads to. Parts of the
+     * address can only name a subdomain of a fixed domain
+     * ("https://$1.example.com/"), never the domain itself ("https://$1/").
+     */
+    public static function namesDomain(string $destination, MatchType $type): bool
+    {
+        return !RedirectPath::isAbsolute($destination)
+            || !self::usesCaptures($destination, $type)
+            || self::fixedDomain($destination, $type) !== null;
+    }
+
+    /**
+     * Whether a destination still leads to the domain that was entered once
+     * the captured parts are in it. A part right behind the domain
+     * ("https://blog.example.com$1") has to start with a slash, or it would
+     * carry the domain on.
+     */
+    public static function staysOnDomain(string $destination, string $filled, MatchType $type): bool
+    {
+        if (!RedirectPath::isAbsolute($destination)) {
+            return !RedirectPath::isAbsolute($filled);
+        }
+        if ($filled === trim($destination)) {
+            return true; // nothing in it comes from the address
+        }
+        $fixed = self::fixedDomain($destination, $type);
+        if ($fixed === null) {
+            return false;
+        }
+        ['start' => $start, 'end' => $end] = $fixed;
+        $domain = self::domain($filled);
+        if ($end === null) {
+            return $domain === $start;
+        }
+        $length = strlen($domain) - strlen($start) - strlen($end);
+
+        return $length >= 0
+            && str_starts_with($domain, $start)
+            && str_ends_with($domain, $end)
+            && self::isSubdomain(substr($domain, strlen($start), $length));
+    }
+
+    /**
+     * What's fixed about the domain of a full URL that takes parts of the
+     * address: what it starts with and what it ends in ("" and
+     * ".example.com" for "https://$1.example.com/"). Without an end, the
+     * start is all of it ("https://blog.example.com$1").
+     *
+     * Null if the address would choose the domain, and if it isn't clear
+     * where the domain ends.
+     *
+     * @return array{start: string, end: string|null}|null
+     */
+    private static function fixedDomain(string $destination, MatchType $type): ?array
+    {
+        $domain = self::domain($destination);
+        if ($domain === '' || str_contains($domain, '\\')) {
+            return null; // to browsers a backslash is a slash, to other programs a part of the domain
+        }
+        $parts = preg_split('/' . ($type === MatchType::Wildcard ? '\*|' : '') . self::REFERENCE . '/', $domain) ?: [];
+        $start = (string)array_shift($parts);
+        if ($parts === []) {
+            return ['start' => $start, 'end' => null];
+        }
+
+        $name = (string)preg_replace('/^(?:.*@)?(?:www\.)?/is', '', $start);
+        $endings = array_values(array_filter([...$parts, implode('', $parts)], self::endsInTopLevelDomain(...)));
+        $ownDomains = array_values(array_filter($parts, self::endsInOwnDomain(...)));
+        if ($ownDomains !== []) {
+            // "https://docs.example.com$1.en.md" could be a page of docs.example.com or a subdomain of en.md.
+            $isClear = !self::couldBeWhole($name) && count($ownDomains) === 1 && $ownDomains[0] === $endings[0];
+
+            return $isClear ? ['start' => $start, 'end' => $ownDomains[0]] : null;
+        }
+
+        // What comes behind a whole domain is its path: "https://www.example.com$1",
+        // "https://cdn.example.com$1.$2". But "https://www.shop$1.com/" has no whole domain.
+        $isWhole = preg_match('/[\p{L}\p{M}\p{N}\]]$/u', $start) === 1 // not "www." or "shop-"
+            && ($endings === [] || self::isDomainBeforeFile($name, $endings));
+
+        return $isWhole ? ['start' => $start, 'end' => null] : null;
+    }
+
+    /** Whether a name could be a whole domain: "docs.example.com" and "10.0.0.1", not "shop" or the "api.v" of "https://api.v$1.example.com/". */
+    private static function couldBeWhole(string $name): bool
+    {
+        return preg_match('/\.(?:[\p{L}\p{M}]{2,}|xn--[a-z\d-]+|\d+)(?::\d+)?$/iu', $name) === 1;
+    }
+
+    /**
+     * Whether a name is a whole domain, and what's behind it only looks like
+     * the end of one: "docs.example.com" in front of ".md", but not "blog.my"
+     * in front of ".de".
+     *
+     * @param list<string> $endings
+     */
+    private static function isDomainBeforeFile(string $name, array $endings): bool
+    {
+        $country = '(?!(?:' . self::SHARED_ENDINGS . ')$)[a-z]{2}';
+
+        return preg_match('/[^.]\.(?:' . self::COMMON_DOMAINS . '|[a-z]{2})(?::\d+)?$/i', $name) === 1
+            && preg_grep('/\.(?:' . self::COMMON_DOMAINS . '|' . $country . ')(?::\d+)?$/i', $endings) === [];
+    }
+
+    /** Whether it ends in a domain that somebody owns: ".example.com" and "-shop.example.com", not ".com", "shop.com" or ".co.uk". */
+    private static function endsInOwnDomain(string $part): bool
+    {
+        return self::endsInTopLevelDomain($part)
+            && preg_match('/^[^.]*\.[^.]+\./', $part) === 1
+            && preg_match('/^[^.]*\.(?:ac|co|com|edu|gov|net|org)\.[a-z]{2}(?::\d+)?$/i', $part) !== 1;
+    }
+
+    /** Whether it ends like a domain (".com", ".com:8443"), not like a file (".html") or a number (".2"). */
+    private static function endsInTopLevelDomain(string $part): bool
+    {
+        return preg_match('/\.(?!(?:' . self::FILE_ENDINGS . ')$)\p{L}[\p{L}\p{M}\p{N}-]+(?::\d+)?$/iu', $part) === 1;
+    }
+
+    /** Only letters, digits, "-", "_" and dots. Programs disagree about the rest: to some, "%23" is a "#" and "℀" is "a/c". */
+    private static function isSubdomain(string $middle): bool
+    {
+        return preg_match('/^[\p{L}\p{M}\p{N}._-]*$/uD', rawurldecode($middle)) === 1;
+    }
+
+    /** A full URL's domain, with its port and any name and password: what's between "https://" and the path. */
+    private static function domain(string $url): string
+    {
+        return (string)preg_replace('~^https?://([^/?#]*).*$~is', '$1', trim($url));
     }
 
     // Validation -------------------------------------------------------------
@@ -183,9 +328,9 @@ final class RedirectPattern
 
     /**
      * Why a pattern redirect's destination can't be used, or null. Checks
-     * that every $n or ${name} exists in the pattern, that the result is a
-     * valid destination, and that it doesn't match the pattern itself
-     * (which would send visitors round in circles).
+     * that every $n or ${name} exists in the pattern, that the domain is
+     * fixed, that the result is a valid destination, and that it doesn't
+     * match the pattern itself (which would send visitors round in circles).
      */
     public static function destinationError(string $destination, string $source, MatchType $type): ?string
     {
@@ -195,7 +340,7 @@ final class RedirectPattern
         }
         $groups = self::groups($regex);
         $count = count(array_filter(array_keys($groups), 'is_int')) - 1;
-        preg_match_all('/\$(?:(\d+)|\{(\w+)\})/', $destination, $refs, PREG_SET_ORDER);
+        preg_match_all('/' . self::REFERENCE . '/', $destination, $refs, PREG_SET_ORDER);
         foreach ($refs as $ref) {
             $key = self::refKey($ref);
             if (!array_key_exists($key, $groups)) {
@@ -206,6 +351,9 @@ final class RedirectPattern
         }
         if ($type === MatchType::Wildcard && substr_count($destination, '*') > $count) {
             return 'The new address has more * than the pattern.';
+        }
+        if (!self::namesDomain($destination, $type)) {
+            return 'Enter the new address with its whole domain and a slash behind it, like “https://www.example.com/$1”. Only a subdomain can come from the old address, like “https://$1.example.com”.';
         }
 
         $sample = self::expand($destination, array_map(static fn(): string => 'x', $groups), $type);
